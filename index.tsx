@@ -4,6 +4,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
+import ConfirmDialogHost from './components/common/ConfirmDialogHost';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -15,6 +16,7 @@ root.render(
   <React.StrictMode>
     <ErrorBoundary>
       <App />
+      <ConfirmDialogHost />
     </ErrorBoundary>
   </React.StrictMode>
 );

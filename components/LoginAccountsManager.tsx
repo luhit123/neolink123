@@ -12,6 +12,7 @@ import {
   updateInstitutionStaffAccount,
 } from '../services/institutionStaffService';
 import CredentialsModal from './CredentialsModal';
+import { confirmDialog } from '../utils/confirmDialog';
 
 /**
  * Add / edit / disable / reset / remove NeoLink logins.
@@ -158,7 +159,12 @@ const LoginAccountsManager: React.FC<Props> = ({ mode, onCountChange }) => {
 
   const handleToggle = async (account: LoginAccount) => {
     const verb = account.enabled ? 'Disable' : 'Enable';
-    if (account.enabled && !window.confirm(`${verb} ${account.displayName}'s login? They will be signed out and cannot sign in until enabled again.`)) return;
+    if (account.enabled && !(await confirmDialog({
+      title: `Disable ${account.displayName}'s login?`,
+      message: 'They will be signed out and cannot sign in until you enable the login again.',
+      confirmLabel: 'Disable',
+      tone: 'danger',
+    }))) return;
     setSaving(true);
     try {
       await updateInstitutionStaffAccount({ id: account.id, collection: account.collection, enabled: !account.enabled });
@@ -172,7 +178,11 @@ const LoginAccountsManager: React.FC<Props> = ({ mode, onCountChange }) => {
   };
 
   const handleReset = async (account: LoginAccount) => {
-    if (!window.confirm(`Give ${account.displayName} a new password? Their current password stops working and they are signed out on all devices.`)) return;
+    if (!(await confirmDialog({
+      title: `Give ${account.displayName} a new password?`,
+      message: 'Their current password stops working and they are signed out on all devices. NeoLink shows you the new password once.',
+      confirmLabel: 'Reset password',
+    }))) return;
     setSaving(true);
     try {
       const { initialPassword } = await resetInstitutionStaffPassword(account.id, account.collection);
@@ -186,12 +196,15 @@ const LoginAccountsManager: React.FC<Props> = ({ mode, onCountChange }) => {
   };
 
   const handleRemove = async (account: LoginAccount) => {
-    const ok = window.confirm(
-      `Permanently remove ${account.displayName}'s login (${account.email})?\n\n` +
-      'This ERASES their sign-in account: they cannot sign in or use "Forgot password" again. ' +
-      'To give access again you must add them as a new login.\n\n' +
-      'Patient records they wrote are kept.'
-    );
+    const ok = await confirmDialog({
+      title: `Permanently remove ${account.displayName}?`,
+      message: `${account.email}\n\n` +
+        'This ERASES their sign-in account: they cannot sign in or use "Forgot password" again. ' +
+        'To give access again you must add them as a new login.\n\n' +
+        'Patient records they wrote are kept.',
+      confirmLabel: 'Remove permanently',
+      tone: 'danger',
+    });
     if (!ok) return;
     setSaving(true);
     try {

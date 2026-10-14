@@ -4,6 +4,7 @@ import { db } from '../firebaseConfig';
 import { BedCapacity, ReportRequest, ReportRequestStatus, ReportResponse, UserRole } from '../types';
 import { SCHEDULED_LANGUAGES } from '../utils/dischargeLanguageService';
 import LoginAccountsManager from './LoginAccountsManager';
+import { confirmDialog } from '../utils/confirmDialog';
 
 interface AdminDashboardProps {
   institutionId: string;
@@ -292,7 +293,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleDeleteDoctor = async (index: number) => {
     const doctorName = doctors[index];
-    if (!confirm(`Remove "${doctorName}" from the staff list?`)) return;
+    if (!(await confirmDialog({ title: `Remove "${doctorName}" from the doctor names list?`, confirmLabel: 'Remove', tone: 'danger' }))) return;
     try {
       const updatedDoctors = doctors.filter((_, i) => i !== index);
       await updateDoc(doc(db, 'institutions', institutionId), { doctors: updatedDoctors });

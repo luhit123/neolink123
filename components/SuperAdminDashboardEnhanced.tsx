@@ -30,6 +30,7 @@ import AdvancedAnalyticsDashboard from './superadmin/AdvancedAnalyticsDashboard'
 import AddressInput, { AddressData } from './forms/AddressInput';
 import CredentialsModal from './CredentialsModal';
 import LoginAccountsManager from './LoginAccountsManager';
+import { confirmDialog } from '../utils/confirmDialog';
 import { deleteInstitutionStaffAccount, updateInstitutionStaffAccount } from '../services/institutionStaffService';
 import ReportsPage from './ReportsPage';
 import DataExportPage from './DataExportPage';
@@ -787,10 +788,12 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
   // Handle Delete Official
   const handleDeleteOfficial = async (officialId: string, officialName: string) => {
-    if (!confirm(
-      `Permanently remove official "${officialName}"?\n\n` +
-      'This ERASES their sign-in account: they cannot sign in or use "Forgot password" again.'
-    )) {
+    if (!(await confirmDialog({
+      title: `Permanently remove official "${officialName}"?`,
+      message: 'This ERASES their sign-in account: they cannot sign in or use "Forgot password" again.',
+      confirmLabel: 'Remove permanently',
+      tone: 'danger',
+    }))) {
       return;
     }
 

@@ -7,7 +7,12 @@ import {
   isElevenLabsConfigured,
   startLiveTranscription,
   stopLiveTranscription,
-  transcribeWithElevenLabs
+  cancelLiveTranscription,
+  prefetchRealtimeToken,
+  getLiveAnalyser,
+  playReadyBeep,
+  transcribeWithElevenLabs,
+  MicrophoneError
 } from '../../services/elevenLabsSTTService';
 import {
   Mic, Square, FileText, RefreshCw, X, Plus, Edit3,
@@ -95,6 +100,8 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
 
   // UI states
   const [error, setError] = useState('');
+  // Auto-start was refused by the browser (iPhone needs a direct tap): invite a tap, not an error.
+  const [tapToStart, setTapToStart] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showSessions, setShowSessions] = useState(true);
   const [audioLevels, setAudioLevels] = useState<number[]>(new Array(32).fill(0));
@@ -106,24 +113,28 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
   const animationFrameRef = useRef<number | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const finalTranscriptRef = useRef<string>('');
+  // Latest not-yet-finalised live text; used if the last segment is not finalised in time.
+  const partialTranscriptRef = useRef<string>('');
   const autoStartedRef = useRef(false);
+  // Set when the note is handed to background processing, so unmount does not cut the recording.
+  const handedOffRef = useRef(false);
   const submissionStartedRef = useRef(false);
 
   // Check ElevenLabs configuration on mount
   useEffect(() => {
-    // Check ElevenLabs configuration
-    if (!isElevenLabsConfigured()) {
-      console.warn('ElevenLabs not configured. Check ElevenLabs API key.');
-    } else {
-      console.log('ElevenLabs configured and ready');
-    }
+    // Fetch the live-transcription token now, so tapping record starts instantly.
+    prefetchRealtimeToken();
 
     return () => {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
       }
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+      }
+      // Closed without saving: release the microphone (unless a save is finishing in the background).
+      if (!handedOffRef.current) {
+        cancelLiveTranscription();
       }
     };
   }, []);
@@ -133,20 +144,19 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
     if (autoStart && !existingNote && !autoStartedRef.current) {
       autoStartedRef.current = true;
       console.log('🚀 Auto-starting recording...');
-      // Just call startRecording - it will handle the UI states properly
-      startRecording();
+      // Runs right after the tap that opened this screen. If the browser still
+      // refuses (iPhone), startRecording shows a "tap to start" prompt instead.
+      startRecording('auto');
     }
   }, [autoStart, existingNote]);
 
   // Simple audio visualization (no silence detection)
-  const startAudioVisualization = async (stream: MediaStream) => {
+  const startAudioVisualization = () => {
     try {
-      audioContextRef.current = new AudioContext();
-      analyserRef.current = audioContextRef.current.createAnalyser();
-      analyserRef.current.fftSize = 64;
-
-      const source = audioContextRef.current.createMediaStreamSource(stream);
-      source.connect(analyserRef.current);
+      // Reuse the recording's audio graph: a second AudioContext would start
+      // muted on iPhone because it is not created inside the tap.
+      analyserRef.current = getLiveAnalyser();
+      if (!analyserRef.current) return;
 
       const bufferLength = analyserRef.current.frequencyBinCount;
       const dataArray = new Uint8Array(bufferLength);
@@ -170,31 +180,6 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
       cancelAnimationFrame(animationFrameRef.current);
     }
     setAudioLevels(new Array(32).fill(0));
-  };
-
-  // Play beep sound to indicate ready to record
-  const playBeepSound = () => {
-    try {
-      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const oscillator = audioContext.createOscillator();
-      const gainNode = audioContext.createGain();
-
-      oscillator.connect(gainNode);
-      gainNode.connect(audioContext.destination);
-
-      oscillator.frequency.value = 800; // 800 Hz beep
-      oscillator.type = 'sine';
-
-      gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
-
-      oscillator.start(audioContext.currentTime);
-      oscillator.stop(audioContext.currentTime + 0.2);
-
-      console.log('🔔 Beep sound played - ready to record!');
-    } catch (error) {
-      console.error('Failed to play beep sound:', error);
-    }
   };
 
   // Format time display
@@ -271,14 +256,18 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
   };
 
   // Start recording with real-time ElevenLabs transcription
-  const startRecording = async () => {
+  // `trigger` is 'auto' for the automatic start on open; button clicks pass their event.
+  const startRecording = async (trigger?: unknown) => {
     if (isRecording || isInitializing) return;
+    const isAutoStart = trigger === 'auto';
 
     setError('');
+    setTapToStart(false);
     setLiveTranscript('');
     setRecordingTime(0);
     setIsInitializing(true);
     finalTranscriptRef.current = '';
+    partialTranscriptRef.current = '';
 
     if (!isElevenLabsConfigured()) {
       setError('ElevenLabs not configured.');
@@ -295,8 +284,10 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
             finalTranscriptRef.current = finalTranscriptRef.current
               ? `${finalTranscriptRef.current} ${transcript}`
               : transcript;
+            partialTranscriptRef.current = '';
             setLiveTranscript(finalTranscriptRef.current);
           } else {
+            partialTranscriptRef.current = transcript;
             setLiveTranscript(
               finalTranscriptRef.current
                 ? `${finalTranscriptRef.current} ${transcript}`
@@ -313,12 +304,12 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
 
       // Use the same stream for visualization
       mediaStreamRef.current = stream;
-      startAudioVisualization(stream);
+      startAudioVisualization();
 
       // Ready!
       setIsInitializing(false);
       setIsRecording(true);
-      playBeepSound();
+      playReadyBeep();
 
       // Start timer
       timerRef.current = setInterval(() => {
@@ -327,10 +318,19 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
 
     } catch (err) {
       console.error('Failed to start:', err);
-      setError('Could not start recording: ' + (err as Error).message);
       setIsInitializing(false);
+      if (isAutoStart && err instanceof MicrophoneError && err.isPermissionError) {
+        // iPhone only allows the microphone straight from a tap: ask for one.
+        setTapToStart(true);
+        return;
+      }
+      setError(err instanceof MicrophoneError ? err.message : 'Could not start recording: ' + (err as Error).message);
     }
   };
+
+  /** Everything heard so far: finalised segments + the latest unfinalised one. */
+  const currentLiveText = (): string =>
+    [finalTranscriptRef.current, partialTranscriptRef.current].map((part) => part.trim()).filter(Boolean).join(' ');
 
   // Pause recording
   const pauseRecording = () => {
@@ -659,14 +659,14 @@ CRITICAL RULES:
 
     let transcript = currentTranscript;
 
-    // Stop first and wait for ElevenLabs' committed transcript. The callback
-    // updates finalTranscriptRef while stopLiveTranscription is awaiting it.
-    const audioBlob = await stopLiveTranscription();
-    transcript = finalTranscriptRef.current.trim() || transcript;
+    // Stop and give ElevenLabs a moment to finalise the last segment. The callback
+    // updates the transcript refs while stopLiveTranscription is awaiting it.
+    const { audio: audioBlob } = await stopLiveTranscription();
+    transcript = currentLiveText() || transcript;
 
-    // If we got an audio blob, WebSocket failed - use batch transcription
+    // Only if live text produced nothing: transcribe the backup recording.
     if (audioBlob && audioBlob.size > 0 && (!transcript || transcript.length < 3)) {
-      console.log('🔄 Background: WebSocket failed - using batch transcription');
+      console.log('🔄 Background: no live text - transcribing the recording');
       try {
         const batchTranscript = await transcribeWithElevenLabs(audioBlob, (status) => {
           console.log('Background transcription status:', status);
@@ -710,13 +710,15 @@ CRITICAL RULES:
     // =====================================================================
     if (onProcessingStart && patient?.id) {
       // Capture transcript BEFORE any cleanup
-      const currentTranscript = finalTranscriptRef.current.trim();
+      const currentTranscript = currentLiveText();
 
       // Show indicator IMMEDIATELY
       const saveId = onProcessingStart(patient.id, patient.name);
       console.log('📤 Processing started IMMEDIATELY, saveId:', saveId);
 
-      // Close modal IMMEDIATELY so user can proceed to next patient
+      // Close modal IMMEDIATELY so user can proceed to next patient.
+      // The recording keeps running until processAllInBackground stops it.
+      handedOffRef.current = true;
       onCancel();
 
       // NOW do cleanup and processing in background (after modal is closed)
@@ -745,11 +747,13 @@ CRITICAL RULES:
     // Fallback: Original flow if onProcessingStart not provided
     // Stop live transcription and await the provider's final commit.
     setTranscriptionStatus('Processing audio...');
-    const audioBlob = await stopLiveTranscription();
+    const { audio: audioBlob } = await stopLiveTranscription();
+    finalTranscriptRef.current = currentLiveText();
+    partialTranscriptRef.current = '';
 
-    // If we got an audio blob, WebSocket failed - use batch transcription
-    if (audioBlob && audioBlob.size > 0) {
-      console.log('🔄 WebSocket failed - using batch transcription');
+    // Only if live text produced nothing: transcribe the backup recording.
+    if (audioBlob && audioBlob.size > 0 && finalTranscriptRef.current.length < 3) {
+      console.log('🔄 No live text - transcribing the recording');
       try {
         setTranscriptionStatus('Transcribing audio...');
         const batchTranscript = await transcribeWithElevenLabs(audioBlob, (status) => {
@@ -2147,6 +2151,11 @@ CRITICAL RULES:
                   <Mic className="w-8 h-8 text-white" />
                   <span className="text-white text-xs font-medium mt-1">REC</span>
                 </motion.button>
+                {tapToStart && (
+                  <p className="mt-4 text-center text-base font-semibold text-slate-700" role="status">
+                    Tap the microphone to start recording
+                  </p>
+                )}
               </div>
             )}
 

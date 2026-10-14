@@ -1,186 +1,500 @@
 /**
- * ElevenLabs Speech-to-Text Service
+ * ElevenLabs Speech-to-Text (Scribe) for voice clinical notes.
  *
- * Uses ElevenLabs Scribe API for medical speech transcription
- * Supports both batch and real-time transcription
+ * Live path:   microphone → 16 kHz PCM → ElevenLabs realtime WebSocket (single-use
+ *              token from the getElevenLabsStreamKey Cloud Function). Segments are
+ *              finalised by ElevenLabs on each pause (VAD), so the text is ready the
+ *              moment the clinician stops.
+ * Backup path: the same audio is also recorded (compressed) and sent to the
+ *              elevenLabsTranscribe Cloud Function only if the live path produced
+ *              nothing.
  *
- * API Documentation: https://elevenlabs.io/docs/api-reference/speech-to-text
+ * iPhone/iPad Safari only grants the microphone (and starts audio) when it is
+ * requested directly from the user's tap. So startLiveTranscription asks for the
+ * microphone and creates the AudioContext synchronously, BEFORE any network call;
+ * the realtime token is prefetched and audio spoken while the socket connects is
+ * buffered, so nothing is lost and recording starts instantly.
+ *
+ * API: https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime
  */
 
 import { callElevenLabsTranscribe, getElevenLabsStreamKey } from './aiProxyClient';
 
-/**
- * Check if ElevenLabs is configured
- */
 export const isElevenLabsConfigured = (): boolean => true;
 
-/**
- * Medical keyterms to improve transcription accuracy
- */
-const MEDICAL_KEYTERMS = [
-  'adrenaline', 'epinephrine', 'noradrenaline', 'dopamine', 'dobutamine',
-  'vancomycin', 'ampicillin', 'gentamicin', 'meropenem', 'cefotaxime',
-  'phenobarbital', 'phenobarbitone', 'midazolam', 'fentanyl', 'morphine',
-  'furosemide', 'lasix', 'spironolactone', 'caffeine', 'aminophylline',
-  'surfactant', 'CPAP', 'PEEP', 'FiO2', 'ventilator', 'intubation',
-  'tachycardia', 'bradycardia', 'desaturation', 'apnea', 'cyanosis',
-  'fontanelle', 'hypotonia', 'hypertonia', 'seizures', 'lethargy',
-  'hepatomegaly', 'splenomegaly', 'distension', 'bowel sounds',
-  'jaundice', 'phototherapy', 'bilirubin', 'sepsis', 'meningitis',
-  'RDS', 'TTN', 'MAS', 'NEC', 'PDA', 'IVH', 'BPD', 'HIE',
-  'NICU', 'PICU', 'neonate', 'preterm', 'term', 'gestational age',
-  'SpO2', 'saturation', 'oxygen', 'respiratory rate', 'heart rate',
-  'blood pressure', 'temperature', 'weight', 'feeding', 'TPN',
-  'umbilical catheter', 'UVC', 'UAC', 'PICC', 'peripheral IV',
-  'chest x-ray', 'CXR', 'ABG', 'CBC', 'CRP', 'blood culture',
-  'lumbar puncture', 'CSF', 'electrolytes', 'glucose', 'calcium'
-];
+const ELEVENLABS_WS_URL = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime';
+const TARGET_SAMPLE_RATE = 16000;
+/** Pause length (s) after which ElevenLabs finalises a segment. Range 0.3–3.0. */
+const VAD_SILENCE_SECS = 1.2;
+/** How long to wait for the last segment to be finalised after Stop. */
+const FINAL_COMMIT_WAIT_MS = 1500;
+/** ElevenLabs single-use tokens expire after 15 minutes; refresh well before. */
+const TOKEN_MAX_AGE_MS = 10 * 60 * 1000;
+/** Audio buffered while the socket connects (~85 ms per chunk → ~30 s). */
+const MAX_PENDING_CHUNKS = 400;
+
+// ============================================================================
+// Realtime token (prefetched so starting is instant)
+// ============================================================================
+
+let prefetchedToken: { promise: Promise<string | null>; at: number } | null = null;
+
+const fetchToken = (): Promise<string | null> =>
+  getElevenLabsStreamKey()
+    .then(({ key }) => key || null)
+    .catch((error) => {
+      console.warn('ElevenLabs realtime token unavailable; will transcribe after recording.', error);
+      return null;
+    });
+
+/** Call when the voice note screen opens, so the token is ready before the tap. */
+export const prefetchRealtimeToken = (): void => {
+  if (prefetchedToken && Date.now() - prefetchedToken.at < TOKEN_MAX_AGE_MS) return;
+  prefetchedToken = { promise: fetchToken(), at: Date.now() };
+};
+
+/** Tokens are single-use: hand out the prefetched one once, else fetch a new one. */
+const takeRealtimeToken = (): Promise<string | null> => {
+  const cached = prefetchedToken && Date.now() - prefetchedToken.at < TOKEN_MAX_AGE_MS ? prefetchedToken.promise : null;
+  prefetchedToken = null;
+  return cached ? cached.then((token) => token ?? fetchToken()) : fetchToken();
+};
+
+// ============================================================================
+// Microphone errors in plain language
+// ============================================================================
+
+const microphoneErrorMessage = (name: string | undefined, fallback?: string): string => {
+  switch (name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Microphone access was blocked. Tap the microphone button to try again. If it is still blocked, allow the ' +
+        'microphone for this site — on iPhone: tap "aA" in the address bar → Website Settings → Microphone → Allow ' +
+        '(or Settings → Safari → Microphone).';
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'No microphone was found on this device.';
+    case 'NotReadableError':
+    case 'AbortError':
+      return 'The microphone is busy — another app or a call may be using it. Close it and try again.';
+    default:
+      return fallback || 'Could not access the microphone.';
+  }
+};
+
+/** Error thrown by startLiveTranscription; `micErrorName` is the browser's error name. */
+export class MicrophoneError extends Error {
+  constructor(public readonly micErrorName: string | undefined, message: string) {
+    super(message);
+    this.name = 'MicrophoneError';
+  }
+
+  /** The browser refused the request (not a hardware problem): retrying from a tap usually works. */
+  get isPermissionError(): boolean {
+    return this.micErrorName === 'NotAllowedError' || this.micErrorName === 'SecurityError';
+  }
+}
+
+// ============================================================================
+// Audio helpers
+// ============================================================================
 
 /**
- * Convert audio blob to WAV format for better compatibility
+ * Streaming linear-interpolation resampler (device rate, usually 44.1/48 kHz → 16 kHz)
+ * with a light low-pass to limit aliasing. Keeps state between buffers so there are
+ * no clicks at chunk boundaries.
  */
-const convertToWav = async (audioBlob: Blob): Promise<Blob> => {
-  return new Promise((resolve, reject) => {
-    const audioContext = new AudioContext();
-    const reader = new FileReader();
+const createDownsampler = (inputRate: number, outputRate: number) => {
+  const ratio = inputRate / outputRate;
+  const alpha = ratio > 1 ? 1 - Math.exp((-2 * Math.PI * (outputRate * 0.45)) / inputRate) : 1;
+  let position = 0; // position of the next output sample, in input samples, relative to the current buffer
+  let previous = 0; // last (filtered) sample of the previous buffer
+  let lowpass = 0;
 
-    reader.onload = async () => {
-      try {
-        const arrayBuffer = reader.result as ArrayBuffer;
-        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+  return (input: Float32Array): Int16Array => {
+    const filtered = new Float32Array(input.length);
+    for (let i = 0; i < input.length; i++) {
+      lowpass += alpha * (input[i] - lowpass);
+      filtered[i] = lowpass;
+    }
 
-        // Convert to WAV
-        const wavBuffer = audioBufferToWav(audioBuffer);
-        const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+    const output: number[] = [];
+    while (Math.floor(position) + 1 < filtered.length) {
+      const index = Math.floor(position);
+      const fraction = position - index;
+      const a = index < 0 ? previous : filtered[index];
+      const b = filtered[index + 1];
+      const sample = Math.max(-1, Math.min(1, a + (b - a) * fraction));
+      output.push(sample < 0 ? sample * 0x8000 : sample * 0x7fff);
+      position += ratio;
+    }
+    position -= filtered.length;
+    previous = filtered[filtered.length - 1] ?? previous;
+    return Int16Array.from(output);
+  };
+};
 
-        audioContext.close();
-        resolve(wavBlob);
-      } catch (err) {
-        audioContext.close();
-        reject(err);
-      }
-    };
+const int16ToBase64 = (pcm: Int16Array): string => {
+  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
 
-    reader.onerror = () => reject(reader.error);
-    reader.readAsArrayBuffer(audioBlob);
+/** Compressed format the browser can record: Opus/WebM (Chrome, Android) or AAC/MP4 (iPhone). */
+const pickRecorderMimeType = (): string | undefined => {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return undefined;
+  return ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find((type) =>
+    MediaRecorder.isTypeSupported(type)
+  );
+};
+
+// ============================================================================
+// Live session
+// ============================================================================
+
+interface LiveSession {
+  stream: MediaStream;
+  context: AudioContext;
+  source: MediaStreamAudioSourceNode;
+  analyser: AnalyserNode;
+  processor: ScriptProcessorNode;
+  sink: GainNode;
+  recorder: MediaRecorder | null;
+  chunks: Blob[];
+  mimeType: string;
+  socket: WebSocket | null;
+  /** Audio captured before the socket opened; null once flushed (or if live is off). */
+  pending: string[] | null;
+  realtimeWorked: boolean;
+  realtimeFailed: boolean;
+  finalCommit: (() => void) | null;
+  closed: boolean;
+}
+
+let session: LiveSession | null = null;
+
+const sendAudio = (socket: WebSocket, audioBase64: string, commit: boolean) => {
+  socket.send(JSON.stringify({
+    message_type: 'input_audio_chunk',
+    audio_base_64: audioBase64,
+    commit,
+    sample_rate: TARGET_SAMPLE_RATE,
+  }));
+};
+
+const SOFT_ERRORS = new Set(['insufficient_audio_activity', 'commit_throttled']);
+
+const teardown = (s: LiveSession) => {
+  s.closed = true;
+  s.processor.onaudioprocess = null;
+  [s.source, s.analyser, s.processor, s.sink].forEach((node) => {
+    try { node.disconnect(); } catch { /* already disconnected */ }
   });
+  if (s.recorder && s.recorder.state !== 'inactive') {
+    try { s.recorder.stop(); } catch { /* ignore */ }
+  }
+  if (s.socket && s.socket.readyState <= WebSocket.OPEN) {
+    try { s.socket.close(); } catch { /* ignore */ }
+  }
+  s.stream.getTracks().forEach((track) => track.stop());
+  s.context.close().catch(() => undefined);
 };
 
 /**
- * Convert AudioBuffer to WAV format
+ * Start recording with live transcription. MUST be called directly from a user tap
+ * (or right after one) — see the file header.
+ *
+ * @returns the microphone stream. Recording has started when this resolves; audio is
+ *          buffered until the live connection is ready.
  */
-const audioBufferToWav = (buffer: AudioBuffer): ArrayBuffer => {
-  const numChannels = buffer.numberOfChannels;
-  const sampleRate = buffer.sampleRate;
-  const format = 1; // PCM
-  const bitDepth = 16;
+export const startLiveTranscription = async (
+  onTranscript: (text: string, isFinal: boolean) => void,
+  onError?: (error: string) => void,
+  onReady?: () => void
+): Promise<MediaStream> => {
+  if (session) {
+    teardown(session);
+    session = null;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new MicrophoneError(undefined, 'This browser cannot record audio. Please use Safari or Chrome.');
+  }
 
-  const bytesPerSample = bitDepth / 8;
-  const blockAlign = numChannels * bytesPerSample;
+  // ---- Everything that needs the user's tap happens synchronously, before any await ----
+  const micPromise = navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+  });
+  const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const context = new AudioContextClass();
+  context.resume().catch(() => undefined);
+  const tokenPromise = takeRealtimeToken();
 
-  const samples = buffer.length;
-  const dataSize = samples * blockAlign;
-  const bufferSize = 44 + dataSize;
+  let stream: MediaStream;
+  try {
+    stream = await micPromise;
+  } catch (error) {
+    context.close().catch(() => undefined);
+    const name = (error as DOMException)?.name;
+    throw new MicrophoneError(name, microphoneErrorMessage(name, (error as Error)?.message));
+  }
+  if (context.state === 'suspended') context.resume().catch(() => undefined);
 
-  const arrayBuffer = new ArrayBuffer(bufferSize);
-  const view = new DataView(arrayBuffer);
+  // Backup recording (compressed), in 1 s pieces so nothing is lost if the tab is closed.
+  const preferredType = pickRecorderMimeType();
+  let recorder: MediaRecorder | null = null;
+  try {
+    recorder = preferredType ? new MediaRecorder(stream, { mimeType: preferredType }) : new MediaRecorder(stream);
+  } catch {
+    try { recorder = new MediaRecorder(stream); } catch { recorder = null; }
+  }
 
-  // WAV header
-  const writeString = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) {
-      view.setUint8(offset + i, str.charCodeAt(i));
+  const source = context.createMediaStreamSource(stream);
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 64;
+  const processor = context.createScriptProcessor(4096, 1, 1);
+  const sink = context.createGain();
+  sink.gain.value = 0; // the processor must reach the output to run; keep it silent
+  source.connect(analyser);
+  source.connect(processor);
+  processor.connect(sink);
+  sink.connect(context.destination);
+
+  const s: LiveSession = {
+    stream, context, source, analyser, processor, sink,
+    recorder,
+    chunks: [],
+    mimeType: recorder?.mimeType || preferredType || 'audio/webm',
+    socket: null,
+    pending: [],
+    realtimeWorked: false,
+    realtimeFailed: false,
+    finalCommit: null,
+    closed: false,
+  };
+  session = s;
+
+  if (recorder) {
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) s.chunks.push(event.data);
+    };
+    recorder.start(1000);
+  }
+
+  const downsample = createDownsampler(context.sampleRate, TARGET_SAMPLE_RATE);
+  processor.onaudioprocess = (event) => {
+    if (s.closed) return;
+    const pcm = downsample(event.inputBuffer.getChannelData(0));
+    if (pcm.length === 0) return;
+    const chunk = int16ToBase64(pcm);
+    if (s.socket && s.socket.readyState === WebSocket.OPEN && s.pending === null) {
+      sendAudio(s.socket, chunk, false);
+    } else if (s.pending) {
+      s.pending.push(chunk);
+      if (s.pending.length > MAX_PENDING_CHUNKS) s.pending.shift();
     }
   };
 
-  writeString(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeString(8, 'WAVE');
-  writeString(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, format, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * blockAlign, true);
-  view.setUint16(32, blockAlign, true);
-  view.setUint16(34, bitDepth, true);
-  writeString(36, 'data');
-  view.setUint32(40, dataSize, true);
+  // ---- Live connection (does not block recording) ----
+  const reportLiveFailure = (message: string) => {
+    if (s.realtimeFailed || s.closed) return;
+    s.realtimeFailed = true;
+    s.pending = null;
+    console.warn('Live transcription stopped:', message);
+    onError?.('Live text paused — your recording is still being captured and will be transcribed when you stop.');
+  };
 
-  // Write audio data
-  const offset = 44;
-  const channelData: Float32Array[] = [];
-  for (let i = 0; i < numChannels; i++) {
-    channelData.push(buffer.getChannelData(i));
-  }
-
-  for (let i = 0; i < samples; i++) {
-    for (let ch = 0; ch < numChannels; ch++) {
-      const sample = Math.max(-1, Math.min(1, channelData[ch][i]));
-      const intSample = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
-      view.setInt16(offset + (i * blockAlign) + (ch * bytesPerSample), intSample, true);
+  void tokenPromise.then((token) => {
+    if (s.closed) return;
+    if (!token) {
+      s.pending = null; // no live text; the backup recording is transcribed on Stop
+      return;
     }
-  }
 
-  return arrayBuffer;
+    const params = new URLSearchParams({
+      model_id: 'scribe_v2_realtime',
+      token,
+      audio_format: 'pcm_16000',
+      language_code: 'en',
+      commit_strategy: 'vad',
+      vad_silence_threshold_secs: String(VAD_SILENCE_SECS),
+    });
+
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(`${ELEVENLABS_WS_URL}?${params.toString()}`);
+    } catch (error) {
+      reportLiveFailure(String(error));
+      return;
+    }
+    s.socket = socket;
+
+    socket.onopen = () => {
+      if (s.closed) return;
+      const queued = s.pending || [];
+      queued.forEach((chunk) => sendAudio(socket, chunk, false));
+      s.pending = null;
+    };
+
+    socket.onmessage = (event) => {
+      let data: { message_type?: string; text?: string; error?: string; message?: string; warning?: string };
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const type = data.message_type || '';
+      if (type === 'session_started') {
+        s.realtimeWorked = true;
+      } else if (type === 'partial_transcript') {
+        if (data.text) onTranscript(data.text, false);
+      } else if (type === 'committed_transcript') {
+        s.realtimeWorked = true;
+        if (data.text) onTranscript(data.text, true);
+        const resolveCommit = s.finalCommit;
+        if (resolveCommit) {
+          s.finalCommit = null;
+          resolveCommit();
+        }
+      } else if (type === 'warning') {
+        console.warn('ElevenLabs warning:', data.warning);
+      } else if (type.includes('error') || type.includes('exceeded') || type.includes('limited') ||
+                 type.includes('overflow') || type.includes('exhausted') || type === 'invalid_request' ||
+                 type === 'unaccepted_terms' || SOFT_ERRORS.has(type)) {
+        if (SOFT_ERRORS.has(type)) return;
+        reportLiveFailure(`${type}: ${data.error || data.message || ''}`);
+      }
+    };
+
+    socket.onerror = () => reportLiveFailure('WebSocket error');
+    socket.onclose = (event) => {
+      if (!s.closed && event.code !== 1000) reportLiveFailure(`WebSocket closed (${event.code})`);
+    };
+  });
+
+  onReady?.();
+  return stream;
 };
 
+/** Analyser for the recording waveform (shares the live session's audio graph). */
+export const getLiveAnalyser = (): AnalyserNode | null => session?.analyser ?? null;
+
+/** Short "ready" beep through the session's (already unlocked) audio context. */
+export const playReadyBeep = (): void => {
+  const context = session?.context;
+  if (!context) return;
+  try {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.value = 800;
+    gain.gain.setValueAtTime(0.25, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, context.currentTime + 0.2);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.2);
+  } catch {
+    /* a missing beep must never break recording */
+  }
+};
+
+export interface LiveStopResult {
+  /** Compressed backup recording (null if the browser could not record). */
+  audio: Blob | null;
+  /** True if the live connection delivered transcripts without failing. */
+  realtimeWorked: boolean;
+}
+
+/** Stop recording: finalise the last live segment (briefly) and return the backup audio. */
+export const stopLiveTranscription = async (): Promise<LiveStopResult> => {
+  const s = session;
+  if (!s) return { audio: null, realtimeWorked: false };
+  session = null;
+
+  // Stop feeding audio before asking for the final segment.
+  s.processor.onaudioprocess = null;
+
+  const commitPromise = new Promise<void>((resolve) => {
+    const socket = s.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN || s.realtimeFailed) {
+      resolve();
+      return;
+    }
+    s.finalCommit = resolve;
+    try {
+      sendAudio(socket, '', true);
+    } catch {
+      resolve();
+      return;
+    }
+    setTimeout(resolve, FINAL_COMMIT_WAIT_MS);
+  });
+
+  const audioPromise = new Promise<Blob | null>((resolve) => {
+    const recorder = s.recorder;
+    const build = () => (s.chunks.length ? new Blob(s.chunks, { type: recorder?.mimeType || s.mimeType }) : null);
+    if (!recorder || recorder.state === 'inactive') {
+      resolve(build());
+      return;
+    }
+    recorder.onstop = () => resolve(build());
+    try {
+      recorder.stop();
+    } catch {
+      resolve(build());
+    }
+  });
+
+  const [audio] = await Promise.all([audioPromise, commitPromise]);
+  s.finalCommit = null;
+  const realtimeWorked = s.realtimeWorked && !s.realtimeFailed;
+  teardown(s);
+  return { audio, realtimeWorked };
+};
+
+/** Abandon recording immediately (screen closed without saving). */
+export const cancelLiveTranscription = (): void => {
+  if (!session) return;
+  teardown(session);
+  session = null;
+};
+
+export const isLiveTranscriptionReady = (): boolean => session !== null && !session.closed;
+
+// ============================================================================
+// Backup: transcribe a finished recording
+// ============================================================================
+
 /**
- * Transcribe audio using ElevenLabs API (batch/synchronous)
- * @param audioBlob - Audio blob to transcribe
- * @param onProgress - Optional callback for progress updates
- * @returns Transcribed text
+ * Transcribe a recording with ElevenLabs Scribe (via the elevenLabsTranscribe Cloud
+ * Function). The compressed recording is sent as-is — converting it to WAV used to
+ * make uploads ~10x larger and hit the request size limit on longer notes.
  */
 export const transcribeWithElevenLabs = async (
   audioBlob: Blob,
   onProgress?: (status: string) => void
 ): Promise<string> => {
   try {
-    onProgress?.('Initializing ElevenLabs transcription...');
-    console.log('🎤 Sending audio to ElevenLabs for transcription...');
-
-    // Convert webm to WAV for better compatibility
-    onProgress?.('Converting audio format...');
-    let audioToSend: Blob;
-    let mimeType: string;
-
-    try {
-      audioToSend = await convertToWav(audioBlob);
-      mimeType = 'audio/wav';
-      console.log('✅ Converted to WAV:', audioToSend.size, 'bytes');
-    } catch (conversionError) {
-      console.warn('WAV conversion failed, using original format:', conversionError);
-      audioToSend = audioBlob;
-      mimeType = audioBlob.type || 'audio/webm';
-    }
-
     onProgress?.('Uploading audio...');
-
-    // Convert blob to base64
+    const mimeType = (audioBlob.type || 'audio/webm').split(';')[0].trim();
     const audioBase64 = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onloadend = () => {
         const result = reader.result as string;
-        const base64Data = result.includes(',') ? result.split(',')[1] : result;
-        resolve(base64Data);
+        resolve(result.includes(',') ? result.split(',')[1] : result);
       };
       reader.onerror = reject;
-      reader.readAsDataURL(audioToSend);
+      reader.readAsDataURL(audioBlob);
     });
 
     onProgress?.('Transcribing with ElevenLabs Scribe...');
-
     const { transcript } = await callElevenLabsTranscribe({ audioBase64, mimeType });
+    if (!transcript) throw new Error('No speech was recognised');
 
-    if (!transcript) {
-      console.warn('No transcript in response');
-      throw new Error('No transcript returned from ElevenLabs');
-    }
-
-    console.log('ElevenLabs transcription completed');
     onProgress?.('Transcription complete');
-
     return transcript.trim();
-
   } catch (error) {
     console.error('ElevenLabs transcription failed:', error);
     const rawMessage = error instanceof Error ? error.message : '';
@@ -192,311 +506,8 @@ export const transcribeWithElevenLabs = async (
   }
 };
 
-// Live transcription state
-let mediaRecorder: MediaRecorder | null = null;
-let recordedChunks: Blob[] = [];
-let mediaStream: MediaStream | null = null;
-let websocket: WebSocket | null = null;
-let audioContext: AudioContext | null = null;
-let scriptProcessor: ScriptProcessorNode | null = null;
-let sourceNode: MediaStreamAudioSourceNode | null = null;
-let finalCommitResolver: (() => void) | null = null;
-
-// WebSocket streaming endpoint (Scribe v2 Realtime)
-const ELEVENLABS_WS_URL = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime';
-
-/**
- * Convert Float32Array to Int16Array for streaming
- */
-const float32ToInt16 = (float32Array: Float32Array): Int16Array => {
-  const int16Array = new Int16Array(float32Array.length);
-  for (let i = 0; i < float32Array.length; i++) {
-    const s = Math.max(-1, Math.min(1, float32Array[i]));
-    int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
-  }
-  return int16Array;
-};
-
-/**
- * Start REAL-TIME streaming transcription with ElevenLabs WebSocket
- * Audio is sent live as you speak, transcription appears instantly
- *
- * @param onTranscript - Callback for real-time transcript updates
- * @param onError - Callback for errors
- * @param onReady - Callback when ready to record
- * @returns Promise with the MediaStream (for visualization)
- */
-export const startLiveTranscription = async (
-  onTranscript: (text: string, isFinal: boolean) => void,
-  onError?: (error: string) => void,
-  onReady?: () => void
-): Promise<MediaStream> => {
-  // Reset state
-  recordedChunks = [];
-  finalCommitResolver = null;
-
-  // Realtime uses a single-use token. If token creation is unavailable, keep
-  // recording locally and let the stop flow use the secure batch endpoint.
-  let realtimeToken: string | null = null;
-  try {
-    const { key } = await getElevenLabsStreamKey();
-    realtimeToken = key;
-  } catch (tokenError) {
-    console.warn('ElevenLabs realtime unavailable; using batch transcription after recording.', tokenError);
-  }
-
-  // Get microphone
-  console.log('🎤 Requesting microphone access...');
-  mediaStream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-      sampleRate: 16000
-    }
-  });
-  console.log('✅ Microphone access granted');
-
-  // Also start MediaRecorder as fallback
-  mediaRecorder = new MediaRecorder(mediaStream, {
-    mimeType: 'audio/webm;codecs=opus'
-  });
-  mediaRecorder.ondataavailable = (event) => {
-    if (event.data.size > 0) {
-      recordedChunks.push(event.data);
-    }
-  };
-  mediaRecorder.start();
-
-  // Setup WebSocket for real-time streaming when a temporary token is available.
-  console.log('🔌 Connecting to ElevenLabs Realtime WebSocket...');
-
-  try {
-    if (!realtimeToken) {
-      onReady?.();
-      return mediaStream;
-    }
-
-    // Browser clients must use the temporary token; the master API key never
-    // leaves the Firebase Function.
-    const wsUrl = `${ELEVENLABS_WS_URL}?model_id=scribe_v2_realtime&token=${encodeURIComponent(realtimeToken)}&audio_format=pcm_16000&language_code=en`;
-    websocket = new WebSocket(wsUrl);
-
-    websocket.onopen = () => {
-      console.log('✅ WebSocket connected to ElevenLabs Realtime');
-      // Start audio processing immediately - no config message needed
-      setupAudioProcessing(onTranscript, onError);
-      onReady?.();
-    };
-
-    websocket.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        console.log('📥 WebSocket message:', data.message_type);
-
-        if (data.message_type === 'session_started') {
-          console.log('✅ Session started:', data.session_id);
-        } else if (data.message_type === 'partial_transcript') {
-          // Real-time partial results as user speaks
-          const text = data.text || '';
-          if (text) {
-            console.log(`📝 Partial: ${text}`);
-            onTranscript(text, false);
-          }
-        } else if (data.message_type === 'final_transcript' || data.message_type === 'committed_transcript' || data.message_type === 'committed_transcript_with_timestamps') {
-          // Final committed transcript
-          const text = data.text || '';
-          if (text) {
-            console.log(`📝 Final: ${text}`);
-            onTranscript(text, true);
-          }
-          if (finalCommitResolver &&
-              (data.message_type === 'committed_transcript' || data.message_type === 'committed_transcript_with_timestamps')) {
-            const resolveCommit = finalCommitResolver;
-            finalCommitResolver = null;
-            resolveCommit();
-          }
-        } else if (data.message_type === 'error' || data.message_type?.includes('error')) {
-          console.error('❌ WebSocket error from server:', data);
-          onError?.(data.message || data.error || 'Transcription error');
-        }
-      } catch (e) {
-        console.log('📥 WebSocket non-JSON message:', event.data);
-      }
-    };
-
-    websocket.onerror = (error) => {
-      console.error('❌ WebSocket error:', error);
-      onError?.('WebSocket connection error');
-    };
-
-    websocket.onclose = (event) => {
-      console.log('🔌 WebSocket closed:', event.code, event.reason);
-    };
-
-  } catch (wsError) {
-    console.error('❌ Failed to create WebSocket:', wsError);
-    // Fall back to batch mode - still return stream for recording
-    onReady?.();
-  }
-
-  return mediaStream;
-};
-
-/**
- * Setup audio processing to stream audio chunks to WebSocket
- */
-const setupAudioProcessing = (
-  onTranscript: (text: string, isFinal: boolean) => void,
-  onError?: (error: string) => void
-) => {
-  if (!mediaStream || !websocket) return;
-
-  try {
-    audioContext = new AudioContext({ sampleRate: 16000 });
-    sourceNode = audioContext.createMediaStreamSource(mediaStream);
-
-    // Use ScriptProcessorNode for audio processing (deprecated but widely supported)
-    // Buffer size of 4096 at 16kHz = 256ms chunks
-    scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
-
-    scriptProcessor.onaudioprocess = (event) => {
-      if (websocket && websocket.readyState === WebSocket.OPEN) {
-        const inputData = event.inputBuffer.getChannelData(0);
-        const pcmData = float32ToInt16(inputData);
-
-        // Send audio chunk in ElevenLabs Realtime format
-        const base64Audio = btoa(String.fromCharCode(...new Uint8Array(pcmData.buffer)));
-
-        const audioMessage = {
-          message_type: 'input_audio_chunk',
-          audio_base_64: base64Audio,
-          sample_rate: 16000
-        };
-
-        websocket.send(JSON.stringify(audioMessage));
-      }
-    };
-
-    sourceNode.connect(scriptProcessor);
-    scriptProcessor.connect(audioContext.destination);
-
-    console.log('🎙️ Real-time audio streaming started');
-
-  } catch (error) {
-    console.error('❌ Audio processing setup failed:', error);
-    onError?.('Failed to setup audio processing');
-  }
-};
-
-/**
- * Stop real-time transcription and cleanup
- * @returns Promise<Blob | null> - Returns audio blob as fallback
- */
-export const stopLiveTranscription = async (): Promise<Blob | null> => {
-  try {
-    // Stop sending audio before committing the final provider segment.
-    if (scriptProcessor) {
-      scriptProcessor.disconnect();
-      scriptProcessor = null;
-    }
-    if (sourceNode) {
-      sourceNode.disconnect();
-      sourceNode = null;
-    }
-    if (audioContext) {
-      await audioContext.close().catch(() => undefined);
-      audioContext = null;
-    }
-
-    const commitPromise = new Promise<void>((resolve) => {
-      if (!websocket || websocket.readyState !== WebSocket.OPEN) {
-        resolve();
-        return;
-      }
-
-      let settled = false;
-      const settle = () => {
-        if (settled) return;
-        settled = true;
-        finalCommitResolver = null;
-        resolve();
-      };
-      finalCommitResolver = settle;
-      websocket.send(JSON.stringify({
-        message_type: 'input_audio_chunk',
-        audio_base_64: '',
-        commit: true
-      }));
-      // Do not hang a ward round if the provider omits the final event.
-      setTimeout(settle, 900);
-    });
-
-    const audioBlobPromise = new Promise<Blob | null>((resolve) => {
-      if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-        resolve(null);
-        return;
-      }
-
-      const recorder = mediaRecorder;
-      recorder.onstop = () => {
-        const audioBlob = new Blob(recordedChunks, { type: recorder.mimeType || 'audio/webm' });
-        console.log(`📦 Recording complete: ${recordedChunks.length} chunks, total size: ${audioBlob.size} bytes`);
-        mediaRecorder = null;
-        recordedChunks = [];
-        resolve(audioBlob);
-      };
-      recorder.stop();
-      console.log('🎤 Stopping recording...');
-    });
-
-    const [audioBlob] = await Promise.all([audioBlobPromise, commitPromise]);
-
-    if (websocket) {
-      websocket.close();
-      websocket = null;
-      console.log('🔌 WebSocket closed');
-    }
-    if (mediaStream) {
-      mediaStream.getTracks().forEach(track => track.stop());
-      mediaStream = null;
-    }
-    return audioBlob;
-  } catch (error) {
-    console.error('Error stopping recording:', error);
-    finalCommitResolver = null;
-    websocket?.close();
-    websocket = null;
-    mediaStream?.getTracks().forEach(track => track.stop());
-    mediaStream = null;
-    mediaRecorder = null;
-    recordedChunks = [];
-    return null;
-  }
-};
-
-/**
- * Check if recording is active
- */
-export const isLiveTranscriptionReady = (): boolean => {
-  return mediaRecorder !== null && mediaRecorder.state === 'recording';
-};
-
-/**
- * Test ElevenLabs connection
- */
-export const testElevenLabsConnection = async (): Promise<boolean> => {
-  try {
-    // The callable validates the server-side key and returns a single-use
-    // realtime token. Never send that temporary token to another API endpoint
-    // as if it were the provider master key.
-    const { key } = await getElevenLabsStreamKey();
-    return Boolean(key);
-  } catch (error) {
-    console.error('ElevenLabs connection test failed:', error);
-    return false;
-  }
-};
+/** Checks that the server can issue realtime tokens (does not consume a prefetched one). */
+export const testElevenLabsConnection = async (): Promise<boolean> => Boolean(await fetchToken());
 
 export default {
   transcribe: transcribeWithElevenLabs,
@@ -504,5 +515,6 @@ export default {
   testConnection: testElevenLabsConnection,
   startLive: startLiveTranscription,
   stopLive: stopLiveTranscription,
-  isLiveReady: isLiveTranscriptionReady
+  cancelLive: cancelLiveTranscription,
+  isLiveReady: isLiveTranscriptionReady,
 };

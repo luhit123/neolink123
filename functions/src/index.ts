@@ -13,6 +13,7 @@ export {
   getAuthenticatedProfile,
   getAuthAuditLogs,
   listInstitutionStaff,
+  listAllLoginAccounts,
   createInstitutionStaffAccount,
   updateInstitutionStaffAccount,
   deleteInstitutionStaffAccount,

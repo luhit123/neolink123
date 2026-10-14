@@ -29,6 +29,8 @@ import ClinicalNoteAISettingsPanel from './superadmin/ClinicalNoteAISettingsPane
 import AdvancedAnalyticsDashboard from './superadmin/AdvancedAnalyticsDashboard';
 import AddressInput, { AddressData } from './forms/AddressInput';
 import CredentialsModal from './CredentialsModal';
+import LoginAccountsManager from './LoginAccountsManager';
+import { deleteInstitutionStaffAccount, updateInstitutionStaffAccount } from '../services/institutionStaffService';
 import ReportsPage from './ReportsPage';
 import DataExportPage from './DataExportPage';
 import DataMigrationPanel from './DataMigrationPanel';
@@ -269,6 +271,7 @@ const CATEGORIES: CategoryConfig[] = [
     icon: Icons.Users,
     color: 'from-emerald-500 to-teal-600',
     subCategories: [
+      { id: 'logins', label: 'All Login Accounts' },
       { id: 'officials', label: 'Officials' },
     ],
   },
@@ -745,17 +748,14 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   // Handle Toggle Official Status
   const handleToggleOfficialStatus = async (officialId: string, currentEnabled: boolean) => {
     try {
-      await updateDoc(doc(db, 'officials', officialId), {
-        enabled: !currentEnabled,
-        updatedAt: new Date().toISOString(),
-        updatedBy: userEmail,
-      });
+      // Server-side so the sign-in account itself is disabled (and signed out), not just the record.
+      await updateInstitutionStaffAccount({ id: officialId, collection: 'officials', enabled: !currentEnabled });
       setSuccess(`Official ${currentEnabled ? 'disabled' : 'enabled'} successfully`);
       setEditingOfficial(null);
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error toggling official status:', err);
-      setError('Failed to update official status');
+      setError(err?.message || 'Failed to update official status');
     }
   };
 
@@ -787,24 +787,27 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
   // Handle Delete Official
   const handleDeleteOfficial = async (officialId: string, officialName: string) => {
-    if (!confirm(`Are you sure you want to delete official "${officialName}"? This action cannot be undone.`)) {
+    if (!confirm(
+      `Permanently remove official "${officialName}"?\n\n` +
+      'This ERASES their sign-in account: they cannot sign in or use "Forgot password" again.'
+    )) {
       return;
     }
 
     try {
-      await deleteDoc(doc(db, 'officials', officialId));
+      await deleteInstitutionStaffAccount(officialId, 'officials');
       await logAuditEvent({
         action: 'DELETE_OFFICIAL',
         performedBy: userEmail,
         targetType: 'official',
         targetId: officialId,
-        details: `Deleted official: ${officialName}`,
-      });
-      setSuccess('Official deleted successfully');
+        details: `Erased official login: ${officialName}`,
+      }).catch(() => undefined);
+      setSuccess('Official removed and their login erased');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error deleting official:', err);
-      setError('Failed to delete official');
+      setError(err?.message || 'Failed to delete official');
     }
   };
 
@@ -1440,6 +1443,11 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   };
 
   const renderUsersContent = () => {
+    // Every login in NeoLink, hospital-wise: add, edit, disable, reset, remove.
+    if (activeSubCategory === 'logins') {
+      return <LoginAccountsManager mode={{ kind: 'all' }} />;
+    }
+
     if (activeSubCategory === 'officials') {
       return (
         <div className="space-y-6">

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.medGemmaProxy = exports.getElevenLabsStreamKey = exports.getDeepgramStreamKey = exports.elevenLabsTranscribe = exports.deepgramTranscribe = exports.generateFastClinicalNote = exports.openaiProxy = exports.geminiProxy = exports.authSystemStatus = exports.healthCheck = exports.medAsrTranscribe = exports.deleteInstitutionStaffAccount = exports.updateInstitutionStaffAccount = exports.createInstitutionStaffAccount = exports.listInstitutionStaff = exports.getAuthAuditLogs = exports.getAuthenticatedProfile = exports.createSecureUser = void 0;
+exports.medGemmaProxy = exports.getElevenLabsStreamKey = exports.getDeepgramStreamKey = exports.elevenLabsTranscribe = exports.deepgramTranscribe = exports.generateFastClinicalNote = exports.openaiProxy = exports.geminiProxy = exports.authSystemStatus = exports.healthCheck = exports.medAsrTranscribe = exports.deleteInstitutionStaffAccount = exports.updateInstitutionStaffAccount = exports.createInstitutionStaffAccount = exports.listAllLoginAccounts = exports.listInstitutionStaff = exports.getAuthAuditLogs = exports.getAuthenticatedProfile = exports.createSecureUser = void 0;
 const functions = require("firebase-functions");
 const node_fetch_1 = require("node-fetch");
 const rateLimit_1 = require("./rateLimit");
@@ -14,6 +14,7 @@ Object.defineProperty(exports, "createSecureUser", { enumerable: true, get: func
 Object.defineProperty(exports, "getAuthenticatedProfile", { enumerable: true, get: function () { return auth_1.getAuthenticatedProfile; } });
 Object.defineProperty(exports, "getAuthAuditLogs", { enumerable: true, get: function () { return auth_1.getAuthAuditLogs; } });
 Object.defineProperty(exports, "listInstitutionStaff", { enumerable: true, get: function () { return auth_1.listInstitutionStaff; } });
+Object.defineProperty(exports, "listAllLoginAccounts", { enumerable: true, get: function () { return auth_1.listAllLoginAccounts; } });
 Object.defineProperty(exports, "createInstitutionStaffAccount", { enumerable: true, get: function () { return auth_1.createInstitutionStaffAccount; } });
 Object.defineProperty(exports, "updateInstitutionStaffAccount", { enumerable: true, get: function () { return auth_1.updateInstitutionStaffAccount; } });
 Object.defineProperty(exports, "deleteInstitutionStaffAccount", { enumerable: true, get: function () { return auth_1.deleteInstitutionStaffAccount; } });

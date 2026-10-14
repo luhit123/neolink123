@@ -56,11 +56,6 @@ const normalizeRole = (value: unknown): string | null => {
 const isStaffRole = (role: string | null): role is 'Doctor' | 'Nurse' | 'Data Operator' =>
   Boolean(role && STAFF_ROLES.has(role));
 
-type StaffAccountRecord = Record<string, any> & {
-  role: 'Doctor' | 'Nurse' | 'Data Operator';
-  institutionId: string;
-};
-
 // ============================================================================
 // ADMIN-ISSUED PASSWORDS
 // ============================================================================
@@ -154,34 +149,200 @@ const getInstitutionAdminAccess = async (
     institution.adminEmail.toLowerCase() === context.auth.token.email?.toLowerCase();
 };
 
-const assertStaffTarget = async (
-  context: functions.https.CallableContext,
-  docId: string
-) => {
-  if (!context.auth?.uid || !docId) {
-    throw new functions.https.HttpsError('invalid-argument', 'Staff account is required');
+// ============================================================================
+// LOGIN ACCOUNT TARGETS (who may manage which login)
+// ============================================================================
+//   SuperAdmin      -> every Admin, Doctor, Nurse, Data Operator and Official
+//                      (never another SuperAdmin; those are managed in the console)
+//   Hospital Admin  -> Doctors, Nurses and Data Operators of their own hospital
+type AccountCollection = 'approved_users' | 'officials' | 'institutions';
+const ACCOUNT_COLLECTIONS = new Set<AccountCollection>(['approved_users', 'officials', 'institutions']);
+
+interface LoginAccountTarget {
+  collection: AccountCollection;
+  ref: FirebaseFirestore.DocumentReference;
+  data: Record<string, any>;
+  role: string;
+  email: string;
+  displayName: string;
+  institutionId: string | null;
+  institutionName: string;
+  /** Firebase Auth uid recorded on the account (set by the account callables). */
+  firebaseUid: string | null;
+  enabled: boolean;
+}
+
+const loadAccountTarget = async (collectionArg: unknown, idArg: unknown): Promise<LoginAccountTarget> => {
+  const accountCollection = (typeof collectionArg === 'string' && collectionArg ? collectionArg : 'approved_users') as AccountCollection;
+  const id = typeof idArg === 'string' ? idArg.trim() : '';
+  if (!ACCOUNT_COLLECTIONS.has(accountCollection) || !id) {
+    throw new functions.https.HttpsError('invalid-argument', 'Login account is required');
   }
 
-  const staffRef = db.collection('approved_users').doc(docId);
-  const staffSnapshot = await staffRef.get();
-  if (!staffSnapshot.exists) {
-    throw new functions.https.HttpsError('not-found', 'Staff account not found');
+  const ref = db.collection(accountCollection).doc(id);
+  const snapshot = await ref.get();
+  if (!snapshot.exists) {
+    throw new functions.https.HttpsError('not-found', 'Login account not found');
+  }
+  const data = snapshot.data() || {};
+
+  if (accountCollection === 'institutions') {
+    // Hospital whose admin is identified only by institutions/{id}.adminEmail (older records).
+    const email = String(data.adminEmail || '').toLowerCase();
+    if (!email) throw new functions.https.HttpsError('not-found', 'This hospital has no admin login');
+    return {
+      collection: accountCollection, ref, data, role: 'Admin', email,
+      displayName: String(data.adminName || `${data.name || 'Hospital'} Admin`),
+      institutionId: id, institutionName: String(data.name || ''),
+      firebaseUid: null, enabled: data.isActive !== false,
+    };
   }
 
-  const staff = staffSnapshot.data() || {};
-  const role = normalizeRole(staff.role);
-  if (!isStaffRole(role) || typeof staff.institutionId !== 'string') {
-    throw new functions.https.HttpsError('permission-denied', 'Only institution staff accounts can be managed here');
+  const role = accountCollection === 'officials' ? 'Official' : normalizeRole(data.role);
+  if (!role || (accountCollection === 'approved_users' && role !== 'Admin' && !isStaffRole(role))) {
+    throw new functions.https.HttpsError('permission-denied', 'This account cannot be managed here');
   }
-  if (!(await getInstitutionAdminAccess(context, staff.institutionId))) {
-    throw new functions.https.HttpsError('permission-denied', 'You cannot manage staff for this institution');
-  }
-
   return {
-    staffRef,
-    staffSnapshot,
-    staff: { ...staff, role } as StaffAccountRecord,
-    institutionId: staff.institutionId,
+    collection: accountCollection, ref, data, role,
+    email: String(data.email || '').toLowerCase(),
+    displayName: String(data.displayName || data.email || 'User'),
+    institutionId: accountCollection === 'approved_users' && typeof data.institutionId === 'string' ? data.institutionId : null,
+    institutionName: String(data.institutionName || ''),
+    firebaseUid: typeof data.firebaseUid === 'string' && data.firebaseUid ? data.firebaseUid : null,
+    enabled: data.enabled !== false,
+  };
+};
+
+/** Throws unless the caller may manage this login. Returns whether they are SuperAdmin. */
+const assertCanManage = async (
+  context: functions.https.CallableContext,
+  target: LoginAccountTarget
+): Promise<boolean> => {
+  if (!context.auth?.uid) throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
+  if (target.email && (await db.collection('superAdmins').doc(target.email).get()).exists) {
+    throw new functions.https.HttpsError('permission-denied', 'SuperAdmin accounts are managed in the Firebase console');
+  }
+  if (await hasSuperAdminAccess(context)) return true;
+  if (target.collection === 'approved_users' && isStaffRole(target.role) && target.institutionId &&
+      (await getInstitutionAdminAccess(context, target.institutionId))) {
+    return false;
+  }
+  throw new functions.https.HttpsError('permission-denied', 'Only the NeoLink SuperAdmin can manage this account');
+};
+
+/** Every Firebase Auth login for this account: the recorded uid and/or the email's login. */
+const authUidsFor = async (target: LoginAccountTarget): Promise<string[]> => {
+  const uids = new Set<string>();
+  if (target.firebaseUid) {
+    try {
+      uids.add((await auth.getUser(target.firebaseUid)).uid);
+    } catch (error: any) {
+      if (error?.code !== 'auth/user-not-found') throw error;
+    }
+  }
+  if (target.email) {
+    try {
+      uids.add((await auth.getUserByEmail(target.email)).uid);
+    } catch (error: any) {
+      if (error?.code !== 'auth/user-not-found') throw error;
+    }
+  }
+  return [...uids];
+};
+
+/**
+ * Remove a person's NeoLink login completely, so they can neither sign in nor use
+ * "Forgot password?" again: the Firebase Auth account, every access record for
+ * their email, their profile and password state. Patient records they wrote are
+ * kept (medical records must not be altered); they keep showing the author's name.
+ */
+const eraseLoginAccount = async (
+  context: functions.https.CallableContext,
+  target: LoginAccountTarget,
+  callerIsSuperAdmin: boolean
+) => {
+  const email = target.email;
+  const empty = { docs: [] as FirebaseFirestore.QueryDocumentSnapshot[], empty: true };
+  const [approved, officials, adminOf] = email
+    ? await Promise.all([
+        db.collection('approved_users').where('email', '==', email).get(),
+        db.collection('officials').where('email', '==', email).get(),
+        db.collection('institutions').where('adminEmail', '==', email).get(),
+      ])
+    : [empty, empty, empty];
+
+  // A hospital admin may only erase someone whose ONLY access is staff at their hospital.
+  if (!callerIsSuperAdmin) {
+    const elsewhere = approved.docs.some((doc) =>
+      doc.data().institutionId !== target.institutionId || !isStaffRole(normalizeRole(doc.data().role))) ||
+      !officials.empty || !adminOf.empty;
+    if (elsewhere) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'This person also has access elsewhere. Ask the NeoLink SuperAdmin to remove them.'
+      );
+    }
+  }
+
+  const uids = await authUidsFor(target);
+  for (const uid of uids) {
+    await auth.revokeRefreshTokens(uid).catch(() => undefined);
+    await auth.deleteUser(uid).catch((error: any) => {
+      if (error?.code !== 'auth/user-not-found') throw error;
+    });
+  }
+
+  const batch = db.batch();
+  approved.docs.forEach((doc) => batch.delete(doc.ref));
+  officials.docs.forEach((doc) => batch.delete(doc.ref));
+  adminOf.docs.forEach((doc) => batch.update(doc.ref, {
+    adminEmail: '',
+    adminRemovedAt: new Date().toISOString(),
+    adminRemovedBy: context.auth?.token.email || '',
+  }));
+  if (target.collection !== 'institutions') batch.delete(target.ref);
+  uids.forEach((uid) => {
+    batch.delete(db.collection('users').doc(uid));
+    batch.delete(db.collection(PASSWORD_STATE).doc(uid));
+  });
+  await batch.commit();
+
+  await logAudit({
+    action: 'LOGIN_ACCOUNT_ERASED',
+    email,
+    status: 'success',
+    details: `${target.role} login erased by ${context.auth?.token.email || 'unknown'}` +
+      (target.institutionId ? ` (institution ${target.institutionId})` : '') +
+      ` — ${approved.docs.length} access record(s), ${uids.length} sign-in account(s)`,
+  });
+};
+
+/** Shape returned to admin screens for one login account. */
+const toAccountRow = (
+  accountCollection: AccountCollection,
+  id: string,
+  data: Record<string, any>,
+  canManage: boolean,
+  institutionNames: Map<string, string>
+) => {
+  const isInstitution = accountCollection === 'institutions';
+  const institutionId = isInstitution ? id : (typeof data.institutionId === 'string' ? data.institutionId : null);
+  return {
+    id,
+    collection: accountCollection,
+    uid: String(data.firebaseUid || ''),
+    email: String(isInstitution ? data.adminEmail : data.email || '').toLowerCase(),
+    displayName: String(isInstitution
+      ? (data.adminName || `${data.name || 'Hospital'} Admin`)
+      : (data.displayName || data.email || 'User')),
+    role: accountCollection === 'officials' ? 'Official' : isInstitution ? 'Admin' : (normalizeRole(data.role) || String(data.role || '')),
+    institutionId,
+    institutionName: institutionId ? (institutionNames.get(institutionId) || String(data.institutionName || '')) : '',
+    enabled: isInstitution ? data.isActive !== false : data.enabled !== false,
+    createdAt: String(data.createdAt || data.addedAt || ''),
+    createdBy: String(data.createdByEmail || data.createdBy || data.addedBy || ''),
+    updatedAt: data.updatedAt ? String(data.updatedAt) : undefined,
+    canManage,
   };
 };
 
@@ -237,13 +398,39 @@ export const getAuthenticatedProfile = functions.region(FUNCTION_REGION).https.o
     db.collection('approved_users').where('email', '==', email).limit(20).get(),
   ]);
 
+  // A record created for one sign-in account must never grant access to a
+  // different one (e.g. someone registering the same address after the original
+  // login was removed). Records whose recorded login no longer exists are
+  // re-bound to this login.
+  const recordDocs = [...institutionSnapshot.docs, ...officialSnapshot.docs, ...approvedSnapshot.docs];
+  const foreignUids = [...new Set(recordDocs
+    .map((snapshot) => snapshot.data().firebaseUid)
+    .filter((uid): uid is string => typeof uid === 'string' && Boolean(uid) && uid !== context.auth!.uid))];
+  const liveForeignUids = new Set<string>();
+  await Promise.all(foreignUids.map(async (uid) => {
+    try {
+      await auth.getUser(uid);
+      liveForeignUids.add(uid);
+    } catch (error: any) {
+      if (error?.code !== 'auth/user-not-found') throw error;
+    }
+  }));
+  const usable = (snapshot: FirebaseFirestore.QueryDocumentSnapshot) => {
+    const uid = snapshot.data().firebaseUid;
+    if (typeof uid === 'string' && liveForeignUids.has(uid)) return false;
+    if (typeof uid === 'string' && uid && uid !== context.auth!.uid) {
+      snapshot.ref.update({ firebaseUid: context.auth!.uid }).catch(() => undefined);
+    }
+    return true;
+  };
+
   // Prefer server-managed account metadata over the cached users profile. This
   // ensures a staff role/status change takes effect on the next sign-in even
   // when the previous users/{uid} profile still contains an older role.
   const allAccountRecords = [
-    ...institutionSnapshot.docs.map((snapshot) => safeAccount('institutions', snapshot.id, snapshot.data(), 'Admin')),
-    ...officialSnapshot.docs.map((snapshot) => safeAccount('officials', snapshot.id, snapshot.data(), 'Official')),
-    ...approvedSnapshot.docs.map((snapshot) => safeAccount('approved_users', snapshot.id, snapshot.data())),
+    ...institutionSnapshot.docs.filter(usable).map((snapshot) => safeAccount('institutions', snapshot.id, snapshot.data(), 'Admin')),
+    ...officialSnapshot.docs.filter(usable).map((snapshot) => safeAccount('officials', snapshot.id, snapshot.data(), 'Official')),
+    ...approvedSnapshot.docs.filter(usable).map((snapshot) => safeAccount('approved_users', snapshot.id, snapshot.data())),
     ...(userSnapshot.exists ? [safeAccount('users', userSnapshot.id, userSnapshot.data() || {})] : []),
   ].filter((account): account is NonNullable<typeof account> => Boolean(account));
 
@@ -392,7 +579,8 @@ export const createSecureUser = functions.region(FUNCTION_REGION).https.onCall(a
       firebaseUid,
       createdAt: new Date().toISOString(),
       createdBy: context.auth?.uid || 'superadmin',
-      ...metadata,
+      // Firestore rejects undefined values; drop optional fields that were not sent.
+      ...Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined)),
     });
     accountDoc = accountRef;
 
@@ -425,44 +613,79 @@ export const createSecureUser = functions.region(FUNCTION_REGION).https.onCall(a
 });
 
 // ============================================================================
-// INSTITUTION STAFF ACCOUNT LIFECYCLE
+// LOGIN ACCOUNT LIFECYCLE (hospital admins and SuperAdmin)
 // ============================================================================
-// Staff credentials are created and changed only through Admin SDK callables.
+// Credentials are created and changed only through these Admin SDK callables.
 // Firestore stores role metadata, never passwords or password hashes.
+
+/** One hospital's login accounts (Admins + staff). */
 export const listInstitutionStaff = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
   const institutionId = typeof data?.institutionId === 'string' ? data.institutionId.trim() : '';
   if (!institutionId || !(await getInstitutionAdminAccess(context, institutionId))) {
     throw new functions.https.HttpsError('permission-denied', 'Institution admin access required');
   }
+  const viewerIsSuperAdmin = await hasSuperAdminAccess(context);
 
-  const snapshot = await db.collection('approved_users')
-    .where('institutionId', '==', institutionId)
-    .limit(200)
-    .get();
+  const [snapshot, institutionSnapshot] = await Promise.all([
+    db.collection('approved_users').where('institutionId', '==', institutionId).limit(300).get(),
+    db.collection('institutions').doc(institutionId).get(),
+  ]);
+  const institution = institutionSnapshot.data() || {};
+  const names = new Map([[institutionId, String(institution.name || '')]]);
 
   const staff = snapshot.docs
     .map((staffDoc) => {
-      const record = staffDoc.data();
-      const role = normalizeRole(record.role);
-      if (!isStaffRole(role)) return null;
-      return {
-        id: staffDoc.id,
-        uid: String(record.firebaseUid || staffDoc.id),
-        email: String(record.email || '').toLowerCase(),
-        displayName: String(record.displayName || record.email || 'Staff member'),
-        role,
-        institutionId,
-        institutionName: String(record.institutionName || ''),
-        enabled: record.enabled !== false,
-        createdAt: String(record.createdAt || ''),
-        createdBy: String(record.createdByEmail || record.createdBy || ''),
-        updatedAt: record.updatedAt ? String(record.updatedAt) : undefined,
-      };
+      const role = normalizeRole(staffDoc.data().role);
+      if (!(isStaffRole(role) || role === 'Admin')) return null;
+      return toAccountRow('approved_users', staffDoc.id, staffDoc.data(), viewerIsSuperAdmin || isStaffRole(role), names);
     })
-    .filter((record): record is NonNullable<typeof record> => Boolean(record))
-    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    .filter((record): record is NonNullable<typeof record> => Boolean(record));
 
-  return { staff };
+  // Older hospitals: admin known only by institutions/{id}.adminEmail.
+  const adminEmail = String(institution.adminEmail || '').toLowerCase();
+  if (adminEmail && !staff.some((row) => row.email === adminEmail && row.role === 'Admin')) {
+    staff.push(toAccountRow('institutions', institutionId, institution, viewerIsSuperAdmin, names));
+  }
+
+  staff.sort((a, b) => (a.role === 'Admin' ? 0 : 1) - (b.role === 'Admin' ? 0 : 1) || a.displayName.localeCompare(b.displayName));
+  return { staff, viewerIsSuperAdmin };
+});
+
+/** SuperAdmin: every login account in NeoLink (except SuperAdmins), for the all-accounts view. */
+export const listAllLoginAccounts = functions.region(FUNCTION_REGION).https.onCall(async (_data, context) => {
+  if (!(await hasSuperAdminAccess(context))) {
+    throw new functions.https.HttpsError('permission-denied', 'SuperAdmin only');
+  }
+  const [approved, officials, institutions] = await Promise.all([
+    db.collection('approved_users').limit(5000).get(),
+    db.collection('officials').limit(1000).get(),
+    db.collection('institutions').limit(1000).get(),
+  ]);
+  const names = new Map(institutions.docs.map((doc) => [doc.id, String(doc.data().name || '')]));
+
+  const accounts = [
+    ...approved.docs
+      .filter((doc) => {
+        const role = normalizeRole(doc.data().role);
+        return isStaffRole(role) || role === 'Admin';
+      })
+      .map((doc) => toAccountRow('approved_users', doc.id, doc.data(), true, names)),
+    ...officials.docs.map((doc) => toAccountRow('officials', doc.id, doc.data(), true, names)),
+  ];
+  institutions.docs.forEach((doc) => {
+    const adminEmail = String(doc.data().adminEmail || '').toLowerCase();
+    if (adminEmail && !accounts.some((row) => row.email === adminEmail && row.role === 'Admin' && row.institutionId === doc.id)) {
+      accounts.push(toAccountRow('institutions', doc.id, doc.data(), true, names));
+    }
+  });
+  accounts.sort((a, b) => a.institutionName.localeCompare(b.institutionName) || a.displayName.localeCompare(b.displayName));
+
+  return {
+    accounts,
+    institutions: institutions.docs
+      .map((doc) => ({ id: doc.id, name: String(doc.data().name || doc.id), isActive: doc.data().isActive !== false }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
 });
 
 export const createInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
@@ -483,9 +706,11 @@ export const createInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
   const password = adminChosenPassword || generateInitialPassword();
   const displayName = typeof data?.displayName === 'string' ? data.displayName.trim().slice(0, 200) : '';
   const role = normalizeRole(data?.role);
+  // Hospital admins add Doctors, Nurses and Data Operators; only the SuperAdmin adds Admins.
+  const allowedRole = isStaffRole(role) || (role === 'Admin' && (await hasSuperAdminAccess(context)));
 
-  if (!/^\S+@\S+\.\S+$/.test(email) || (adminChosenPassword && (adminChosenPassword.length < 12 || adminChosenPassword.length > 128)) || !displayName || !isStaffRole(role)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Enter a name, a valid email and a staff role');
+  if (!/^\S+@\S+\.\S+$/.test(email) || (adminChosenPassword && (adminChosenPassword.length < 12 || adminChosenPassword.length > 128)) || !displayName || !allowedRole) {
+    throw new functions.https.HttpsError('invalid-argument', 'Enter a name, a valid email and an allowed role');
   }
 
   let firebaseUid: string | null = null;
@@ -526,7 +751,7 @@ export const createInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
       action: 'INSTITUTION_STAFF_CREATED',
       email,
       status: 'success',
-      details: `Created ${role} account for institution ${institutionId}`,
+      details: `Created ${role} account for institution ${institutionId} by ${context.auth?.token.email || 'unknown'}`,
     });
 
     // initialPassword is returned once so the admin can hand it over.
@@ -548,26 +773,41 @@ export const createInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
   }
 });
 
+/**
+ * Edit a login: name, role, enabled, or reset its password (`generatePassword: true`
+ * returns a new NeoLink-generated password once). `collection` defaults to
+ * approved_users; the SuperAdmin may also pass 'officials' or 'institutions'.
+ */
 export const updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
-  const docId = typeof data?.id === 'string' ? data.id.trim() : '';
-  const target = await assertStaffTarget(context, docId);
-  const currentRole = target.staff.role as 'Doctor' | 'Nurse' | 'Data Operator';
-  const nextRole = data?.role === undefined ? currentRole : normalizeRole(data.role);
+  const target = await loadAccountTarget(data?.collection, data?.id);
+  const callerIsSuperAdmin = await assertCanManage(context, target);
+
+  const nextRole = data?.role === undefined ? target.role : normalizeRole(data.role);
+  const roleAllowed = target.collection !== 'approved_users'
+    ? nextRole === target.role
+    : isStaffRole(nextRole) || (nextRole === 'Admin' && callerIsSuperAdmin);
   const displayName = data?.displayName === undefined
-    ? String(target.staff.displayName || '')
+    ? target.displayName
     : typeof data.displayName === 'string' ? data.displayName.trim().slice(0, 200) : '';
-  // Reset: `generatePassword: true` makes the server create the new password and
-  // return it once. (`newPassword` from older admin screens is still accepted.)
+  // `newPassword` from older admin screens is still accepted.
   const newPassword = data?.generatePassword === true
     ? generateInitialPassword()
     : data?.newPassword === undefined ? '' : String(data.newPassword);
-  const enabled = data?.enabled === undefined ? target.staff.enabled !== false : data.enabled === true;
+  const enabled = data?.enabled === undefined ? target.enabled : data.enabled === true;
 
-  if (!isStaffRole(nextRole) || !displayName || (newPassword && (newPassword.length < 12 || newPassword.length > 128))) {
-    throw new functions.https.HttpsError('invalid-argument', 'Invalid staff account update');
+  if (!nextRole || !roleAllowed || !displayName || (newPassword && (newPassword.length < 12 || newPassword.length > 128))) {
+    throw new functions.https.HttpsError('invalid-argument', 'Invalid account update');
+  }
+  // A hospital record's own status is the hospital's active flag, not a login switch.
+  if (target.collection === 'institutions' && (data?.enabled !== undefined || data?.role !== undefined)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Open the hospital to change its status');
   }
 
-  const firebaseUid = String(target.staff.firebaseUid || target.staffRef.id);
+  const [firebaseUid] = await authUidsFor(target);
+  if (!firebaseUid) {
+    throw new functions.https.HttpsError('not-found', 'This person has no sign-in account. Remove and add them again.');
+  }
+
   try {
     await auth.updateUser(firebaseUid, {
       displayName,
@@ -577,84 +817,74 @@ export const updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
     await auth.setCustomUserClaims(firebaseUid, {
       role: nextRole,
       institutionId: target.institutionId,
-      institutionName: String(target.staff.institutionName || ''),
+      institutionName: target.institutionName || null,
     });
 
     const now = new Date().toISOString();
-    await target.staffRef.update({
-      displayName,
-      role: nextRole,
-      enabled,
-      updatedAt: now,
-      updatedBy: context.auth?.uid || 'institution-admin',
-      updatedByEmail: context.auth?.token.email || '',
-    });
+    const audit = { updatedAt: now, updatedBy: context.auth?.uid || 'admin', updatedByEmail: context.auth?.token.email || '' };
+    if (target.collection === 'institutions') {
+      await target.ref.update({ adminName: displayName, ...audit });
+    } else {
+      await target.ref.update({
+        displayName,
+        ...(target.collection === 'approved_users' ? { role: nextRole } : {}),
+        enabled,
+        firebaseUid,
+        ...audit,
+      });
+    }
     await db.collection('users').doc(firebaseUid).set({
       displayName,
       role: nextRole,
       institutionId: target.institutionId,
-      institutionName: String(target.staff.institutionName || ''),
+      institutionName: target.institutionName || null,
       enabled,
       updatedAt: now,
     }, { merge: true });
 
     if (!enabled) await auth.revokeRefreshTokens(firebaseUid);
-
     if (newPassword) {
-      // Admin reset: sign the user out everywhere and make the new password temporary.
+      // Admin reset: sign the person out everywhere; the app suggests changing it.
       await auth.revokeRefreshTokens(firebaseUid);
-      await markPasswordTemporary(firebaseUid, context.auth?.token.email || 'institution-admin');
+      await markPasswordTemporary(firebaseUid, context.auth?.token.email || 'admin');
     } else if (!enabled) {
       await restampPendingTemporaryPassword(firebaseUid);
     }
 
     await logAudit({
-      action: 'INSTITUTION_STAFF_UPDATED',
-      email: String(target.staff.email || ''),
+      action: 'LOGIN_ACCOUNT_UPDATED',
+      email: target.email,
       status: 'success',
-      details: `Updated ${nextRole} account for institution ${target.institutionId}${newPassword ? ' (password reset by admin)' : ''}`,
+      details: `Updated ${nextRole} login by ${context.auth?.token.email || 'unknown'}` +
+        (target.institutionId ? ` (institution ${target.institutionId})` : '') +
+        (newPassword ? ' — password reset' : '') + (data?.enabled !== undefined ? ` — ${enabled ? 'enabled' : 'disabled'}` : ''),
     });
 
     return { success: true, ...(data?.generatePassword === true ? { initialPassword: newPassword } : {}) };
   } catch (error: any) {
     if (error?.code === 'auth/user-not-found') {
-      throw new functions.https.HttpsError('not-found', 'Staff authentication account not found');
+      throw new functions.https.HttpsError('not-found', 'This person has no sign-in account. Remove and add them again.');
     }
-    throw new functions.https.HttpsError('internal', 'Unable to update staff account');
+    throw new functions.https.HttpsError('internal', 'Unable to update the account');
   }
 });
 
+/** Erase a login completely (see eraseLoginAccount). */
 export const deleteInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
-  const docId = typeof data?.id === 'string' ? data.id.trim() : '';
-  const target = await assertStaffTarget(context, docId);
-  const firebaseUid = String(target.staff.firebaseUid || target.staffRef.id);
-  const email = String(target.staff.email || '').toLowerCase();
-
+  const target = await loadAccountTarget(data?.collection, data?.id);
+  const callerIsSuperAdmin = await assertCanManage(context, target);
   try {
-    await auth.revokeRefreshTokens(firebaseUid).catch(() => undefined);
-    await auth.deleteUser(firebaseUid);
-    await target.staffRef.delete();
-    await db.collection('users').doc(firebaseUid).delete().catch(() => undefined);
-    await db.collection(PASSWORD_STATE).doc(firebaseUid).delete().catch(() => undefined);
-    await logAudit({
-      action: 'INSTITUTION_STAFF_REMOVED',
-      email,
-      status: 'success',
-      details: `Removed staff account from institution ${target.institutionId}`,
-    });
+    await eraseLoginAccount(context, target, callerIsSuperAdmin);
     return { success: true };
   } catch (error: any) {
+    if (error instanceof functions.https.HttpsError) throw error;
     await logAudit({
-      action: 'INSTITUTION_STAFF_REMOVE_FAILED',
-      email,
+      action: 'LOGIN_ACCOUNT_ERASE_FAILED',
+      email: target.email,
       status: 'failure',
-      details: 'Institution staff account removal failed',
+      details: 'Login account removal failed',
     });
-    if (error?.code === 'auth/user-not-found') {
-      await target.staffRef.delete().catch(() => undefined);
-      throw new functions.https.HttpsError('not-found', 'Staff authentication account not found');
-    }
-    throw new functions.https.HttpsError('internal', 'Unable to remove staff account');
+    throw new functions.https.HttpsError('internal', 'Unable to remove the account');
   }
 });
 

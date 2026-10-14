@@ -131,7 +131,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       resetStaffForm();
       await loadInstitutionStaff();
-      flash(`${displayName} can now sign in as ${staffForm.role}`);
+      flash(`${displayName} can now sign in as ${staffForm.role}. They will choose their own password at first sign-in.`);
     } catch (err: any) {
       flash(err?.message || 'Failed to create login account', 'err');
     } finally {
@@ -156,7 +156,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setEditingStaffRole(UserRole.Doctor);
       setEditingStaffPassword('');
       await loadInstitutionStaff();
-      flash(`${staff.displayName} account updated`);
+      flash(editingStaffPassword
+        ? `${staff.displayName} has a new temporary password and was signed out everywhere. They will choose their own at next sign-in.`
+        : `${staff.displayName} account updated`);
     } catch (err: any) {
       flash(err?.message || 'Failed to update login account', 'err');
     } finally {
@@ -732,7 +734,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                <span>Share the temporary password securely. Do not write it into patient records or notes.</span>
+                <span>Share the temporary password in person or by phone. They will be asked to choose their own password the first time they sign in. Do not write it into patient records or notes.</span>
                 <button
                   type="button"
                   onClick={handleCreateInstitutionStaff}
@@ -781,8 +783,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </select>
                             </label>
                             <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                              New password (optional)
-                              <input type="password" value={editingStaffPassword} onChange={(e) => setEditingStaffPassword(e.target.value)} placeholder="At least 12 characters" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 outline-none focus:border-sky-500" />
+                              New temporary password (forgot password)
+                              <input type="password" value={editingStaffPassword} onChange={(e) => setEditingStaffPassword(e.target.value)} placeholder="At least 12 characters" title="Signs them out everywhere; they choose their own password at next sign-in" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 outline-none focus:border-sky-500" />
                             </label>
                             <div className="flex gap-2">
                               <button type="button" disabled={savingInstitutionStaff} onClick={() => handleUpdateInstitutionStaff(staff, { displayName: editingStaffName.trim(), role: editingStaffRole })} className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50">Save</button>

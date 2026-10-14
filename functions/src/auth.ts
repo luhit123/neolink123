@@ -60,6 +60,60 @@ type StaffAccountRecord = Record<string, any> & {
   institutionId: string;
 };
 
+// ============================================================================
+// TEMPORARY PASSWORDS
+// ============================================================================
+// A password chosen by an admin (new account or reset) is temporary: the user
+// must replace it at their next sign-in, so no admin keeps knowing a working
+// password. State lives in the server-only passwordState/{uid} collection.
+//
+// "Has the user changed it?" is answered by Firebase Auth itself: every password
+// change (in-app, or via the reset email) moves the user's tokensValidAfterTime
+// forward. If that is later than the moment the temporary password was issued,
+// the user has set their own.
+const PASSWORD_STATE = 'passwordState';
+
+const markPasswordTemporary = async (uid: string, setByEmail: string) => {
+  await db.collection(PASSWORD_STATE).doc(uid).set({
+    mustChange: true,
+    tempSetAt: Date.now(),
+    setBy: setByEmail,
+  });
+};
+
+/** Session revocation (e.g. disabling an account) also moves tokensValidAfterTime;
+ *  re-stamp a pending temporary password so that is not mistaken for a change. */
+const restampPendingTemporaryPassword = async (uid: string) => {
+  const ref = db.collection(PASSWORD_STATE).doc(uid);
+  const snapshot = await ref.get();
+  if (snapshot.exists && snapshot.data()?.mustChange === true) {
+    await ref.update({ tempSetAt: Date.now() });
+  }
+};
+
+/** True while the user is still on an admin-issued password. Clears the flag once
+ *  Firebase Auth shows the password was changed after it was issued. */
+const resolveMustChangePassword = async (uid: string): Promise<boolean> => {
+  const ref = db.collection(PASSWORD_STATE).doc(uid);
+  const snapshot = await ref.get();
+  const state = snapshot.data();
+  if (!snapshot.exists || state?.mustChange !== true) return false;
+
+  const user = await auth.getUser(uid);
+  const validAfter = user.tokensValidAfterTime ? Date.parse(user.tokensValidAfterTime) : 0;
+  if (validAfter > Number(state.tempSetAt || 0)) {
+    await ref.update({ mustChange: false, changedAt: new Date().toISOString() });
+    await logAudit({
+      action: 'TEMP_PASSWORD_REPLACED',
+      email: user.email,
+      status: 'success',
+      details: 'User replaced the admin-issued temporary password',
+    });
+    return false;
+  }
+  return true;
+};
+
 const getInstitutionAdminAccess = async (
   context: functions.https.CallableContext,
   institutionId: string
@@ -243,7 +297,11 @@ export const getAuthenticatedProfile = functions.region(FUNCTION_REGION).https.o
     addedAt: official.addedAt,
   } : null;
 
-  return { profile, institutionUserData, officialData };
+  // Signed in with an admin-issued password: the app makes them choose their own
+  // before showing anything else.
+  const mustChangePassword = await resolveMustChangePassword(context.auth.uid);
+
+  return { profile, institutionUserData, officialData, mustChangePassword };
 });
 
 // ============================================================================
@@ -318,6 +376,8 @@ export const createSecureUser = functions.region(FUNCTION_REGION).https.onCall(a
       ...metadata,
     });
     accountDoc = accountRef;
+
+    await markPasswordTemporary(firebaseUid, context.auth?.token.email || 'superadmin');
 
     await logAudit({
       action: 'ACCOUNT_CREATED',
@@ -438,6 +498,8 @@ export const createInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
       createdByEmail: context.auth?.token.email || '',
     });
 
+    await markPasswordTemporary(firebaseUid, context.auth?.token.email || 'institution-admin');
+
     await logAudit({
       action: 'INSTITUTION_STAFF_CREATED',
       email,
@@ -511,11 +573,19 @@ export const updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
 
     if (!enabled) await auth.revokeRefreshTokens(firebaseUid);
 
+    if (newPassword) {
+      // Admin reset: sign the user out everywhere and make the new password temporary.
+      await auth.revokeRefreshTokens(firebaseUid);
+      await markPasswordTemporary(firebaseUid, context.auth?.token.email || 'institution-admin');
+    } else if (!enabled) {
+      await restampPendingTemporaryPassword(firebaseUid);
+    }
+
     await logAudit({
       action: 'INSTITUTION_STAFF_UPDATED',
       email: String(target.staff.email || ''),
       status: 'success',
-      details: `Updated ${nextRole} account for institution ${target.institutionId}`,
+      details: `Updated ${nextRole} account for institution ${target.institutionId}${newPassword ? ' (temporary password set)' : ''}`,
     });
 
     return { success: true };
@@ -538,6 +608,7 @@ export const deleteInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
     await auth.deleteUser(firebaseUid);
     await target.staffRef.delete();
     await db.collection('users').doc(firebaseUid).delete().catch(() => undefined);
+    await db.collection(PASSWORD_STATE).doc(firebaseUid).delete().catch(() => undefined);
     await logAudit({
       action: 'INSTITUTION_STAFF_REMOVED',
       email,

@@ -51,6 +51,57 @@ const normalizeRole = (value) => {
     return null;
 };
 const isStaffRole = (role) => Boolean(role && STAFF_ROLES.has(role));
+// ============================================================================
+// TEMPORARY PASSWORDS
+// ============================================================================
+// A password chosen by an admin (new account or reset) is temporary: the user
+// must replace it at their next sign-in, so no admin keeps knowing a working
+// password. State lives in the server-only passwordState/{uid} collection.
+//
+// "Has the user changed it?" is answered by Firebase Auth itself: every password
+// change (in-app, or via the reset email) moves the user's tokensValidAfterTime
+// forward. If that is later than the moment the temporary password was issued,
+// the user has set their own.
+const PASSWORD_STATE = 'passwordState';
+const markPasswordTemporary = async (uid, setByEmail) => {
+    await firebaseAdmin_1.db.collection(PASSWORD_STATE).doc(uid).set({
+        mustChange: true,
+        tempSetAt: Date.now(),
+        setBy: setByEmail,
+    });
+};
+/** Session revocation (e.g. disabling an account) also moves tokensValidAfterTime;
+ *  re-stamp a pending temporary password so that is not mistaken for a change. */
+const restampPendingTemporaryPassword = async (uid) => {
+    var _a;
+    const ref = firebaseAdmin_1.db.collection(PASSWORD_STATE).doc(uid);
+    const snapshot = await ref.get();
+    if (snapshot.exists && ((_a = snapshot.data()) === null || _a === void 0 ? void 0 : _a.mustChange) === true) {
+        await ref.update({ tempSetAt: Date.now() });
+    }
+};
+/** True while the user is still on an admin-issued password. Clears the flag once
+ *  Firebase Auth shows the password was changed after it was issued. */
+const resolveMustChangePassword = async (uid) => {
+    const ref = firebaseAdmin_1.db.collection(PASSWORD_STATE).doc(uid);
+    const snapshot = await ref.get();
+    const state = snapshot.data();
+    if (!snapshot.exists || (state === null || state === void 0 ? void 0 : state.mustChange) !== true)
+        return false;
+    const user = await firebaseAdmin_1.auth.getUser(uid);
+    const validAfter = user.tokensValidAfterTime ? Date.parse(user.tokensValidAfterTime) : 0;
+    if (validAfter > Number(state.tempSetAt || 0)) {
+        await ref.update({ mustChange: false, changedAt: new Date().toISOString() });
+        await logAudit({
+            action: 'TEMP_PASSWORD_REPLACED',
+            email: user.email,
+            status: 'success',
+            details: 'User replaced the admin-issued temporary password',
+        });
+        return false;
+    }
+    return true;
+};
 const getInstitutionAdminAccess = async (context, institutionId) => {
     var _a, _b;
     if (!((_a = context.auth) === null || _a === void 0 ? void 0 : _a.uid) || !institutionId)
@@ -215,13 +266,16 @@ exports.getAuthenticatedProfile = functions.region(FUNCTION_REGION).https.onCall
         addedBy: official.addedBy,
         addedAt: official.addedAt,
     } : null;
-    return { profile, institutionUserData, officialData };
+    // Signed in with an admin-issued password: the app makes them choose their own
+    // before showing anything else.
+    const mustChangePassword = await resolveMustChangePassword(context.auth.uid);
+    return { profile, institutionUserData, officialData, mustChangePassword };
 });
 // ============================================================================
 // CREATE ACCOUNT (SuperAdmin only)
 // ============================================================================
 exports.createSecureUser = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
-    var _a;
+    var _a, _b;
     if (!(await hasSuperAdminAccess(context))) {
         throw new functions.https.HttpsError('permission-denied', 'SuperAdmin only');
     }
@@ -272,6 +326,7 @@ exports.createSecureUser = functions.region(FUNCTION_REGION).https.onCall(async 
             : firebaseAdmin_1.db.collection(accountCollection).doc();
         await accountRef.set(Object.assign({ email, displayName: displayName || email, role, institutionId: institutionId || null, institutionName: institutionName || null, enabled: true, firebaseUid, createdAt: new Date().toISOString(), createdBy: ((_a = context.auth) === null || _a === void 0 ? void 0 : _a.uid) || 'superadmin' }, metadata));
         accountDoc = accountRef;
+        await markPasswordTemporary(firebaseUid, ((_b = context.auth) === null || _b === void 0 ? void 0 : _b.token.email) || 'superadmin');
         await logAudit({
             action: 'ACCOUNT_CREATED',
             email,
@@ -336,7 +391,7 @@ exports.listInstitutionStaff = functions.region(FUNCTION_REGION).https.onCall(as
     return { staff };
 });
 exports.createInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
-    var _a, _b;
+    var _a, _b, _c;
     const institutionId = typeof (data === null || data === void 0 ? void 0 : data.institutionId) === 'string' ? data.institutionId.trim() : '';
     if (!institutionId || !(await getInstitutionAdminAccess(context, institutionId))) {
         throw new functions.https.HttpsError('permission-denied', 'Institution admin access required');
@@ -382,6 +437,7 @@ exports.createInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
             createdBy: ((_a = context.auth) === null || _a === void 0 ? void 0 : _a.uid) || 'institution-admin',
             createdByEmail: ((_b = context.auth) === null || _b === void 0 ? void 0 : _b.token.email) || '',
         });
+        await markPasswordTemporary(firebaseUid, ((_c = context.auth) === null || _c === void 0 ? void 0 : _c.token.email) || 'institution-admin');
         await logAudit({
             action: 'INSTITUTION_STAFF_CREATED',
             email,
@@ -408,7 +464,7 @@ exports.createInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
     }
 });
 exports.updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
-    var _a, _b;
+    var _a, _b, _c;
     const docId = typeof (data === null || data === void 0 ? void 0 : data.id) === 'string' ? data.id.trim() : '';
     const target = await assertStaffTarget(context, docId);
     const currentRole = target.staff.role;
@@ -448,11 +504,19 @@ exports.updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
         }, { merge: true });
         if (!enabled)
             await firebaseAdmin_1.auth.revokeRefreshTokens(firebaseUid);
+        if (newPassword) {
+            // Admin reset: sign the user out everywhere and make the new password temporary.
+            await firebaseAdmin_1.auth.revokeRefreshTokens(firebaseUid);
+            await markPasswordTemporary(firebaseUid, ((_c = context.auth) === null || _c === void 0 ? void 0 : _c.token.email) || 'institution-admin');
+        }
+        else if (!enabled) {
+            await restampPendingTemporaryPassword(firebaseUid);
+        }
         await logAudit({
             action: 'INSTITUTION_STAFF_UPDATED',
             email: String(target.staff.email || ''),
             status: 'success',
-            details: `Updated ${nextRole} account for institution ${target.institutionId}`,
+            details: `Updated ${nextRole} account for institution ${target.institutionId}${newPassword ? ' (temporary password set)' : ''}`,
         });
         return { success: true };
     }
@@ -473,6 +537,7 @@ exports.deleteInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
         await firebaseAdmin_1.auth.deleteUser(firebaseUid);
         await target.staffRef.delete();
         await firebaseAdmin_1.db.collection('users').doc(firebaseUid).delete().catch(() => undefined);
+        await firebaseAdmin_1.db.collection(PASSWORD_STATE).doc(firebaseUid).delete().catch(() => undefined);
         await logAudit({
             action: 'INSTITUTION_STAFF_REMOVED',
             email,

@@ -6,26 +6,56 @@ const {
   mockOnAuthStateChanged,
   mockSendPasswordResetEmail,
   mockUpdateUserConsent,
+  mockSetPersistence,
+  mockReauthenticate,
+  mockUpdatePassword,
+  mockTerminate,
+  mockClearIndexedDbPersistence,
+  mockAuth,
+  LOCAL,
+  SESSION,
 } = vi.hoisted(() => ({
   mockSignInWithEmailAndPassword: vi.fn(),
   mockSignOut: vi.fn(),
   mockOnAuthStateChanged: vi.fn(),
   mockSendPasswordResetEmail: vi.fn(),
   mockUpdateUserConsent: vi.fn(),
+  mockSetPersistence: vi.fn(),
+  mockReauthenticate: vi.fn(),
+  mockUpdatePassword: vi.fn(),
+  mockTerminate: vi.fn(),
+  mockClearIndexedDbPersistence: vi.fn(),
+  mockAuth: { currentUser: null as any },
+  LOCAL: { type: 'LOCAL' },
+  SESSION: { type: 'SESSION' },
 }));
 
 vi.mock('firebase/auth', () => ({
+  EmailAuthProvider: { credential: (email: string, password: string) => ({ email, password }) },
+  browserLocalPersistence: LOCAL,
+  browserSessionPersistence: SESSION,
+  setPersistence: (...args: any[]) => mockSetPersistence(...args),
+  reauthenticateWithCredential: (...args: any[]) => mockReauthenticate(...args),
+  updatePassword: (...args: any[]) => mockUpdatePassword(...args),
   onAuthStateChanged: (...args: any[]) => mockOnAuthStateChanged(...args),
   sendPasswordResetEmail: (...args: any[]) => mockSendPasswordResetEmail(...args),
   signInWithEmailAndPassword: (...args: any[]) => mockSignInWithEmailAndPassword(...args),
   signOut: (...args: any[]) => mockSignOut(...args),
 }));
 
+vi.mock('firebase/firestore', () => ({
+  terminate: (...args: any[]) => mockTerminate(...args),
+  clearIndexedDbPersistence: (...args: any[]) => mockClearIndexedDbPersistence(...args),
+}));
+
 vi.mock('../../firebaseConfig', () => ({
-  auth: { currentUser: null },
+  auth: mockAuth,
   authReady: Promise.resolve(),
+  db: {},
   functions: {},
 }));
+
+const replaceSpy = vi.fn();
 
 vi.mock('../firestoreService', () => ({
   updateUserConsent: (...args: any[]) => mockUpdateUserConsent(...args),
@@ -34,7 +64,14 @@ vi.mock('../firestoreService', () => ({
 describe('AuthService email/password flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    mockAuth.currentUser = null;
     mockUpdateUserConsent.mockResolvedValue(undefined);
+    Object.defineProperty(window, 'location', {
+      value: { ...window.location, replace: replaceSpy },
+      writable: true,
+      configurable: true,
+    });
   });
 
   it('normalizes the email and exchanges the server result for a Firebase session', async () => {
@@ -74,8 +111,15 @@ describe('AuthService email/password flow', () => {
     const callback = vi.fn();
 
     const { logout, onAuthChange } = await import('../authService');
+    localStorage.setItem('neolink_session_mode', 'personal');
     await logout();
     const result = onAuthChange(callback);
+
+    // Logout wipes the offline patient-data cache and reloads into a clean app.
+    expect(mockTerminate).toHaveBeenCalled();
+    expect(mockClearIndexedDbPersistence).toHaveBeenCalled();
+    expect(localStorage.getItem('neolink_session_mode')).toBeNull();
+    expect(replaceSpy).toHaveBeenCalledWith('/');
 
     expect(mockSignOut).toHaveBeenCalledWith(expect.objectContaining({ currentUser: null }));
     expect(result).toBe(unsubscribe);
@@ -105,5 +149,42 @@ describe('AuthService email/password flow', () => {
       consentAccepted: true,
       aiConsentAccepted: true,
     }));
+  });
+
+  it('keeps the session on the device only when "Remember me" is checked', async () => {
+    mockSignInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'u' } });
+    const { signInWithEmailPassword, getSessionMode } = await import('../authService');
+
+    await signInWithEmailPassword('a@b.org', 'secret', { rememberMe: true });
+    expect(mockSetPersistence).toHaveBeenLastCalledWith(mockAuth, LOCAL);
+    expect(getSessionMode()).toBe('personal');
+
+    await signInWithEmailPassword('a@b.org', 'secret');
+    expect(mockSetPersistence).toHaveBeenLastCalledWith(mockAuth, SESSION);
+    expect(getSessionMode()).toBe('shared');
+  });
+
+  it('replaces a temporary password after proving the current one', async () => {
+    const getIdToken = vi.fn();
+    mockAuth.currentUser = { email: 'doc@a.org', getIdToken };
+    const { changeTemporaryPassword } = await import('../authService');
+
+    await changeTemporaryPassword('TempPassword123', 'MyOwnPassword456');
+
+    expect(mockReauthenticate).toHaveBeenCalledWith(mockAuth.currentUser, { email: 'doc@a.org', password: 'TempPassword123' });
+    expect(mockUpdatePassword).toHaveBeenCalledWith(mockAuth.currentUser, 'MyOwnPassword456');
+    expect(getIdToken).toHaveBeenCalledWith(true);
+  });
+
+  it('refuses a wrong temporary password, a short password, or reusing the temporary one', async () => {
+    mockAuth.currentUser = { email: 'doc@a.org', getIdToken: vi.fn() };
+    const { changeTemporaryPassword } = await import('../authService');
+
+    await expect(changeTemporaryPassword('TempPassword123', 'short')).rejects.toThrow('at least 12');
+    await expect(changeTemporaryPassword('TempPassword123', 'TempPassword123')).rejects.toThrow('different');
+
+    mockReauthenticate.mockRejectedValueOnce({ code: 'auth/invalid-credential' });
+    await expect(changeTemporaryPassword('wrong', 'MyOwnPassword456')).rejects.toThrow('temporary password is incorrect');
+    expect(mockUpdatePassword).not.toHaveBeenCalled();
   });
 });

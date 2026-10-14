@@ -15,6 +15,8 @@ import { BackgroundSaveProvider } from './contexts/BackgroundSaveContext';
 import BackgroundSaveIndicator from './components/BackgroundSaveIndicator';
 import AutoUpdatePrompt from './components/AutoUpdatePrompt';
 import { QueryProvider } from './providers/QueryProvider';
+import { logout as signOutAndClear, getSessionMode } from './services/authService';
+import { useIdleLogout } from './hooks/useIdleLogout';
 
 // Lazy load heavy components
 const Dashboard = lazy(() => import('./components/Dashboard'));
@@ -25,6 +27,7 @@ const ReferralManagementPage = lazy(() => import('./components/ReferralManagemen
 const PatientForm = lazy(() => import('./components/PatientForm'));
 const AnalyticsPage = lazy(() => import('./components/AnalyticsPage'));
 const AIReportsPage = lazy(() => import('./components/AIReportsPage'));
+const ChangePasswordScreen = lazy(() => import('./components/ChangePasswordScreen'));
 
 // Skeleton loading components
 import { AppLoadingSkeleton, DashboardSkeleton } from './components/AppSkeleton';
@@ -48,6 +51,7 @@ function App() {
   const [dashboardSelectedUnit, setDashboardSelectedUnit] = useState<Unit>(Unit.NICU);
   const [dashboardEnabledFacilities, setDashboardEnabledFacilities] = useState<Unit[]>([Unit.NICU, Unit.PICU]);
   const [accessDenied, setAccessDenied] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false); // admin-issued password not yet replaced
   const [accessMessage, setAccessMessage] = useState('');
   const [superAdminViewingInstitution, setSuperAdminViewingInstitution] = useState<{
     institutionId: string;
@@ -315,6 +319,7 @@ function App() {
               console.log('👤 Auth state changed - no user');
               setUser(null);
               setUserProfile(null);
+              setMustChangePassword(false);
               setAccessDenied(false);
               setLoading(false);
             }
@@ -366,11 +371,13 @@ function App() {
           profile: UserProfile;
           institutionUserData: InstitutionUser | null;
           officialData: Official | null;
+          mustChangePassword?: boolean;
         }
       >(functions, 'getAuthenticatedProfile');
       const profileResult = await getAuthenticatedProfile({});
       const { profile: serverProfile, institutionUserData: safeInstitutionUser, officialData: safeOfficial } = profileResult.data;
 
+      setMustChangePassword(profileResult.data.mustChangePassword === true);
       setUserProfile(serverProfile);
       setInstitutionUserData(safeInstitutionUser);
       setOfficialData(safeOfficial);
@@ -457,19 +464,17 @@ function App() {
   };
 
   const handleLogout = async () => {
-    try {
-      await auth.signOut();
-      setUser(null);
-      setUserProfile(null);
-      setInstitutionUserData(null);
-      setOfficialData(null);
-      setShowSuperAdminPanel(false);
-      setShowAdminPanel(false);
-      setAccessDenied(false);
-      setSuperAdminViewingInstitution(null);
-    } catch (error) {
-      console.error('❌ Logout error:', error);
-    }
+    // Signs out, wipes the offline Firestore cache (patient data) and reloads.
+    await signOutAndClear();
+  };
+
+  // Shared ward computers ("Remember me" unchecked): sign out after 30 idle minutes.
+  useIdleLogout(!!user && getSessionMode() === 'shared', handleLogout);
+
+  const handlePasswordChanged = async () => {
+    if (!auth.currentUser) return;
+    setLoading(true);
+    await loadUserProfile(auth.currentUser);
   };
 
   // Wait for auth initialization before showing the login screen.
@@ -480,6 +485,15 @@ function App() {
   // Not logged in.
   if (!user) {
     return <Login initialError={authError} />;
+  }
+
+  // Signed in with a password an admin set: choose their own before anything else.
+  if (mustChangePassword) {
+    return (
+      <Suspense fallback={<AppLoadingSkeleton />}>
+        <ChangePasswordScreen onDone={handlePasswordChanged} onLogout={handleLogout} />
+      </Suspense>
+    );
   }
 
   // Access denied. Account creation and approval are managed by the existing

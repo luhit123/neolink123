@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, browserLocalPersistence, setPersistence } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 
@@ -49,16 +49,12 @@ const db = initializeFirestore(app, {
   })
 }, 'neolink');
 
-// Configure persistence before the auth-state listener starts.
-export const authReady: Promise<void> = (async () => {
-  try {
-    await setPersistence(auth, browserLocalPersistence);
-    if (import.meta.env.DEV) console.log('✅ Auth persistence set to localStorage');
-  } catch (error) {
-    if (import.meta.env.DEV) console.warn('⚠️ Failed to set auth persistence:', error);
-    // Continue anyway - Firebase will use default persistence
-  }
-})();
+// Resolves once Firebase has restored any saved session. Persistence is chosen at
+// sign-in (authService.signInWithEmailPassword): local storage for "Remember me",
+// session-only for shared ward computers. It is deliberately NOT forced here:
+// forcing local persistence on start-up would move a shared-computer session into
+// long-lived storage.
+export const authReady: Promise<void> = auth.authStateReady();
 
 // Analytics loaded lazily only if needed
 import type { Analytics } from 'firebase/analytics';

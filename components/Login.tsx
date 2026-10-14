@@ -57,7 +57,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
     setLoading(true);
     haptics.tap();
     try {
-      const user = await signInWithEmailPassword(normalizedEmail, password);
+      const user = await signInWithEmailPassword(normalizedEmail, password, { rememberMe: rememberEmail });
       await recordConsent(user.uid, aiConsentAccepted);
       if (rememberEmail) {
         localStorage.setItem('neolink_remembered_email', normalizedEmail);
@@ -161,9 +161,9 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
           </div>
 
           <div className="flex items-center justify-between text-sm">
-            <label className="flex items-center gap-2 text-slate-600">
+            <label className="flex items-center gap-2 text-slate-600" title="Stay signed in on this device. Leave unchecked on shared computers.">
               <input type="checkbox" checked={rememberEmail} onChange={(event) => setRememberEmail(event.target.checked)} disabled={loading} className="accent-sky-500" />
-              Remember email
+              Remember me on this device
             </label>
             <button type="button" onClick={() => { setShowReset(true); setResetSent(false); setResetError(''); }} className="font-medium text-sky-600 hover:text-sky-700">
               Forgot password?
@@ -194,6 +194,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
         </motion.form>
 
         <p className="mt-6 text-center text-xs text-slate-500">Use the email account assigned to your access role.</p>
+        <p className="mt-2 text-center text-xs text-slate-500">On shared ward computers, leave “Remember me” unchecked: you will be signed out when the browser closes or after 30 minutes of inactivity.</p>
       </div>
 
       {showReset && (

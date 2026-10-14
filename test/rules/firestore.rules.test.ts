@@ -594,6 +594,17 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
       );
     });
   });
+
+  describe('Temporary-password state (server-only)', () => {
+    it('should DENY every client, including the user and SuperAdmin, from reading or clearing it', async () => {
+      const doctor = testContexts.getDoctorHospitalA();
+      const superAdmin = testContexts.getSuperAdmin();
+      await assertFails(doctor.firestore().doc('passwordState/doctor-a-123').get());
+      await assertFails(doctor.firestore().doc('passwordState/doctor-a-123').set({ mustChange: false }));
+      await assertFails(superAdmin.firestore().doc('passwordState/doctor-a-123').get());
+      await assertFails(getUnauthenticatedContext().firestore().doc('passwordState/doctor-a-123').get());
+    });
+  });
 });
 
 // ============ UNIT TESTS (No Emulator Required) ============

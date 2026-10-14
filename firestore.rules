@@ -724,6 +724,12 @@ service cloud.firestore {
 
     // ==================== DEFAULT DENY ====================
     // Any path not explicitly matched is denied
+    // Temporary-password state (admin-issued passwords that must be replaced).
+    // Cloud Functions only.
+    match /passwordState/{uid} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

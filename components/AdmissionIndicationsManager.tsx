@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { AdmissionIndication, Unit } from '../types';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
@@ -100,7 +101,7 @@ const AdmissionIndicationsManager: React.FC<AdmissionIndicationsManagerProps> = 
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) {
+    if (!(await confirmDialog({ title: `Delete "${name}"?`, message: 'This cannot be undone.', confirmLabel: 'Delete', tone: 'danger' }))) {
       return;
     }
 
@@ -135,7 +136,7 @@ const AdmissionIndicationsManager: React.FC<AdmissionIndicationsManagerProps> = 
   };
 
   const initializeDefaultIndications = async () => {
-    if (!confirm('This will add 185+ comprehensive admission indications for NICU, SNCU, PICU, and HDU based on Indian Government SNCU guidelines and IAP recommendations. Continue?')) {
+    if (!(await confirmDialog({ title: 'Add 185+ admission indications?', message: 'Comprehensive indications for NICU, SNCU, PICU and HDU, based on Government of India SNCU guidelines and IAP recommendations.', confirmLabel: 'Add indications' }))) {
       return;
     }
 

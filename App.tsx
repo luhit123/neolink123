@@ -1,4 +1,5 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { confirmDialog } from './utils/confirmDialog';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { doc, getDoc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
@@ -277,10 +278,11 @@ function App() {
       }
 
       // Main dashboard only — confirm before leaving the app shell
-      const confirmExit = window.confirm('Are you sure you want to close the app?');
-      if (!confirmExit) {
-        window.history.pushState({ page: 'app' }, '', window.location.pathname);
-      }
+      // Stay in the app while asking; leave only if confirmed.
+      window.history.pushState({ page: 'app' }, '', window.location.pathname);
+      void confirmDialog({ title: 'Close NeoLink?', confirmLabel: 'Close app' }).then((confirmExit) => {
+        if (confirmExit) window.history.go(-2);
+      });
     };
 
     window.addEventListener('popstate', handlePopState);

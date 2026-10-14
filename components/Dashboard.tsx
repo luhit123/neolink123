@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { motion } from 'framer-motion';
 import { db } from '../firebaseConfig';
@@ -1029,7 +1030,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleDeletePatient = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this patient record?')) {
+    if (!(await confirmDialog({ title: 'Delete this patient record?', confirmLabel: 'Delete record', tone: 'danger' }))) {
       return;
     }
 
@@ -1063,7 +1064,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleStepDownDischarge = async (patient: Patient) => {
-    if (!window.confirm(`Are you sure you want to discharge ${patient.name} from step down? This will be their final discharge from the hospital.`)) {
+    if (!(await confirmDialog({ title: `Discharge ${patient.name} from step down?`, message: 'This will be their final discharge from the hospital.', confirmLabel: 'Discharge' }))) {
       return;
     }
 
@@ -1105,7 +1106,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     const originalUnit = patient.stepDownFrom || patient.unit;
     const unitName = originalUnit === Unit.NICU ? 'NICU' : 'PICU';
 
-    if (!window.confirm(`Are you sure you want to readmit ${patient.name} back to ${unitName}?`)) {
+    if (!(await confirmDialog({ title: `Readmit ${patient.name} back to ${unitName}?`, confirmLabel: 'Readmit' }))) {
       return;
     }
 

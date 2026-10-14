@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { Medication, MedicationDatabase } from '../types';
 import { motion, AnimatePresence } from 'framer-motion';
 import MedicationAutocomplete from './MedicationAutocomplete';
@@ -187,8 +188,8 @@ const MedicationManagement: React.FC<MedicationManagementProps> = ({
         }
     };
 
-    const handleStopMedication = (index: number) => {
-        if (confirm('Stop this medication?')) {
+    const handleStopMedication = async (index: number) => {
+        if (await confirmDialog({ title: 'Stop this medication?', confirmLabel: 'Stop medication', tone: 'danger' })) {
             const updatedMedications = medications.map((med, i) => {
                 if (i === index) {
                     return {
@@ -205,8 +206,8 @@ const MedicationManagement: React.FC<MedicationManagementProps> = ({
         }
     };
 
-    const handleRemoveMedication = (index: number) => {
-        if (confirm('Remove this medication permanently?')) {
+    const handleRemoveMedication = async (index: number) => {
+        if (await confirmDialog({ title: 'Remove this medication permanently?', confirmLabel: 'Remove', tone: 'danger' })) {
             onUpdate(medications.filter((_, i) => i !== index));
         }
     };

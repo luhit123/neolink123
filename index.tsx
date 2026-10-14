@@ -5,6 +5,10 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import ConfirmDialogHost from './components/common/ConfirmDialogHost';
+import { installInAppAlert } from './utils/confirmDialog';
+
+// Message boxes must work in browsers that suppress native dialogs.
+installInAppAlert();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

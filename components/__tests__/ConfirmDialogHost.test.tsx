@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ConfirmDialogHost from '../common/ConfirmDialogHost';
-import { confirmDialog } from '../../utils/confirmDialog';
+import { alertDialog, confirmDialog, installInAppAlert, promptDialog } from '../../utils/confirmDialog';
 
 describe('ConfirmDialogHost', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -53,5 +53,39 @@ describe('ConfirmDialogHost', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await expect(a!).resolves.toBe(true);
     await expect(b!).resolves.toBe(false);
+  });
+
+  it('prompt: returns the typed answer, null on cancel, and can require an answer', async () => {
+    const user = userEvent.setup();
+    render(<ConfirmDialogHost />);
+
+    let answer: Promise<string | null>;
+    act(() => { answer = promptDialog({ title: 'Reject this referral?', required: true, confirmLabel: 'Reject referral', tone: 'danger' }); });
+    const submit = await screen.findByRole('button', { name: 'Reject referral' });
+    expect(submit).toBeDisabled(); // nothing typed yet
+    await user.type(screen.getByRole('textbox'), '  No NICU bed available  ');
+    await user.click(submit);
+    await expect(answer!).resolves.toBe('No NICU bed available');
+
+    let cancelled: Promise<string | null>;
+    act(() => { cancelled = promptDialog({ title: 'Reason?' }); });
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await expect(cancelled!).resolves.toBeNull();
+  });
+
+  it('window.alert() is shown in-app once installed', async () => {
+    const user = userEvent.setup();
+    render(<ConfirmDialogHost />);
+    installInAppAlert();
+
+    act(() => { window.alert('Referral accepted successfully!'); });
+    expect(await screen.findByRole('dialog', { name: 'Referral accepted successfully!' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    let done: Promise<void>;
+    act(() => { done = alertDialog({ title: 'Saved', message: 'Line one\nLine two' }); });
+    await user.click(await screen.findByRole('button', { name: 'OK' }));
+    await expect(done!).resolves.toBeUndefined();
   });
 });

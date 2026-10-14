@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useChatContext } from '../contexts/ChatContext';
 import { Patient } from '../types';
@@ -132,8 +133,8 @@ const AIChatPanel: React.FC<AIChatPanelProps> = ({ patients, onClose }) => {
     }
   };
 
-  const handleClearChat = () => {
-    if (confirm('Are you sure you want to clear the conversation history?')) {
+  const handleClearChat = async () => {
+    if (await confirmDialog({ title: 'Clear the conversation history?', confirmLabel: 'Clear', tone: 'danger' })) {
       clearConversation();
       haptics.selection();
     }

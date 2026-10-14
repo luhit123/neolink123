@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { motion } from 'framer-motion';
 import { recordConsent } from '../services/authService';
 import { haptics } from '../utils/haptics';
@@ -14,7 +15,7 @@ const PrivacySettings: React.FC<PrivacySettingsProps> = ({ userProfile, onUpdate
     const [updating, setUpdating] = useState(false);
 
     const handleWithdrawConsent = async () => {
-        if (window.confirm('Withdrawing consent will log you out and you will need to provide consent again to access the system. Proceed?')) {
+        if (await confirmDialog({ title: 'Withdraw consent?', message: 'You will be logged out and will need to provide consent again to access the system.', confirmLabel: 'Withdraw consent', tone: 'danger' })) {
             // In a real implementation, we might mark consent as withdrawn in DB
             // For now, we'll just show the user how to re-view it
             haptics.tap();
@@ -27,9 +28,9 @@ const PrivacySettings: React.FC<PrivacySettingsProps> = ({ userProfile, onUpdate
         alert('Your request for data export has been logged. Our Data Protection Officer will process it within 72 hours as per DPDP Act norms.');
     };
 
-    const handleRequestErasure = () => {
+    const handleRequestErasure = async () => {
         haptics.tap();
-        if (window.confirm('Are you sure you want to request data erasure? This action is subject to legal retention requirements for medical records.')) {
+        if (await confirmDialog({ title: 'Request data erasure?', message: 'This is subject to legal retention requirements for medical records.', confirmLabel: 'Request erasure', tone: 'danger' })) {
             alert('Erasure request submitted. Since this is a medical system, some records may be retained for legal/audit purposes for the mandatory period.');
         }
     };

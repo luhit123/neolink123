@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { MedicationDatabase, MedicationCategory, Unit } from '../types';
@@ -139,7 +140,7 @@ const MedicationManagementPanel: React.FC<MedicationManagementPanelProps> = ({ u
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this medication? This cannot be undone.')) {
+    if (!(await confirmDialog({ title: 'Delete this medication?', message: 'This cannot be undone.', confirmLabel: 'Delete', tone: 'danger' }))) {
       return;
     }
 
@@ -162,7 +163,7 @@ const MedicationManagementPanel: React.FC<MedicationManagementPanelProps> = ({ u
 
   const handleSeedDatabase = async () => {
     const medCount = getMedicationCount();
-    if (!confirm(`This will add ${medCount} common NICU/PICU medications to your database. Existing medications will not be affected. Continue?`)) {
+    if (!(await confirmDialog({ title: `Add ${medCount} common NICU/PICU medications?`, message: 'Existing medications will not be affected.', confirmLabel: 'Add medications' }))) {
       return;
     }
 

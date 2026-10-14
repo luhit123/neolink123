@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { confirmDialog, promptDialog } from '../utils/confirmDialog';
 import { collection, onSnapshot, query, where, orderBy } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { Referral, UserRole } from '../types';
@@ -390,7 +391,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   };
 
   const handleAcceptReferral = async (referral: Referral) => {
-    if (!confirm('Accept this referral? The patient will be marked for admission.')) return;
+    if (!(await confirmDialog({ title: 'Accept this referral?', message: 'The patient will be marked for admission.', confirmLabel: 'Accept referral' }))) return;
     try {
       await acceptReferral(referral.id, { userEmail, userName, userRole });
       alert('Referral accepted successfully!');
@@ -402,7 +403,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   };
 
   const handleRejectReferral = async (referral: Referral) => {
-    const reason = prompt('Reason for rejection:');
+    const reason = await promptDialog({ title: 'Reject this referral?', message: 'Please give the reason. The referring hospital will see it.', placeholder: 'Reason for rejection', required: true, multiline: true, confirmLabel: 'Reject referral', tone: 'danger' });
     if (!reason?.trim()) return;
     try {
       await rejectReferral(referral.id, reason, { userEmail, userName, userRole });

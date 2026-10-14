@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { ObservationIndication, Unit } from '../types';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
@@ -100,7 +101,7 @@ const ObservationIndicationsManager: React.FC<ObservationIndicationsManagerProps
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) {
+    if (!(await confirmDialog({ title: `Delete "${name}"?`, message: 'This cannot be undone.', confirmLabel: 'Delete', tone: 'danger' }))) {
       return;
     }
 
@@ -135,7 +136,7 @@ const ObservationIndicationsManager: React.FC<ObservationIndicationsManagerProps
   };
 
   const initializeDefaultIndications = async () => {
-    if (!confirm('This will add default observation indications for NICU, SNCU, and other units. Continue?')) {
+    if (!(await confirmDialog({ title: 'Add the default observation indications?', message: 'Default observation indications for NICU, SNCU and other units.', confirmLabel: 'Add indications' }))) {
       return;
     }
 

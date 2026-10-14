@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { confirmDialog } from '../utils/confirmDialog';
 import { motion } from 'framer-motion';
 import { ObservationPatient, ObservationOutcome, Unit } from '../types';
 import { db } from '../firebaseConfig';
@@ -56,7 +57,7 @@ const ObservationManagement: React.FC<ObservationManagementProps> = ({
   };
 
   const handleHandoverToMother = async (patient: ObservationPatient) => {
-    if (!confirm(`Hand over ${patient.babyName} to mother?`)) return;
+    if (!(await confirmDialog({ title: `Hand over ${patient.babyName} to mother?`, confirmLabel: 'Hand over' }))) return;
 
     try {
       await deleteDoc(doc(db, 'observationPatients', patient.id));

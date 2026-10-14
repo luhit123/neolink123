@@ -29,6 +29,7 @@ const PatientForm = lazy(() => import('./components/PatientForm'));
 const AnalyticsPage = lazy(() => import('./components/AnalyticsPage'));
 const AIReportsPage = lazy(() => import('./components/AIReportsPage'));
 const ChangePasswordScreen = lazy(() => import('./components/ChangePasswordScreen'));
+const AIAnalysisPage = lazy(() => import('./components/aiAnalysis/AIAnalysisPage'));
 
 // Skeleton loading components
 import { AppLoadingSkeleton, DashboardSkeleton } from './components/AppSkeleton';
@@ -47,6 +48,7 @@ function App() {
   const [showAddPatientPage, setShowAddPatientPage] = useState(false);
   const [showAnalyticsPage, setShowAnalyticsPage] = useState(false);
   const [showAIReportsPage, setShowAIReportsPage] = useState(false);
+  const [showAIAnalysis, setShowAIAnalysis] = useState(false);
   const [patientToEdit, setPatientToEdit] = useState<any>(null);
   const [defaultUnitForAdd, setDefaultUnitForAdd] = useState<Unit | undefined>(undefined);
   const [dashboardSelectedUnit, setDashboardSelectedUnit] = useState<Unit>(Unit.NICU);
@@ -79,6 +81,7 @@ function App() {
     showAIReportsPage,
     superAdminViewingInstitution,
     showPatientList,
+    showAIAnalysis,
   });
   const aiReportsOpenedFromRef = React.useRef<'analytics' | 'dashboard'>('dashboard');
 
@@ -92,9 +95,10 @@ function App() {
       showAnalyticsPage,
       showAIReportsPage,
       superAdminViewingInstitution,
-      showPatientList
+      showPatientList,
+      showAIAnalysis,
     };
-  }, [showSuperAdminPanel, showAdminPanel, showReferralManagement, showAddPatientPage, showAnalyticsPage, showAIReportsPage, superAdminViewingInstitution, showPatientList]);
+  }, [showSuperAdminPanel, showAdminPanel, showReferralManagement, showAddPatientPage, showAnalyticsPage, showAIReportsPage, superAdminViewingInstitution, showPatientList, showAIAnalysis]);
 
   const syncHistoryPage = (page: string, extra: Record<string, unknown> = {}) => {
     window.history.replaceState({ page, ...extra }, '', window.location.pathname);
@@ -222,6 +226,12 @@ function App() {
       }
 
       const state = stateRef.current;
+
+      if (state.showAIAnalysis) {
+        setShowAIAnalysis(false);
+        window.history.pushState({ page: 'app' }, '', window.location.pathname);
+        return;
+      }
 
       if (state.showAddPatientPage) {
         setShowAddPatientPage(false);
@@ -464,6 +474,16 @@ function App() {
     setShowSuperAdminPanel(false); // Hide SuperAdmin panel when viewing institution
   };
 
+  const openAIAnalysis = () => {
+    setShowAIAnalysis(true);
+    window.history.pushState({ page: 'ai-analysis' }, '', window.location.pathname);
+  };
+
+  const closeAIAnalysis = () => {
+    setShowAIAnalysis(false);
+    syncHistoryPage('app');
+  };
+
   const handleBackFromInstitutionView = () => {
     setSuperAdminViewingInstitution(null);
     setShowSuperAdminPanel(true); // Show SuperAdmin panel again
@@ -584,6 +604,23 @@ function App() {
     );
   }
 
+  // AI Analysis (mortality reduction): SuperAdmins see everything; Officials see
+  // their assigned institutions. Sample data is visible to both.
+  if (showAIAnalysis && (userProfile.role === UserRole.SuperAdmin || (userProfile.role === UserRole.Official && officialData))) {
+    const scope = userProfile.role === UserRole.SuperAdmin || officialData?.canViewAllInstitutions
+      ? { kind: 'all' as const }
+      : { kind: 'institutions' as const, ids: officialData?.assignedInstitutionIds ?? [] };
+    return (
+      <Suspense fallback={<DashboardSkeleton title="AI Analysis" />}>
+        <AIAnalysisPage
+          scope={scope}
+          canManageData={userProfile.role === UserRole.SuperAdmin}
+          onBack={closeAIAnalysis}
+        />
+      </Suspense>
+    );
+  }
+
   // Show SuperAdmin Dashboard - SuperAdmins ONLY see this dashboard
   if (userProfile.role === UserRole.SuperAdmin && !superAdminViewingInstitution) {
     return (
@@ -599,6 +636,7 @@ function App() {
               userEmail={user.email!}
               onBack={handleLogout} // SuperAdmin logs out instead of going to regular dashboard
               onViewInstitutionDashboard={handleViewInstitutionDashboard}
+              onOpenAIAnalysis={openAIAnalysis}
             />
           </Suspense>
         </main>
@@ -650,6 +688,7 @@ function App() {
           official={officialData}
           userEmail={user.email!}
           onLogout={handleLogout}
+          onOpenAIAnalysis={openAIAnalysis}
         />
       </Suspense>
     );

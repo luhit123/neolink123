@@ -722,6 +722,59 @@ service cloud.firestore {
       allow update, delete: if isSuperAdmin();
     }
 
+    // ==================== AI ANALYSIS (mortality reduction) ====================
+    // Analysis records (ai_cases) carry no names. Names and phone numbers live
+    // only in ai_identities, which only SuperAdmins and the reporting
+    // institution's admins and doctors can read. Sample (demo) data is visible to
+    // everyone who can open the section; real data is scoped to the institution
+    // that reported it, or to the institutions an Official is assigned to.
+    function canUseAIAnalysis() {
+      return isSuperAdmin() || isOfficial() || hasRole('admin') || hasRole('doctor');
+    }
+
+    function isAIDataset(value) {
+      return value == 'sample' || value == 'live';
+    }
+
+    function canReadAICase(data) {
+      return isSuperAdmin() ||
+             (data.dataset == 'sample' && canUseAIAnalysis()) ||
+             (data.dataset == 'live' &&
+              (officialCanViewInstitution(data.reportingInstitutionId) ||
+               ((hasRole('admin') || hasRole('doctor')) && belongsToInstitution(data.reportingInstitutionId))));
+    }
+
+    function canReadAIIdentity(data) {
+      return isSuperAdmin() ||
+             (data.dataset == 'live' &&
+              (hasRole('admin') || hasRole('doctor')) &&
+              belongsToInstitution(data.reportingInstitutionId));
+    }
+
+    match /ai_areas/{areaId} {
+      allow read: if canUseAIAnalysis();
+      allow create, update: if isSuperAdmin() && isAIDataset(request.resource.data.dataset);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /ai_facilities/{facilityId} {
+      allow read: if canUseAIAnalysis();
+      allow create, update: if isSuperAdmin() && isAIDataset(request.resource.data.dataset);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /ai_cases/{caseId} {
+      allow read: if canReadAICase(resource.data);
+      allow create, update: if isSuperAdmin() && isAIDataset(request.resource.data.dataset);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /ai_identities/{caseId} {
+      allow read: if canReadAIIdentity(resource.data);
+      allow create, update: if isSuperAdmin() && isAIDataset(request.resource.data.dataset);
+      allow delete: if isSuperAdmin();
+    }
+
     // ==================== DEFAULT DENY ====================
     // Any path not explicitly matched is denied
     // Temporary-password state (admin-issued passwords that must be replaced).

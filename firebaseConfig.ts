@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { getAuth, connectAuthEmulator } from 'firebase/auth';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 
 // Firebase configuration for NeoLink PICU/NICU Medical Records System
@@ -71,9 +71,13 @@ export const getAnalyticsInstance = async (): Promise<Analytics | null> => {
 // Functions are deployed to asia-southeast1 (Singapore) to match database region
 const functions = getFunctions(app, 'asia-southeast1');
 
-// For local development, connect to Functions emulator
-// Uncomment the line below when running `firebase emulators:start`
-// connectFunctionsEmulator(functions, 'localhost', 5001);
+// Local development against `firebase emulators:start --project demo-neolink`.
+// Dev server only (never in a production build): VITE_USE_EMULATORS=true npm run dev
+if (import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+}
 
 // Export all Firebase services
 export { app, db, auth, functions };

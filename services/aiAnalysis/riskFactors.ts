@@ -1,0 +1,403 @@
+/**
+ * Every risk factor the AI Analysis examines.
+ *
+ * ALL factors go through the same analysis (riskAnalysis.ts): how common it is by
+ * area / trimester / month, how much it raises each outcome (newborn death,
+ * stillbirth, low birth weight, prematurity, asphyxia, infection, death in the
+ * unit), how many deaths might be prevented if it were removed, and which
+ * combinations are especially dangerous. Anemia is one factor among many.
+ *
+ * `test` returns true / false, or null when the data needed is missing (the
+ * case is then left out of that factor's analysis rather than counted as "no").
+ */
+import type { AnalysisCase, Area } from './types';
+import {
+  AnalysisSettings,
+  anemiaClass,
+  isLiveBirth,
+  isStillbirth,
+  isNeonatalDeath,
+  isEarlyNeonatalDeath,
+  isInfantDeath,
+  hadAsphyxia,
+  hadInfection,
+  lowestHb,
+  hbChange,
+  threeDelays,
+  seasonOf,
+  isDelivered,
+} from './derive';
+
+export type RiskDomain =
+  | 'mother'
+  | 'pregnancy-care'
+  | 'maternal-illness'
+  | 'anemia'
+  | 'delivery'
+  | 'newborn'
+  | 'access-referral'
+  | 'facility-care'
+  | 'season';
+
+export type Actor = 'ASHA' | 'ANM' | 'Medical officer' | 'Facility in-charge' | 'District officer';
+
+/** Who the factor applies to (its denominator). */
+export type RiskPopulation = 'births' | 'preterm-births' | 'admitted' | 'referred';
+
+export interface RiskFactor {
+  id: string;
+  label: string;
+  domain: RiskDomain;
+  population: RiskPopulation;
+  /** Plain-language definition shown under charts. */
+  definition: string;
+  /** What to do about it. */
+  action: string;
+  actors: Actor[];
+  test: (c: AnalysisCase, ctx: FactorContext) => boolean | null;
+}
+
+/** What a factor test may look up besides the case itself. */
+export interface FactorContext {
+  settings: AnalysisSettings;
+  /** Village record for a case (travel time to SNCU, remoteness...). */
+  village: (villageId: string) => Area | undefined;
+}
+
+export const RISK_DOMAINS: Record<RiskDomain, string> = {
+  mother: 'Mother',
+  'pregnancy-care': 'Care during pregnancy',
+  'maternal-illness': "Mother's illnesses",
+  anemia: 'Anemia',
+  delivery: 'Delivery',
+  newborn: 'Newborn at birth',
+  'access-referral': 'Distance & referral',
+  'facility-care': 'Care in the newborn unit',
+  season: 'Season',
+};
+
+const m = (c: AnalysisCase) => c.mother;
+const d = (c: AnalysisCase) => c.delivery;
+const u = (c: AnalysisCase) => c.unitStay;
+const j = (c: AnalysisCase) => c.journey;
+const known = <T>(v: T | undefined | null, f: (v: T) => boolean): boolean | null => (v === undefined || v === null ? null : f(v));
+
+const isPretermUnder34 = (c: AnalysisCase) => (d(c)?.gestationalWeeks ?? 99) < 34;
+
+export const RISK_FACTORS: RiskFactor[] = [
+  // ------------------------------------------------------------------ mother
+  { id: 'young-mother', label: 'Mother under 20', domain: 'mother', population: 'births',
+    definition: 'Mother was younger than 20 years at delivery.',
+    action: 'Delay first pregnancy: adolescent counselling, contraception, early ANC registration.',
+    actors: ['ASHA', 'ANM'], test: (c) => m(c).ageYears < 20 },
+  { id: 'older-mother', label: 'Mother 35 or older', domain: 'mother', population: 'births',
+    definition: 'Mother was 35 years or older at delivery.',
+    action: 'Mark as high-risk pregnancy; plan delivery at a facility with a newborn unit.',
+    actors: ['ANM', 'Medical officer'], test: (c) => m(c).ageYears >= 35 },
+  { id: 'short-birth-interval', label: 'Birth gap under 18 months', domain: 'mother', population: 'births',
+    definition: 'Less than 18 months since the previous birth.',
+    action: 'Postpartum family-planning counselling and spacing methods.',
+    actors: ['ASHA', 'ANM'], test: (c) => known(m(c).birthIntervalMonths, (v) => v < 18) },
+  { id: 'grand-multipara', label: '5th pregnancy or more', domain: 'mother', population: 'births',
+    definition: 'Mother has had five or more pregnancies.',
+    action: 'High-risk tracking and planned facility delivery.',
+    actors: ['ANM', 'Medical officer'], test: (c) => m(c).gravida >= 5 },
+  { id: 'no-schooling', label: 'Mother never went to school', domain: 'mother', population: 'births',
+    definition: "Mother's education: none.",
+    action: 'Extra ASHA home visits with picture-based danger-sign counselling.',
+    actors: ['ASHA'], test: (c) => m(c).education === 'none' },
+  { id: 'poor-household', label: 'Below poverty line', domain: 'mother', population: 'births',
+    definition: 'Household is below the poverty line (BPL).',
+    action: 'Ensure JSY/JSSK entitlements, free transport and free diet are used.',
+    actors: ['ASHA', 'District officer'], test: (c) => m(c).economicStatus === 'BPL' },
+  { id: 'short-stature', label: 'Mother shorter than 145 cm', domain: 'mother', population: 'births',
+    definition: 'Maternal height under 145 cm.',
+    action: 'Plan delivery where caesarean section is available.',
+    actors: ['ANM', 'Medical officer'], test: (c) => known(m(c).heightCm, (v) => v < 145) },
+  { id: 'low-muac', label: 'Undernourished mother (MUAC < 23 cm)', domain: 'mother', population: 'births',
+    definition: 'Mid-upper arm circumference below 23 cm.',
+    action: 'Supplementary nutrition (take-home ration) and weight monitoring.',
+    actors: ['ASHA', 'ANM'], test: (c) => known(m(c).muacCm, (v) => v < 23) },
+  { id: 'previous-stillbirth', label: 'Previous stillbirth', domain: 'mother', population: 'births',
+    definition: 'Mother had a stillbirth before.',
+    action: 'High-risk pregnancy follow-up; facility delivery planned in advance.',
+    actors: ['ANM', 'Medical officer'], test: (c) => m(c).previousStillbirth },
+  { id: 'previous-newborn-death', label: 'Previous newborn death', domain: 'mother', population: 'births',
+    definition: 'Mother lost a baby in its first month before.',
+    action: 'High-risk follow-up; review the earlier death; plan facility delivery.',
+    actors: ['ANM', 'Medical officer'], test: (c) => m(c).previousNeonatalDeath },
+
+  // ------------------------------------------------------- pregnancy care
+  { id: 'fewer-than-4-anc', label: 'Fewer than 4 ANC visits', domain: 'pregnancy-care', population: 'births',
+    definition: 'Mother had fewer than four antenatal check-ups.',
+    action: 'Track missed ANC visits; home visits and VHND reminders.',
+    actors: ['ASHA', 'ANM'], test: (c) => m(c).ancVisits < 4 },
+  { id: 'late-first-anc', label: 'First ANC after 12 weeks', domain: 'pregnancy-care', population: 'births',
+    definition: 'First antenatal visit after 12 weeks of pregnancy, or never.',
+    action: 'Early pregnancy registration drives by ASHAs.',
+    actors: ['ASHA'], test: (c) => m(c).firstAncWeek === null || m(c).firstAncWeek! > 12 },
+  { id: 'low-ifa', label: 'Fewer than 180 IFA tablets', domain: 'pregnancy-care', population: 'births',
+    definition: 'Mother took fewer than 180 iron–folic acid tablets.',
+    action: 'Ensure IFA supply and check that tablets are actually taken.',
+    actors: ['ASHA', 'ANM'], test: (c) => m(c).ifaTabletsConsumed < 180 },
+  { id: 'no-calcium', label: 'No calcium supplements', domain: 'pregnancy-care', population: 'births',
+    definition: 'Calcium was not given during pregnancy.',
+    action: 'Calcium supplementation from the second trimester.',
+    actors: ['ANM'], test: (c) => !m(c).calciumGiven },
+  { id: 'no-tt', label: 'No TT/Td vaccine', domain: 'pregnancy-care', population: 'births',
+    definition: 'Tetanus vaccine not given in pregnancy.',
+    action: 'Td vaccination at ANC.',
+    actors: ['ANM'], test: (c) => !m(c).ttGiven },
+  { id: 'no-steroids-preterm', label: 'Preterm without full antenatal steroids', domain: 'pregnancy-care', population: 'preterm-births',
+    definition: 'Baby born before 34 weeks without a complete course of antenatal steroids.',
+    action: 'Give antenatal corticosteroids in preterm labour before referral.',
+    actors: ['Medical officer', 'Facility in-charge'],
+    test: (c) => (isPretermUnder34(c) ? m(c).antenatalSteroids !== 'complete' : null) },
+
+  // ---------------------------------------------------- maternal illness
+  { id: 'high-blood-pressure', label: 'High blood pressure', domain: 'maternal-illness', population: 'births',
+    definition: 'Blood pressure 140/90 or higher in pregnancy.',
+    action: 'BP check at every ANC; treat and refer hypertension early.',
+    actors: ['ANM', 'Medical officer'],
+    test: (c) => (m(c).systolicBp === undefined && m(c).diastolicBp === undefined
+      ? null : (m(c).systolicBp ?? 0) >= 140 || (m(c).diastolicBp ?? 0) >= 90) },
+  { id: 'pre-eclampsia', label: 'Pre-eclampsia', domain: 'maternal-illness', population: 'births',
+    definition: 'Pre-eclampsia or eclampsia diagnosed.',
+    action: 'Magnesium sulphate, timely delivery at a facility with a newborn unit.',
+    actors: ['Medical officer', 'Facility in-charge'], test: (c) => m(c).preEclampsia },
+  { id: 'diabetes', label: 'Diabetes in pregnancy', domain: 'maternal-illness', population: 'births',
+    definition: 'Gestational or pre-existing diabetes.',
+    action: 'Glucose screening at ANC; plan delivery and newborn sugar checks.',
+    actors: ['ANM', 'Medical officer'], test: (c) => m(c).diabetes },
+  { id: 'thyroid', label: 'Thyroid disorder', domain: 'maternal-illness', population: 'births',
+    definition: 'Hypo- or hyperthyroidism in pregnancy.',
+    action: 'Screen and treat thyroid disease in pregnancy.',
+    actors: ['Medical officer'], test: (c) => m(c).thyroidDisorder },
+  { id: 'malaria', label: 'Malaria in pregnancy', domain: 'maternal-illness', population: 'births',
+    definition: 'Malaria during pregnancy.',
+    action: 'Bed nets, testing and treatment in endemic areas.',
+    actors: ['ASHA', 'ANM'], test: (c) => m(c).malaria },
+  { id: 'hiv', label: 'HIV', domain: 'maternal-illness', population: 'births',
+    definition: 'Mother living with HIV.',
+    action: 'PPTCT: antiretroviral therapy and infant prophylaxis.',
+    actors: ['Medical officer'], test: (c) => m(c).hiv },
+  { id: 'syphilis', label: 'Syphilis', domain: 'maternal-illness', population: 'births',
+    definition: 'Syphilis in pregnancy.',
+    action: 'Point-of-care syphilis test at first ANC and same-day treatment.',
+    actors: ['ANM', 'Medical officer'], test: (c) => m(c).syphilis },
+  { id: 'uti', label: 'Urine infection', domain: 'maternal-illness', population: 'births',
+    definition: 'Urinary tract infection in pregnancy.',
+    action: 'Urine test at ANC and treatment.',
+    actors: ['ANM'], test: (c) => m(c).uti },
+  { id: 'fever-in-labour', label: 'Fever in labour', domain: 'maternal-illness', population: 'births',
+    definition: 'Mother had fever during labour.',
+    action: 'Antibiotics for mother; watch the newborn closely for sepsis.',
+    actors: ['Medical officer', 'Facility in-charge'], test: (c) => m(c).feverInLabour },
+
+  // ---------------------------------------------------------------- anemia
+  { id: 'any-anemia', label: 'Anemia (any)', domain: 'anemia', population: 'births',
+    definition: 'Lowest Hb in pregnancy below the normal cut-off (default 11 g/dL).',
+    action: 'IFA compliance, deworming, diet counselling; repeat Hb.',
+    actors: ['ASHA', 'ANM'],
+    test: (c, ctx) => known(lowestHb(m(c).hb), (v) => anemiaClass(v, ctx.settings) !== 'normal') },
+  { id: 'moderate-severe-anemia', label: 'Moderate or severe anemia', domain: 'anemia', population: 'births',
+    definition: 'Lowest Hb below the mild cut-off (default 10 g/dL).',
+    action: 'IV iron for moderate anemia in the second/third trimester.',
+    actors: ['ANM', 'Medical officer'],
+    test: (c, ctx) => known(lowestHb(m(c).hb), (v) => ['moderate', 'severe'].includes(anemiaClass(v, ctx.settings))) },
+  { id: 'severe-anemia', label: 'Severe anemia', domain: 'anemia', population: 'births',
+    definition: 'Lowest Hb below the severe cut-off (default 7 g/dL).',
+    action: 'Urgent referral: IV iron or blood transfusion; plan facility delivery.',
+    actors: ['Medical officer', 'Facility in-charge'],
+    test: (c, ctx) => known(lowestHb(m(c).hb), (v) => anemiaClass(v, ctx.settings) === 'severe') },
+  { id: 'untreated-severe-anemia', label: 'Severe anemia not treated', domain: 'anemia', population: 'births',
+    definition: 'Severe anemia with no IV iron or transfusion recorded.',
+    action: 'Line-list severely anemic mothers and track each to treatment.',
+    actors: ['ANM', 'Medical officer', 'District officer'],
+    test: (c, ctx) => known(lowestHb(m(c).hb), (v) => anemiaClass(v, ctx.settings) === 'severe'
+      && !m(c).anemiaTreatment.some((t) => t === 'iv-iron' || t === 'transfusion')) },
+  { id: 'hb-worsened', label: 'Hb fell during pregnancy', domain: 'anemia', population: 'births',
+    definition: 'Last Hb in pregnancy lower than the first.',
+    action: 'Check IFA compliance and escalate to IV iron.',
+    actors: ['ANM', 'Medical officer'], test: (c) => known(hbChange(m(c).hb), (v) => v < 0) },
+
+  // --------------------------------------------------------------- delivery
+  { id: 'home-birth', label: 'Born at home or on the way', domain: 'delivery', population: 'births',
+    definition: 'Delivery at home or in transit.',
+    action: 'Birth preparedness, birth-waiting homes, 102/108 ambulance access.',
+    actors: ['ASHA', 'District officer'], test: (c) => known(d(c), (v) => v.place === 'home' || v.place === 'transit') },
+  { id: 'unskilled-attendant', label: 'No skilled birth attendant', domain: 'delivery', population: 'births',
+    definition: 'Delivered by a traditional birth attendant, relative, or nobody.',
+    action: 'Promote institutional delivery; train and link TBAs to ASHAs.',
+    actors: ['ASHA', 'ANM'], test: (c) => known(d(c), (v) => ['TBA', 'relative', 'none'].includes(v.attendant)) },
+  { id: 'prolonged-labour', label: 'Labour over 18 hours', domain: 'delivery', population: 'births',
+    definition: 'Labour lasted more than 18 hours.',
+    action: 'Partograph use and timely referral for prolonged labour.',
+    actors: ['ANM', 'Medical officer'], test: (c) => known(d(c)?.labourHours, (v) => v > 18) },
+  { id: 'prom', label: 'Waters broke early (PROM)', domain: 'delivery', population: 'births',
+    definition: 'Premature rupture of membranes.',
+    action: 'Antibiotics for the mother; newborn sepsis watch.',
+    actors: ['Medical officer'], test: (c) => known(d(c), (v) => v.prom) },
+  { id: 'meconium', label: 'Meconium-stained liquor', domain: 'delivery', population: 'births',
+    definition: 'Meconium in the amniotic fluid.',
+    action: 'Skilled resuscitation at birth; staff trained in NRP.',
+    actors: ['Facility in-charge'], test: (c) => known(d(c), (v) => v.meconium) },
+  { id: 'twins', label: 'Twins or more', domain: 'delivery', population: 'births',
+    definition: 'Multiple pregnancy.',
+    action: 'Plan delivery at a facility with an SNCU.',
+    actors: ['ANM', 'Medical officer'], test: (c) => known(d(c), (v) => v.multiple) },
+
+  // ---------------------------------------------------------------- newborn
+  { id: 'preterm', label: 'Preterm (< 37 weeks)', domain: 'newborn', population: 'births',
+    definition: 'Born before 37 completed weeks.',
+    action: 'Kangaroo mother care, warmth, early breastfeeding; steroids before birth.',
+    actors: ['ANM', 'Facility in-charge'], test: (c) => known(d(c), (v) => v.gestationalWeeks < 37) },
+  { id: 'very-preterm', label: 'Very preterm (< 32 weeks)', domain: 'newborn', population: 'births',
+    definition: 'Born before 32 weeks.',
+    action: 'In-utero transfer to an SNCU; antenatal steroids; CPAP availability.',
+    actors: ['Medical officer', 'District officer'], test: (c) => known(d(c), (v) => v.gestationalWeeks < 32) },
+  { id: 'low-birth-weight', label: 'Low birth weight (< 2.5 kg)', domain: 'newborn', population: 'births',
+    definition: 'Birth weight below 2,500 g.',
+    action: 'Kangaroo mother care, warmth, exclusive breastfeeding, extra home visits.',
+    actors: ['ASHA', 'Facility in-charge'], test: (c) => known(d(c), (v) => v.birthWeightG < 2500) },
+  { id: 'very-low-birth-weight', label: 'Very low birth weight (< 1.5 kg)', domain: 'newborn', population: 'births',
+    definition: 'Birth weight below 1,500 g.',
+    action: 'SNCU care; KMC; feeding support.',
+    actors: ['Facility in-charge'], test: (c) => known(d(c), (v) => v.birthWeightG < 1500) },
+  { id: 'low-apgar', label: 'Low APGAR at 5 minutes (< 7)', domain: 'newborn', population: 'births',
+    definition: '5-minute APGAR score below 7.',
+    action: 'Neonatal resuscitation training (NSSK) and equipment at every delivery point.',
+    actors: ['Facility in-charge', 'District officer'], test: (c) => known(d(c)?.apgar5, (v) => v < 7) },
+  { id: 'needed-resuscitation', label: 'Needed resuscitation', domain: 'newborn', population: 'births',
+    definition: 'Baby needed resuscitation at birth.',
+    action: 'Bag-and-mask at every delivery point; staff refresher training.',
+    actors: ['Facility in-charge'], test: (c) => known(d(c), (v) => v.resuscitated) },
+  { id: 'no-skin-to-skin', label: 'No skin-to-skin contact', domain: 'newborn', population: 'births',
+    definition: 'Baby not placed skin-to-skin with the mother after birth.',
+    action: 'Immediate skin-to-skin as routine in labour rooms.',
+    actors: ['Facility in-charge', 'ANM'], test: (c) => known(d(c), (v) => !v.skinToSkin) },
+  { id: 'no-early-breastfeeding', label: 'Not breastfed within 1 hour', domain: 'newborn', population: 'births',
+    definition: 'Breastfeeding not started within one hour of birth.',
+    action: 'Early initiation of breastfeeding counselling and support.',
+    actors: ['ASHA', 'ANM', 'Facility in-charge'], test: (c) => known(d(c), (v) => !v.breastfedWithin1h) },
+  { id: 'no-vitamin-k', label: 'No vitamin K', domain: 'newborn', population: 'births',
+    definition: 'Vitamin K not given at birth.',
+    action: 'Vitamin K to every newborn.',
+    actors: ['Facility in-charge'], test: (c) => known(d(c), (v) => !v.vitaminK) },
+  { id: 'no-warmth-care', label: 'Not kept warm after birth', domain: 'newborn', population: 'births',
+    definition: 'Warm chain not followed (dry, wrap, cap, delayed bath).',
+    action: 'Warm chain: dry, wrap, cap, skin-to-skin, delay bathing.',
+    actors: ['ASHA', 'ANM', 'Facility in-charge'], test: (c) => known(d(c), (v) => !v.warmthCare) },
+
+  // ------------------------------------------------------ access & referral
+  { id: 'long-travel-to-sncu', label: 'Lives over 1 hour from an SNCU', domain: 'access-referral', population: 'births',
+    definition: 'Usual travel time from the village to a working SNCU above the "long" threshold (default 60 min).',
+    action: 'Better ambulance placement; birth-waiting homes; stabilise before transfer.',
+    actors: ['District officer'],
+    test: (c, ctx) => known(ctx.village(c.villageId)?.travelTimeToSncuMin, (v) => v > ctx.settings.travel.longMin) },
+  { id: 'outborn', label: 'Brought from outside (outborn)', domain: 'access-referral', population: 'admitted',
+    definition: 'Baby born elsewhere and brought to the newborn unit.',
+    action: 'Promote delivery at SNCU facilities for high-risk mothers; safe transport.',
+    actors: ['District officer', 'Facility in-charge'], test: (c) => known(u(c), (v) => !v.inborn) },
+  { id: 'arrived-cold', label: 'Arrived cold (< 36.5 °C)', domain: 'access-referral', population: 'referred',
+    definition: 'Temperature on arrival below 36.5 °C.',
+    action: 'Kangaroo transport, warm wrapping and pre-warmed ambulances.',
+    actors: ['ASHA', 'Facility in-charge', 'District officer'], test: (c) => known(j(c)?.arrivalTempC, (v) => v < 36.5) },
+  { id: 'arrived-low-sugar', label: 'Arrived with low sugar (< 45 mg/dL)', domain: 'access-referral', population: 'referred',
+    definition: 'Blood glucose on arrival below 45 mg/dL.',
+    action: 'Feed or give glucose before and during transfer.',
+    actors: ['Medical officer', 'Facility in-charge'], test: (c) => known(j(c)?.arrivalGlucoseMgDl, (v) => v < 45) },
+  { id: 'arrived-low-oxygen', label: 'Arrived with low oxygen (SpO₂ < 90%)', domain: 'access-referral', population: 'referred',
+    definition: 'Oxygen saturation on arrival below 90%.',
+    action: 'Oxygen during transport; stabilise before referral.',
+    actors: ['Medical officer', 'District officer'], test: (c) => known(j(c)?.arrivalSpo2, (v) => v < 90) },
+  { id: 'not-informed', label: 'Receiving unit not told in advance', domain: 'access-referral', population: 'referred',
+    definition: 'Receiving facility not informed before the baby arrived.',
+    action: 'Phone ahead for every referral; use the NeoLink referral form.',
+    actors: ['Medical officer', 'Facility in-charge'], test: (c) => known(j(c), (v) => !v.receivingFacilityInformed) },
+  { id: 'no-ambulance', label: 'No ambulance used', domain: 'access-referral', population: 'referred',
+    definition: 'Travelled by private vehicle, public transport or on foot.',
+    action: 'Improve 102/108 availability and awareness.',
+    actors: ['District officer', 'ASHA'],
+    test: (c) => known(j(c), (v) => !['ambulance-108', 'ambulance-102'].includes(v.transport)) },
+  { id: 'skipped-facility', label: 'Bypassed a nearer facility', domain: 'access-referral', population: 'referred',
+    definition: 'One or more facilities were skipped on the way.',
+    action: 'Strengthen first-level newborn care so families trust nearer facilities.',
+    actors: ['District officer'], test: (c) => known(j(c), (v) => v.facilitiesSkipped > 0) },
+  { id: 'delay-deciding', label: 'Delay 1: deciding to seek care', domain: 'access-referral', population: 'referred',
+    definition: 'More than the set time (default 60 min) from noticing the problem to deciding to seek care.',
+    action: 'Danger-sign education for families; ASHA home visits in the first week.',
+    actors: ['ASHA'], test: (c, ctx) => threeDelays(c, ctx.settings)?.deciding ?? null },
+  { id: 'delay-reaching', label: 'Delay 2: reaching the facility', domain: 'access-referral', population: 'referred',
+    definition: 'More than the set time (default 120 min) from deciding to reaching the treating facility.',
+    action: 'Ambulance placement and response times; birth-waiting homes.',
+    actors: ['District officer'], test: (c, ctx) => threeDelays(c, ctx.settings)?.reaching ?? null },
+  { id: 'delay-care', label: 'Delay 3: receiving proper care', domain: 'access-referral', population: 'referred',
+    definition: 'More than the set time (default 30 min) from arrival to first treatment.',
+    action: 'Triage at the door; emergency drills; staff on every shift.',
+    actors: ['Facility in-charge'], test: (c, ctx) => threeDelays(c, ctx.settings)?.receivingCare ?? null },
+
+  // -------------------------------------------------- care in the unit
+  { id: 'overcrowded-unit', label: 'Unit over 100% full', domain: 'facility-care', population: 'admitted',
+    definition: 'Newborn unit occupancy above 100% at admission.',
+    action: 'Add beds or step-down/KMC beds; review admission criteria.',
+    actors: ['Facility in-charge', 'District officer'], test: (c) => known(u(c), (v) => v.occupancyPct > 100) },
+  { id: 'nurse-overload', label: 'More than 4 babies per nurse', domain: 'facility-care', population: 'admitted',
+    definition: 'Each nurse caring for more than four babies.',
+    action: 'Fill nursing posts; rationalise duty rosters.',
+    actors: ['District officer', 'Facility in-charge'], test: (c) => known(u(c), (v) => v.babiesPerNurse > 4) },
+  { id: 'late-antibiotics', label: 'Antibiotics after 1 hour', domain: 'facility-care', population: 'admitted',
+    definition: 'First antibiotic more than 60 minutes after admission (babies given antibiotics).',
+    action: 'Sepsis protocol: first dose within the first hour.',
+    actors: ['Facility in-charge'],
+    test: (c) => (u(c)?.antibiotics ? known(u(c)?.antibioticMinutes, (v) => v > 60) : null) },
+  { id: 'no-kmc', label: 'No kangaroo mother care (LBW babies)', domain: 'facility-care', population: 'admitted',
+    definition: 'Low-birth-weight baby with no KMC hours recorded.',
+    action: 'KMC for every eligible LBW baby; KMC chairs and space.',
+    actors: ['Facility in-charge', 'ASHA'],
+    test: (c) => ((d(c)?.birthWeightG ?? 9999) < 2500 && u(c) ? u(c)!.kmcHours === 0 : null) },
+
+  // ----------------------------------------------------------------- season
+  { id: 'winter-birth', label: 'Born in winter (Dec–Feb)', domain: 'season', population: 'births',
+    definition: 'Birth in December, January or February.',
+    action: 'Winter plan: warm chain campaigns, KMC, heated transport, room warmers.',
+    actors: ['District officer', 'ASHA'],
+    test: (c) => known(d(c), (v) => seasonOf(v.birthAt) === 'winter') },
+];
+
+export const RISK_FACTOR_BY_ID: Record<string, RiskFactor> =
+  Object.fromEntries(RISK_FACTORS.map((f) => [f.id, f]));
+
+// ============================================================================
+// Outcomes a factor can be analysed against
+// ============================================================================
+
+export type OutcomePopulation = 'births' | 'live-births' | 'admitted';
+
+export interface OutcomeDef {
+  id: string;
+  label: string;
+  population: OutcomePopulation;
+  test: (c: AnalysisCase) => boolean;
+}
+
+export const OUTCOMES: OutcomeDef[] = [
+  { id: 'neonatal-death', label: 'Newborn death (first 28 days)', population: 'live-births', test: isNeonatalDeath },
+  { id: 'early-neonatal-death', label: 'Death in the first week', population: 'live-births', test: isEarlyNeonatalDeath },
+  { id: 'infant-death', label: 'Infant death (first year)', population: 'live-births', test: isInfantDeath },
+  { id: 'stillbirth', label: 'Stillbirth', population: 'births', test: isStillbirth },
+  { id: 'perinatal-death', label: 'Stillbirth or first-week death', population: 'births', test: (c) => isStillbirth(c) || isEarlyNeonatalDeath(c) },
+  { id: 'low-birth-weight', label: 'Low birth weight', population: 'live-births', test: (c) => (c.delivery?.birthWeightG ?? 9999) < 2500 },
+  { id: 'preterm', label: 'Preterm birth', population: 'births', test: (c) => (c.delivery?.gestationalWeeks ?? 99) < 37 },
+  { id: 'asphyxia', label: 'Birth asphyxia', population: 'live-births', test: hadAsphyxia },
+  { id: 'infection', label: 'Newborn infection', population: 'live-births', test: hadInfection },
+  { id: 'death-in-unit', label: 'Death in the newborn unit', population: 'admitted', test: (c) => c.unitStay?.outcome === 'died' },
+];
+
+export const OUTCOME_BY_ID: Record<string, OutcomeDef> = Object.fromEntries(OUTCOMES.map((o) => [o.id, o]));
+
+/** Cases belonging to an outcome's population. */
+export const outcomePopulation = (cases: AnalysisCase[], population: OutcomePopulation): AnalysisCase[] =>
+  population === 'births' ? cases.filter(isDelivered)
+    : population === 'live-births' ? cases.filter(isLiveBirth)
+      : cases.filter((c) => isLiveBirth(c) && !!c.unitStay);

@@ -13,9 +13,10 @@ interface OfficialDashboardProps {
   official: Official;
   userEmail: string;
   onLogout: () => void;
+  onOpenAIAnalysis?: () => void;
 }
 
-const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEmail, onLogout }) => {
+const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEmail, onLogout, onOpenAIAnalysis }) => {
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'institutions' | 'requests' | 'responses'>('institutions');
@@ -448,6 +449,15 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
                 {official.displayName} | {official.designation}
               </p>
             </div>
+            <div className="flex flex-wrap gap-2">
+            {onOpenAIAnalysis && (
+              <button
+                onClick={onOpenAIAnalysis}
+                className="px-4 py-2 bg-white text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors font-semibold"
+              >
+                AI Analysis
+              </button>
+            )}
             <button
               onClick={onLogout}
               className="px-4 py-2 bg-white/20 hover:bg-white/30 rounded-lg transition-colors flex items-center gap-2"
@@ -457,6 +467,7 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
               </svg>
               Logout
             </button>
+            </div>
           </div>
         </div>
       </header>

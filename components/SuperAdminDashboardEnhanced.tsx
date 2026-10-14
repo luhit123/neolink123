@@ -357,12 +357,14 @@ interface SuperAdminDashboardEnhancedProps {
   userEmail: string;
   onBack: () => void;
   onViewInstitutionDashboard?: (institutionId: string, institutionName: string) => void;
+  onOpenAIAnalysis?: () => void;
 }
 
 const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = ({
   userEmail,
   onBack,
   onViewInstitutionDashboard,
+  onOpenAIAnalysis,
 }) => {
   // State
   const [activeCategory, setActiveCategory] = useState<MainCategory>('overview');
@@ -2455,6 +2457,16 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
         {/* Navigation */}
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+          {onOpenAIAnalysis && (
+            <button
+              onClick={onOpenAIAnalysis}
+              title="AI Analysis: newborn and infant mortality reduction"
+              className="mb-3 flex w-full items-center gap-3 rounded-xl bg-sky-500/15 px-3 py-2.5 text-sm font-semibold text-sky-100 ring-1 ring-sky-300/30 transition-colors hover:bg-sky-500/25"
+            >
+              <Icons.AI />
+              {!sidebarCollapsed && <span className="flex-1 text-left">AI Analysis</span>}
+            </button>
+          )}
           {!sidebarCollapsed && <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace</p>}
           {CATEGORIES.map((category) => {
             const Icon = category.icon;

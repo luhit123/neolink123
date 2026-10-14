@@ -1,0 +1,321 @@
+/**
+ * AI Analysis (mortality reduction) — data model.
+ *
+ * One AnalysisCase per baby (twins = two cases sharing a pregnancyId; an ongoing
+ * pregnancy = one case with status 'antenatal'). Cases are DE-IDENTIFIED: names,
+ * phone numbers and addresses live only in ai_identities, which only the
+ * reporting facility's staff and the SuperAdmin can read.
+ *
+ * Firestore collections (named database "neolink"):
+ *   ai_areas        geography (district → block → PHC/CHC → sub-centre → village)
+ *   ai_facilities   facility level, newborn-care capacity, staffing
+ *   ai_cases        de-identified case records (this file's AnalysisCase)
+ *   ai_identities   names / contact for a case (restricted)
+ *
+ * `dataset` separates the built-in sample data from real ('live') data; the two
+ * are never mixed in any calculation.
+ */
+
+export type Dataset = 'sample' | 'live';
+
+// ============================================================================
+// Geography
+// ============================================================================
+
+export type AreaLevel = 'state' | 'district' | 'block' | 'phc' | 'subcentre' | 'village';
+export type RoadAccess = 'all-weather' | 'seasonal' | 'poor';
+export type Remoteness = 'urban' | 'rural' | 'remote' | 'hard-to-reach';
+
+export interface Area {
+  id: string;
+  dataset: Dataset;
+  level: AreaLevel;
+  name: string;
+  parentId: string | null;
+  stateId: string;
+  districtId: string | null;
+  blockId: string | null;
+  lat: number;
+  lng: number;
+  population?: number;
+  roadAccess?: RoadAccess;
+  remoteness?: Remoteness;
+  /** Villages: distance and usual travel time to the nearest referral centre and to a working SNCU. */
+  distanceToReferralKm?: number;
+  distanceToSncuKm?: number;
+  travelTimeToSncuMin?: number;
+  nearestSncuFacilityId?: string;
+}
+
+// ============================================================================
+// Facilities
+// ============================================================================
+
+export type FacilityLevel = 'SC' | 'PHC' | 'CHC' | 'SDH' | 'DH' | 'MC' | 'Private';
+
+export interface Facility {
+  id: string;
+  dataset: Dataset;
+  name: string;
+  level: FacilityLevel;
+  areaId: string;
+  districtId: string;
+  blockId: string | null;
+  lat: number;
+  lng: number;
+  hasSNCU: boolean;
+  hasNBSU: boolean;
+  hasNICU: boolean;
+  /** SNCU present AND currently functional (staffed, equipment working). */
+  sncuFunctional: boolean;
+  newbornBeds: number;
+  radiantWarmers: number;
+  cpapMachines: number;
+  ventilators: number;
+  nursesPerShift: number;
+  doctorsPerShift: number;
+  /** Link to a NeoLink institution, when this facility uses NeoLink. */
+  institutionId?: string;
+}
+
+// ============================================================================
+// Mother / pregnancy
+// ============================================================================
+
+export type Trimester = 'T1' | 'T2' | 'T3' | 'delivery';
+
+export interface HbReading {
+  at: Trimester;
+  /** g/dL */
+  value: number;
+}
+
+export type AnemiaTreatment = 'oral-iron' | 'iv-iron' | 'transfusion';
+export type Education = 'none' | 'primary' | 'secondary' | 'higher';
+export type EconomicStatus = 'BPL' | 'APL';
+export type SteroidCoverage = 'none' | 'partial' | 'complete' | 'not-indicated';
+
+export interface MotherDetails {
+  ageYears: number;
+  gravida: number;
+  /** Months since the previous birth; null for a first pregnancy. */
+  birthIntervalMonths: number | null;
+  education: Education;
+  economicStatus: EconomicStatus;
+  ancVisits: number;
+  /** Gestational week of the first ANC visit; null if none. */
+  firstAncWeek: number | null;
+  ifaTabletsConsumed: number;
+  calciumGiven: boolean;
+  ttGiven: boolean;
+  systolicBp?: number;
+  diastolicBp?: number;
+  preEclampsia: boolean;
+  diabetes: boolean;
+  thyroidDisorder: boolean;
+  malaria: boolean;
+  hiv: boolean;
+  syphilis: boolean;
+  uti: boolean;
+  feverInLabour: boolean;
+  previousStillbirth: boolean;
+  previousNeonatalDeath: boolean;
+  antenatalSteroids: SteroidCoverage;
+  heightCm?: number;
+  weightKg?: number;
+  muacCm?: number;
+  hb: HbReading[];
+  anemiaTreatment: AnemiaTreatment[];
+}
+
+// ============================================================================
+// Delivery and newborn at birth
+// ============================================================================
+
+export type PlaceOfBirth = 'home' | 'transit' | FacilityLevel;
+export type Attendant = 'doctor' | 'nurse' | 'ANM' | 'TBA' | 'relative' | 'none';
+export type DeliveryMode = 'normal' | 'caesarean' | 'assisted';
+export type Sex = 'male' | 'female' | 'ambiguous';
+
+export interface DeliveryDetails {
+  /** ISO date-time of birth. */
+  birthAt: string;
+  place: PlaceOfBirth;
+  facilityId?: string;
+  attendant: Attendant;
+  mode: DeliveryMode;
+  labourHours?: number;
+  prom: boolean;
+  meconium: boolean;
+  multiple: boolean;
+  gestationalWeeks: number;
+  birthWeightG: number;
+  sex: Sex;
+  apgar1?: number;
+  apgar5?: number;
+  resuscitated: boolean;
+  delayedCordClamping?: boolean;
+  skinToSkin: boolean;
+  breastfedWithin1h: boolean;
+  vitaminK: boolean;
+  warmthCare: boolean;
+}
+
+// ============================================================================
+// Referral journey (each step timed)
+// ============================================================================
+
+export type Transport = 'ambulance-108' | 'ambulance-102' | 'private-vehicle' | 'public-transport' | 'on-foot' | 'none';
+
+export interface FacilityVisit {
+  facilityId: string;
+  arrivedAt: string;
+  referredOnAt?: string;
+}
+
+export interface ReferralJourney {
+  problemStartedAt?: string;
+  recognisedAt?: string;
+  decisionAt?: string;
+  transportArrangedAt?: string;
+  departedAt?: string;
+  visits: FacilityVisit[];
+  firstTreatmentAt?: string;
+  transport: Transport;
+  distanceKm?: number;
+  travelMinutes?: number;
+  facilitiesSkipped: number;
+  receivingFacilityInformed: boolean;
+  arrivalTempC?: number;
+  arrivalGlucoseMgDl?: number;
+  arrivalSpo2?: number;
+  /** Clinician judgement: could have been managed at the referring facility. */
+  couldHaveBeenManagedLocally?: boolean;
+}
+
+// ============================================================================
+// Newborn unit stay
+// ============================================================================
+
+export type ConditionAtAdmission = 'stable' | 'sick' | 'critical';
+export type FeedingMode = 'breast' | 'expressed-milk' | 'formula' | 'iv-fluids' | 'nil-by-mouth';
+export type UnitOutcome = 'discharged' | 'died' | 'referred' | 'left-against-advice';
+
+export interface UnitStay {
+  facilityId: string;
+  inborn: boolean;
+  admittedAt: string;
+  ageAtAdmissionHours: number;
+  diagnoses: string[];
+  condition: ConditionAtAdmission;
+  oxygen: boolean;
+  cpap: boolean;
+  ventilator: boolean;
+  antibiotics: boolean;
+  /** Minutes from admission to first antibiotic dose. */
+  antibioticMinutes?: number;
+  phototherapy: boolean;
+  surfactant: boolean;
+  kmcHours: number;
+  feeding: FeedingMode;
+  complications: string[];
+  /** Unit occupancy at admission, % of beds. */
+  occupancyPct: number;
+  babiesPerNurse: number;
+  outcome: UnitOutcome;
+  endedAt?: string;
+}
+
+// ============================================================================
+// Death and review
+// ============================================================================
+
+export type CauseOfDeath =
+  | 'prematurity'
+  | 'birth-asphyxia'
+  | 'sepsis'
+  | 'pneumonia'
+  | 'hypothermia'
+  | 'congenital-anomaly'
+  | 'neonatal-jaundice'
+  | 'diarrhoea'
+  | 'malnutrition'
+  | 'aspiration'
+  | 'other'
+  | 'unknown';
+
+export type PlaceOfDeath = 'home' | 'transit' | 'facility';
+
+export interface DeathDetails {
+  diedAt: string;
+  ageHours: number;
+  place: PlaceOfDeath;
+  facilityId?: string;
+  mainCause: CauseOfDeath;
+  contributingCauses: CauseOfDeath[];
+  verbalAutopsyDone: boolean;
+  review?: {
+    preventable: 'yes' | 'possibly' | 'no';
+    family: boolean;
+    community: boolean;
+    healthSystem: boolean;
+    facility: boolean;
+  };
+}
+
+export interface FollowUp {
+  ashaHomeVisits: number;
+  adequateWeightGain: boolean | null;
+  readmitted: boolean;
+}
+
+// ============================================================================
+// Case
+// ============================================================================
+
+export type CaseOutcome = 'alive' | 'stillbirth' | 'died';
+
+export interface AnalysisCase {
+  id: string;
+  dataset: Dataset;
+  /** NeoLink institution that entered the case (drives who may see it). */
+  reportingInstitutionId: string;
+  pregnancyId: string;
+  stateId: string;
+  districtId: string;
+  blockId: string;
+  villageId: string;
+  status: 'antenatal' | 'delivered';
+  /** For antenatal cases: expected date of delivery. */
+  expectedDeliveryAt?: string;
+  outcome: CaseOutcome;
+  mother: MotherDetails;
+  delivery?: DeliveryDetails;
+  journey?: ReferralJourney;
+  unitStay?: UnitStay;
+  death?: DeathDetails;
+  followUp?: FollowUp;
+  /** Link to a NeoLink patient record, when the baby was admitted in NeoLink. */
+  neolinkPatientId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Restricted: who the case is about. */
+export interface CaseIdentity {
+  caseId: string;
+  dataset: Dataset;
+  reportingInstitutionId: string;
+  motherName: string;
+  babyName?: string;
+  phone?: string;
+  address?: string;
+}
+
+/** Collection names in one place. */
+export const AI_COLLECTIONS = {
+  areas: 'ai_areas',
+  facilities: 'ai_facilities',
+  cases: 'ai_cases',
+  identities: 'ai_identities',
+} as const;

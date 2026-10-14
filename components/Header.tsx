@@ -33,33 +33,34 @@ const Header: React.FC<HeaderProps> = ({ userRole, onLogout, collegeName, onShow
   const storedUserEmail = userEmail || localStorage.getItem('userEmail') || '';
 
   return (
-    <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/55 dark:bg-slate-900/55 border-b border-white/30 dark:border-white/10 shadow-[0_12px_50px_rgba(236,72,153,0.12)] p-2 sm:p-3">
+    <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/80 border-b border-sky-100 shadow-[0_8px_32px_rgba(14,165,233,0.08)] p-2 sm:p-3">
       <div className="container mx-auto flex justify-between items-center">
         <div className="flex items-center gap-3">
           <img
             src="/neolink-logo.png"
             alt="NeoLink"
-            className="w-10 h-10 rounded-xl object-cover shadow-sm ring-1 ring-white/40"
+            className="w-10 h-10 rounded-xl object-cover shadow-sm ring-1 ring-sky-100"
           />
           <div className="flex flex-col">
-            <div className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              <span className="bg-gradient-to-r from-fuchsia-600 to-rose-500 bg-clip-text text-transparent">Neo</span>Link
+            <div className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+              <span className="bg-gradient-to-r from-sky-600 to-cyan-500 bg-clip-text text-transparent">Neo</span>
+              <span className="text-slate-800">Link</span>
             </div>
-            <div className="text-xs text-slate-600 dark:text-slate-300">
+            <div className="max-w-[230px] truncate text-xs font-semibold text-slate-600" title={displayCollegeName}>
               {displayCollegeName}
             </div>
           </div>
-          <div className="hidden md:block text-xs text-slate-600 dark:text-slate-300 border-l border-white/30 dark:border-white/10 pl-3">
-            Advanced Healthcare Analytics
+          <div className="hidden md:block text-xs text-sky-700/80 border-l border-sky-100 pl-3 font-medium">
+            PICU / NICU Clinical Records
           </div>
         </div>
         <div className="flex items-center gap-2 sm:gap-4">
           <div className="hidden md:block scale-90 origin-right">
             <DigitalClock />
           </div>
-          <div className="flex items-center gap-2 bg-white/35 dark:bg-slate-800/45 border border-white/30 dark:border-white/10 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm shadow-sm">
+          <div className="flex items-center gap-2 bg-sky-50 border border-sky-100 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm shadow-sm">
             {getRoleIcon(userRole)}
-            <span className="font-semibold text-fuchsia-700 dark:text-fuchsia-300">{userRole}</span>
+            <span className="font-semibold text-sky-700">{userRole}</span>
           </div>
 
           {/* Notification Bell */}
@@ -73,9 +74,9 @@ const Header: React.FC<HeaderProps> = ({ userRole, onLogout, collegeName, onShow
           <button
             onClick={() => window.location.reload()}
             className={glassClasses(
-              'px-3 sm:px-4 py-2 rounded-lg transition-all text-xs sm:text-sm font-semibold shadow-sm',
-              'backdrop-blur-xl bg-white/35 dark:bg-slate-800/45 border border-white/30 dark:border-white/10',
-              'text-fuchsia-700 dark:text-fuchsia-300 hover:bg-white/50 dark:hover:bg-slate-800/60'
+              'px-3 sm:px-4 py-2 rounded-xl transition-all text-xs sm:text-sm font-semibold shadow-sm',
+              'bg-white border border-sky-100',
+              'text-sky-700 hover:bg-sky-50'
             )}
             title="Refresh to load latest data"
           >
@@ -86,16 +87,16 @@ const Header: React.FC<HeaderProps> = ({ userRole, onLogout, collegeName, onShow
           <button
             onClick={onLogout}
             className={glassClasses(
-              'px-3 sm:px-4 py-2 rounded-lg transition-all text-xs sm:text-sm font-semibold shadow-sm',
-              'backdrop-blur-xl bg-white/35 dark:bg-slate-800/45 border border-red-200/70 dark:border-red-400/20',
-              'text-red-700 dark:text-red-300 hover:bg-red-50/60 dark:hover:bg-slate-800/60'
+              'px-3 sm:px-4 py-2 rounded-xl transition-all text-xs sm:text-sm font-semibold shadow-sm',
+              'bg-white border border-red-100',
+              'text-red-600 hover:bg-red-50'
             )}
           >
             Logout
-          </button >
-        </div >
-      </div >
-    </header >
+          </button>
+        </div>
+      </div>
+    </header>
   );
 };
 

@@ -1,9 +1,5 @@
 import { Medication } from '../types';
-import { GoogleGenAI } from '@google/genai';
-
-// Initialize Neolink AI (powered by Gemini)
-const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-const genAI = apiKey ? new GoogleGenAI({ apiKey }) : null;
+import { callGeminiProxy } from './aiProxyClient';
 
 // ============================================================================
 // INTERFACES
@@ -137,11 +133,6 @@ async function extractWithAI(
   noteText: string,
   context: ExtractionContext
 ): Promise<{ medications: ExtractedMedication[]; stoppedMedications: string[] } | null> {
-  if (!genAI) {
-    console.warn('⚠️ Neolink AI not configured');
-    return null;
-  }
-
   try {
     const prompt = `You are an expert NICU/PICU clinical pharmacist. Extract ALL medications mentioned in this clinical note with precise details.
 
@@ -193,12 +184,11 @@ IMPORTANT:
 - Normalize drug names (Amp → Ampicillin)
 - Include exact text snippet in extractedFrom`;
 
-    // Use the correct API pattern for @google/genai package
-    const result = await genAI.models.generateContent({
+    const result = await callGeminiProxy({
       model: 'gemini-2.5-flash',
-      contents: prompt
+      contents: [{ role: 'user', parts: [{ text: prompt }] }]
     });
-    const responseText = result.text;
+    const responseText = result.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
 
     // Clean response (remove markdown code blocks if present)
     const cleanedText = responseText

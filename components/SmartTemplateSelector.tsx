@@ -165,7 +165,7 @@ const SMART_TEMPLATES: SmartTemplate[] = [
     id: 'preterm',
     name: 'Preterm Infant Monitoring',
     category: 'Prematurity',
-    icon: <Baby className="w-4 h-4 text-pink-500" />,
+    icon: <Baby className="w-4 h-4 text-sky-500" />,
     description: 'Standard monitoring template for preterm infants',
     triggerKeywords: ['preterm', 'premature', 'prematurity', 'vlbw', 'elbw', 'low birth weight'],
     suggestedICD10: ['P07.30', 'P07.20', 'P07.10'],

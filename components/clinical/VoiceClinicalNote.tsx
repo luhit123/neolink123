@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ProgressNote, Patient } from '../../types';
-import { generateClinicalNote, getCurrentProvider } from '../../services/clinicalNoteAIService';
+import { generateFastClinicalNote } from '../../services/clinicalNoteAIService';
 import { audioRecorder } from '../../utils/audioRecorder';
 import {
   isElevenLabsConfigured,
@@ -31,7 +31,7 @@ interface VoiceClinicalNoteProps {
   autoStart?: boolean; // Auto-start recording on mount
   onBackgroundSave?: (patientId: string, note: ProgressNote) => void; // For background processing
   onProcessingStart?: (patientId: string, patientName: string) => string; // Called immediately when Done clicked, returns saveId
-  onProcessingComplete?: (saveId: string, patientId: string, note: ProgressNote) => void; // Called when processing done
+  onProcessingComplete?: (saveId: string, patientId: string, note: ProgressNote) => void | Promise<void>; // Called when processing done
   onProcessingError?: (saveId: string, error: string) => void; // Called on error
 }
 
@@ -42,6 +42,12 @@ interface RecordingSession {
   timestamp: Date;
 }
 
+// AI-extracted medications must never silently change an active medication
+// chart. Medication orders remain an explicit clinician-confirmed workflow.
+const ENABLE_AI_MEDICATION_AUTO_APPLY = false;
+const createClinicalNoteId = (): string =>
+  globalThis.crypto?.randomUUID?.() || `note-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
 /**
  * VoiceClinicalNote - World-Class Voice Clinical Documentation
  *
@@ -51,7 +57,7 @@ interface RecordingSession {
  * - Audio waveform visualization
  * - Multiple recording sessions with append mode
  * - Editable formatted note
- * - Google Gemini for clinical note formatting
+ * - AI-assisted clinical note formatting
  * - Advanced medical terminology recognition
  */
 const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
@@ -101,12 +107,10 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const finalTranscriptRef = useRef<string>('');
   const autoStartedRef = useRef(false);
+  const submissionStartedRef = useRef(false);
 
   // Check ElevenLabs configuration on mount
   useEffect(() => {
-    // Log current AI provider
-    console.log('Clinical Note AI Provider:', getCurrentProvider());
-
     // Check ElevenLabs configuration
     if (!isElevenLabsConfigured()) {
       console.warn('ElevenLabs not configured. Check ElevenLabs API key.');
@@ -597,8 +601,15 @@ CRITICAL RULES:
 ✓ Investigations = Lab tests, imaging, cultures ONLY (CBC, CRP, X-ray, USG, Blood culture, etc.)`;
 
     try {
-      console.log(`🤖 Background: Generating SOAP note using ${getCurrentProvider()}...`);
-      const responseText = await generateClinicalNote(prompt);
+      if (!patient?.id) {
+        throw new Error('Patient must be saved before creating a voice note');
+      }
+      console.log('Background: Generating fast clinical note');
+      const responseText = await generateFastClinicalNote(
+        patient.id,
+        transcript,
+        userName || userEmail || undefined,
+      );
 
       let noteText = responseText.trim().replace(/```/g, '').replace(/\*\*/g, '');
 
@@ -616,85 +627,9 @@ CRITICAL RULES:
       const vitals = parseVitals(noteText);
       const examination = parseExamination(noteText);
 
-      // ============================================================================
-      // BACKGROUND: MEDICATION EXTRACTION & AUTO-SAVE
-      // ============================================================================
-      let medicationsForNote: any[] = [];
-
-      if (patient && onUpdatePatient) {
-        try {
-          console.log('🔬 Background: Extracting medications...');
-          const extractionResult = await extractMedicationsFromNote(
-            noteText,
-            {
-              age: patient.age,
-              ageUnit: patient.ageUnit,
-              unit: patient.unit,
-              diagnosis: patient.diagnosis,
-              currentMedications: patient.medications || []
-            }
-          );
-
-          console.log('🔬 Background: Medication Extraction:', extractionResult.totalFound, 'found');
-
-          medicationsForNote = extractionResult.medications.map(em => ({
-            name: em.name,
-            dose: em.dose,
-            route: em.route,
-            frequency: em.frequency,
-            startDate: new Date().toISOString(),
-            isActive: true,
-            addedBy: userName || userEmail || 'Clinical Note',
-            addedAt: new Date().toISOString()
-          }));
-
-          const reconciliationResult = await reconcileMedications(
-            extractionResult.medications,
-            patient.medications || [],
-            extractionResult.stoppedMedications,
-            { addedBy: userName || userEmail || 'System', addedAt: new Date().toISOString() }
-          );
-
-          const hasChanges = reconciliationResult.added.length > 0 ||
-            reconciliationResult.updated.length > 0 ||
-            reconciliationResult.stopped.length > 0;
-
-          if (hasChanges) {
-            const allMedications = getMedicationsAfterReconciliation(reconciliationResult);
-            const updatedPatient = { ...patient, medications: allMedications };
-
-            // Save medications to Firestore
-            if (patient.id) {
-              try {
-                const patientRef = doc(db, 'patients', patient.id);
-                const now = new Date().toISOString();
-                await updateDoc(patientRef, {
-                  medications: allMedications,
-                  metadata: {
-                    ...(patient as any).metadata,
-                    lastUpdatedBy: userEmail || userName || 'unknown',
-                    lastUpdatedAt: now
-                  }
-                });
-                console.log('✅ Background: Medications saved to Firestore');
-              } catch (firestoreError) {
-                console.log('ℹ️ Background: Firestore update skipped:', firestoreError);
-              }
-            }
-
-            // Update patient in memory
-            onUpdatePatient(updatedPatient);
-            console.log(`✅ Background: ${reconciliationResult.added.length} added, ${reconciliationResult.updated.length} updated, ${reconciliationResult.stopped.length} stopped`);
-          }
-        } catch (medError) {
-          console.error('❌ Background: Medication extraction failed:', medError);
-          // Continue without medications - don't fail the whole process
-        }
-      }
-
       // Create progress note
       const progressNote: ProgressNote = {
-        id: Date.now().toString(),
+        id: createClinicalNoteId(),
         timestamp: new Date().toISOString(),
         note: noteText,
         authorEmail: userEmail || '',
@@ -702,13 +637,12 @@ CRITICAL RULES:
         date: new Date().toISOString(),
         addedBy: userName || userEmail || '',
         vitals,
-        examination,
-        medications: medicationsForNote.length > 0 ? medicationsForNote : undefined
+        examination
       };
 
       console.log('📤 Background: Calling onProcessingComplete');
       if (onProcessingComplete && patient?.id) {
-        onProcessingComplete(saveId, patient.id, progressNote);
+        await onProcessingComplete(saveId, patient.id, progressNote);
       }
 
     } catch (err) {
@@ -719,17 +653,16 @@ CRITICAL RULES:
     }
   };
 
-  // Process ALL in background - transcription (if needed) + Gemini - runs after modal closes immediately
+  // Process ALL in background - transcription (if needed) + note formatting - runs after modal closes immediately
   const processAllInBackground = async (saveId: string, currentTranscript: string) => {
     console.log('🔄 Processing ALL in background...');
 
     let transcript = currentTranscript;
 
-    // Wait a bit for any final transcripts from WebSocket
-    await new Promise(resolve => setTimeout(resolve, 300));
-
-    // Stop live transcription - returns audio blob if WebSocket never connected
+    // Stop first and wait for ElevenLabs' committed transcript. The callback
+    // updates finalTranscriptRef while stopLiveTranscription is awaiting it.
     const audioBlob = await stopLiveTranscription();
+    transcript = finalTranscriptRef.current.trim() || transcript;
 
     // If we got an audio blob, WebSocket failed - use batch transcription
     if (audioBlob && audioBlob.size > 0 && (!transcript || transcript.length < 3)) {
@@ -759,14 +692,16 @@ CRITICAL RULES:
       return;
     }
 
-    console.log('📝 Background transcript:', transcript.substring(0, 100) + '...');
+    console.log('Background transcription completed');
 
-    // Now process with Gemini
+    // Now format the clinical note
     await processNoteInBackground(transcript, saveId);
   };
 
   // Stop, Generate, and Save - ALL IN ONE (with immediate background indicator)
   const stopAndSaveNote = async () => {
+    if (submissionStartedRef.current) return;
+    submissionStartedRef.current = true;
     console.log('🛑 Stop → Generate → Save');
 
     // =====================================================================
@@ -792,7 +727,7 @@ CRITICAL RULES:
         }
         stopAudioVisualization();
 
-        // Do ALL processing in background (transcription if needed + Gemini)
+        // Do ALL processing in background (transcription if needed + note formatting)
         processAllInBackground(saveId, currentTranscript);
       }, 0);
 
@@ -808,10 +743,7 @@ CRITICAL RULES:
     setIsRecording(false);
 
     // Fallback: Original flow if onProcessingStart not provided
-    // Wait for final transcripts
-    await new Promise(resolve => setTimeout(resolve, 300));
-
-    // Stop live transcription - returns audio blob if WebSocket never connected
+    // Stop live transcription and await the provider's final commit.
     setTranscriptionStatus('Processing audio...');
     const audioBlob = await stopLiveTranscription();
 
@@ -830,17 +762,19 @@ CRITICAL RULES:
         console.error('Batch transcription failed:', err);
         setError('Transcription failed: ' + (err as Error).message);
         setTranscriptionStatus('');
+        submissionStartedRef.current = false;
         return;
       }
     }
 
     setTranscriptionStatus('');
     const transcript = finalTranscriptRef.current.trim();
-    console.log('📝 Transcript:', transcript);
+    console.log('Transcription completed');
 
     if (!transcript || transcript.length < 3) {
       setError('No speech detected. Please speak clearly and try again.');
       finalTranscriptRef.current = '';
+      submissionStartedRef.current = false;
       return;
     }
 
@@ -1153,8 +1087,15 @@ CRITICAL RULES:
 ✓ All medical terms must be spelled correctly - use context to decode pronunciation errors`;
 
     try {
-      console.log(`🤖 Generating SOAP note using ${getCurrentProvider()}...`);
-      const responseText = await generateClinicalNote(prompt);
+      if (!patient?.id) {
+        throw new Error('Patient must be saved before creating a voice note');
+      }
+      console.log('Generating fast clinical note');
+      const responseText = await generateFastClinicalNote(
+        patient.id,
+        transcript,
+        userName || userEmail || undefined,
+      );
 
       let noteText = responseText.trim().replace(/```/g, '').replace(/\*\*/g, '');
 
@@ -1171,7 +1112,7 @@ CRITICAL RULES:
 
       let medicationsForNote: any[] = [];
 
-      if (patient && onUpdatePatient) {
+      if (ENABLE_AI_MEDICATION_AUTO_APPLY && patient && onUpdatePatient) {
         try {
           const extractionResult = await extractMedicationsFromNote(
             noteText,
@@ -1250,7 +1191,7 @@ CRITICAL RULES:
       const examination = parseExamination(noteText);
 
       const progressNote: ProgressNote = {
-        id: Date.now().toString(),
+        id: createClinicalNoteId(),
         timestamp: new Date().toISOString(),
         note: noteText,
         authorEmail: userEmail || '',
@@ -1291,7 +1232,7 @@ CRITICAL RULES:
     }
   };
 
-  // Generate formatted note with Gemini AI
+  // Generate the formatted clinical note
   const generateFormattedNote = async () => {
     if (!combinedTranscript && sessions.length === 0) {
       setError('No recordings to process. Please record first.');
@@ -1620,8 +1561,15 @@ CRITICAL RULES:
 ✓ All medical terms must be spelled correctly - use context to decode pronunciation errors`;
 
     try {
-      console.log(`🤖 Sending request to ${getCurrentProvider()} AI...`);
-      const responseText = await generateClinicalNote(prompt);
+      if (!patient?.id) {
+        throw new Error('Patient must be saved before creating a voice note');
+      }
+      console.log('Generating fast clinical note');
+      const responseText = await generateFastClinicalNote(
+        patient.id,
+        fullTranscript,
+        userName || userEmail || undefined,
+      );
 
       console.log('✅ Received response from AI');
       let noteText = responseText.trim();
@@ -1854,7 +1802,7 @@ CRITICAL RULES:
 
       let medicationsForNote: any[] = [];
 
-      if (patient && onUpdatePatient) {
+      if (ENABLE_AI_MEDICATION_AUTO_APPLY && patient && onUpdatePatient) {
         try {
           // STEP 1: Extract medications using Neolink AI
           const extractionResult = await extractMedicationsFromNote(
@@ -2015,7 +1963,7 @@ CRITICAL RULES:
             }
           }
         }
-      } else {
+      } else if (!patient || !onUpdatePatient) {
         // No patient or no update callback - use simple parsing
         medicationsForNote = parseMedications(noteToSave);
       }
@@ -2025,7 +1973,7 @@ CRITICAL RULES:
       // ============================================================================
 
       const progressNote: ProgressNote = {
-        id: existingNote?.id || Date.now().toString(),
+        id: existingNote?.id || createClinicalNoteId(),
         timestamp: new Date().toISOString(),
         note: noteToSave,
         authorEmail: userEmail || '',
@@ -2093,9 +2041,6 @@ CRITICAL RULES:
               <h1 className="text-lg font-bold tracking-tight">Voice Clinical Note</h1>
               <div className="flex items-center gap-2">
                 <p className="text-blue-100 text-xs">{patient?.name} | {patient?.unit || 'NICU'} | {date}</p>
-                <span className="px-1.5 py-0.5 bg-green-500/30 text-green-100 text-[10px] font-bold rounded uppercase tracking-wide">
-                  Gemini
-                </span>
               </div>
             </div>
           </div>
@@ -2309,7 +2254,7 @@ CRITICAL RULES:
           </>
         )}
 
-        {/* Processing State - Gemini Transcription */}
+        {/* Processing State */}
         {isProcessing && (
           <div className="mt-8 flex flex-col items-center">
             <div className="relative">
@@ -2332,7 +2277,7 @@ CRITICAL RULES:
             </p>
             <div className="mt-4 flex items-center gap-2 text-xs text-slate-400">
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              Gemini Medical STT
+              Secure medical processing
             </div>
           </div>
         )}

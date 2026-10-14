@@ -6,9 +6,8 @@ interface CredentialsModalProps {
   onClose: () => void;
   userName: string;
   userEmail: string;
-  userID: string;
   password: string;
-  userType: string; // "Admin", "Doctor", "Nurse", etc.
+  userType: string;
 }
 
 const CredentialsModal: React.FC<CredentialsModalProps> = ({
@@ -16,22 +15,17 @@ const CredentialsModal: React.FC<CredentialsModalProps> = ({
   onClose,
   userName,
   userEmail,
-  userID,
   password,
   userType
 }) => {
-  const [copiedUserID, setCopiedUserID] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
 
-  const copyToClipboard = async (text: string, type: 'userid' | 'password' | 'all') => {
+  const copyToClipboard = async (text: string, type: 'password' | 'all') => {
     try {
       await navigator.clipboard.writeText(text);
 
-      if (type === 'userid') {
-        setCopiedUserID(true);
-        setTimeout(() => setCopiedUserID(false), 2000);
-      } else if (type === 'password') {
+      if (type === 'password') {
         setCopiedPassword(true);
         setTimeout(() => setCopiedPassword(false), 2000);
       } else {
@@ -47,7 +41,6 @@ const CredentialsModal: React.FC<CredentialsModalProps> = ({
 
 Name: ${userName}
 Email: ${userEmail}
-UserID: ${userID}
 Password: ${password}
 
 Login at: ${window.location.origin}
@@ -117,37 +110,6 @@ IMPORTANT: Save these credentials securely.`;
               </div>
             </div>
 
-            {/* UserID */}
-            <div className="space-y-2">
-              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
-                UserID
-              </label>
-              <div className="flex gap-2">
-                <div className="flex-1 bg-slate-100 dark:bg-slate-700 rounded-lg p-4 font-mono text-2xl font-bold text-medical-teal text-center border-2 border-medical-teal/20">
-                  {userID}
-                </div>
-                <button
-                  onClick={() => copyToClipboard(userID, 'userid')}
-                  className="px-4 bg-medical-teal hover:bg-medical-teal/90 text-white rounded-lg font-semibold transition-colors flex items-center gap-2"
-                >
-                  {copiedUserID ? (
-                    <>
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                      </svg>
-                      Copied!
-                    </>
-                  ) : (
-                    <>
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                      </svg>
-                      Copy
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
 
             {/* Password */}
             <div className="space-y-2">
@@ -214,7 +176,7 @@ IMPORTANT: Save these credentials securely.`;
                   <ul className="text-sm text-yellow-700 dark:text-yellow-300 space-y-1">
                     <li>• Save these credentials securely before closing this window</li>
                     <li>• Share them with the user via secure channel (email, message, etc.)</li>
-                    <li>• User can log in with UserID or Email + Password</li>
+                    <li>• User logs in with this email and password</li>
                     <li>• User can reset their password using "Forgot Password" if needed</li>
                   </ul>
                 </div>

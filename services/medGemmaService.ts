@@ -18,6 +18,7 @@ import {
   DEFAULT_MEDGEMMA_CONFIG
 } from '../types/medgemma';
 import { VitalSigns, ClinicalExamination, Medication } from '../types';
+import { callMedGemmaProxy } from './aiProxyClient';
 
 // Provider type
 type AIProvider = 'runpod' | 'huggingface';
@@ -44,13 +45,13 @@ interface RunpodResponse {
 
 // Get configuration from environment
 const getConfig = () => ({
-  // Runpod settings (preferred)
-  runpodApiKey: import.meta.env.VITE_RUNPOD_API_KEY || '',
-  runpodEndpointId: import.meta.env.VITE_RUNPOD_ENDPOINT_ID || '',
-
-  // Hugging Face settings (fallback)
-  huggingFaceApiKey: import.meta.env.VITE_HUGGINGFACE_API_KEY || '',
-  huggingFaceEndpoint: import.meta.env.VITE_MEDGEMMA_ENDPOINT || DEFAULT_MEDGEMMA_CONFIG.huggingFaceEndpoint,
+  // Provider credentials and endpoints are server-only. These empty legacy
+  // fields keep the old parser code type-compatible while all live requests
+  // go through the authenticated Cloud Function proxy below.
+  runpodApiKey: '',
+  runpodEndpointId: '',
+  huggingFaceApiKey: '',
+  huggingFaceEndpoint: DEFAULT_MEDGEMMA_CONFIG.huggingFaceEndpoint,
 
   // General settings
   enableMedGemma: import.meta.env.VITE_ENABLE_MEDGEMMA !== 'false',
@@ -62,16 +63,11 @@ const getConfig = () => ({
 const getProvider = (): AIProvider | null => {
   const config = getConfig();
 
-  // Prefer Runpod if configured
-  if (config.runpodApiKey && config.runpodEndpointId) {
+  // The server selects the configured provider; the browser never receives
+  // provider credentials or performs provider health checks directly.
+  if (config.enableMedGemma) {
     return 'runpod';
   }
-
-  // Fall back to Hugging Face
-  if (config.huggingFaceApiKey) {
-    return 'huggingface';
-  }
-
   return null;
 };
 
@@ -96,41 +92,11 @@ export const isMedGemmaAvailable = async (): Promise<boolean> => {
     return false;
   }
 
-  try {
-    if (provider === 'runpod') {
-      // For Runpod, we just check if the endpoint exists by doing a health check
-      const healthUrl = `https://api.runpod.ai/v2/${config.runpodEndpointId}/health`;
-      const response = await fetch(healthUrl, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${config.runpodApiKey}`
-        }
-      });
-
-      const available = response.ok;
-      lastAvailabilityCheck = { available, provider: 'runpod', timestamp: Date.now() };
-      console.log('Runpod MedGemma health check:', available ? 'Available' : 'Unavailable');
-      return available;
-    } else {
-      // Hugging Face check
-      const response = await fetch(config.huggingFaceEndpoint, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${config.huggingFaceApiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ inputs: 'test', parameters: { max_new_tokens: 1 } })
-      });
-
-      const available = response.ok || response.status === 503;
-      lastAvailabilityCheck = { available, provider: 'huggingface', timestamp: Date.now() };
-      return available;
-    }
-  } catch (error) {
-    console.warn('MedGemma availability check failed:', error);
-    lastAvailabilityCheck = { available: false, provider: null, timestamp: Date.now() };
-    return false;
-  }
+  // Do not probe third-party providers from the browser. The callable proxy
+  // is the single server boundary and will return a generic configuration or
+  // provider error when the deployment is not ready.
+  lastAvailabilityCheck = { available: true, provider, timestamp: Date.now() };
+  return true;
 };
 
 // Get model information
@@ -273,14 +239,15 @@ const callHuggingFaceAPI = async (prompt: string, maxTokens: number = 2048): Pro
 // Main API call - routes to appropriate provider
 const callMedGemmaAPI = async (prompt: string, maxTokens: number = 2048): Promise<string> => {
   const provider = getProvider();
+  if (!provider) throw new Error('MedGemma is disabled.');
 
-  if (provider === 'runpod') {
-    return callRunpodAPI(prompt, maxTokens);
-  } else if (provider === 'huggingface') {
-    return callHuggingFaceAPI(prompt, maxTokens);
-  } else {
-    throw new Error('No MedGemma provider configured. Set VITE_RUNPOD_API_KEY + VITE_RUNPOD_ENDPOINT_ID or VITE_HUGGINGFACE_API_KEY');
-  }
+  const cacheKey = `proxy_${hashString(prompt)}_${maxTokens}`;
+  const cached = responseCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL) return cached.data;
+
+  const response = await callMedGemmaProxy({ prompt, maxTokens });
+  responseCache.set(cacheKey, { data: response.text, timestamp: Date.now() });
+  return response.text;
 };
 
 // Simple hash function for cache keys

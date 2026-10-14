@@ -33,29 +33,25 @@ Required variables:
 - `VITE_FIREBASE_APP_ID` - Your Firebase app ID
 - `VITE_FIREBASE_MEASUREMENT_ID` - Your Firebase measurement ID (optional)
 
-### Google Gemini AI API Key
+### Server-only AI/STT credentials
 
-1. Go to [Google AI Studio](https://makersuite.google.com/app/apikey)
-2. Create a new API key or use an existing one
-3. Copy the API key
-
-Required variable:
-- `VITE_GEMINI_API_KEY` - Your Google Gemini API key
+AI and speech providers are called by Cloud Functions. Set `GEMINI_API_KEY`,
+`OPENAI_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, and the MedGemma/
+RunPod variables shown in `.env.example` through the Functions secret/config
+mechanism. Do not prefix provider credentials with `VITE_`; Vite embeds those
+values into the browser bundle.
 
 ## Example .env File
 
 ```env
 # Firebase Configuration
-VITE_FIREBASE_API_KEY=AIzaSyC3K4ZXLpQmRX0sfngQlCESpLPk7dGNGnw
-VITE_FIREBASE_AUTH_DOMAIN=medilink-f2b56.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=medilink-f2b56
-VITE_FIREBASE_STORAGE_BUCKET=medilink-f2b56.firebasestorage.app
-VITE_FIREBASE_MESSAGING_SENDER_ID=484787149271
-VITE_FIREBASE_APP_ID=1:484787149271:web:fa62d0b4740bb37fc99392
-VITE_FIREBASE_MEASUREMENT_ID=G-E2BG4Q4V1J
-
-# Google Gemini AI API Key
-VITE_GEMINI_API_KEY=AIzaSyBDwaDSongySYgUAHWUxcghaTyhKX7ISl4
+VITE_FIREBASE_API_KEY=your_firebase_web_api_key
+VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your_project_id
+VITE_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
+VITE_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
+VITE_FIREBASE_APP_ID=your_app_id
+VITE_FIREBASE_MEASUREMENT_ID=your_measurement_id
 ```
 
 ## Security Notes
@@ -98,14 +94,14 @@ Missing required environment variables: VITE_FIREBASE_API_KEY, ...
 
 **Solution**: Make sure you've created a `.env` file and added all required variables.
 
-### Error: Gemini API key is not configured
+### Error: AI provider is not configured
 
 If you see this error:
 ```
 Gemini API key is not configured. Please check your .env file.
 ```
 
-**Solution**: Add your `VITE_GEMINI_API_KEY` to the `.env` file.
+**Solution**: Configure the relevant server-only Functions secret and redeploy Functions.
 
 ### Changes to .env not reflected
 

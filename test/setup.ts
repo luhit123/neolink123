@@ -4,8 +4,17 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, beforeAll, afterAll, vi } from 'vitest';
 import { server } from './mocks/server';
 
-// Start MSW server before all tests
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+// Start MSW server before all tests. The Firebase rules test harness performs
+// local emulator-management requests which are not application API calls and
+// should not be treated as missing mock handlers. Keep strict handling for
+// external requests so accidental network calls still fail tests.
+beforeAll(() => server.listen({
+  onUnhandledRequest: (request) => {
+    const hostname = new URL(request.url).hostname;
+    if (hostname === '127.0.0.1' || hostname === 'localhost') return;
+    throw new Error(`[MSW] Unhandled external request: ${request.method} ${request.url}`);
+  }
+}));
 
 // Reset handlers after each test
 afterEach(() => {
@@ -28,9 +37,7 @@ vi.mock('../firebaseConfig', () => ({
   },
   app: {},
   functions: {},
-  googleProvider: {},
   authReady: Promise.resolve(),
-  pendingRedirectResult: Promise.resolve(null),
   getAnalyticsInstance: vi.fn()
 }));
 
@@ -51,12 +58,8 @@ vi.mock('firebase/auth', () => ({
     });
     return vi.fn(); // unsubscribe
   }),
-  GoogleAuthProvider: vi.fn(),
   browserLocalPersistence: {},
   setPersistence: vi.fn(),
-  getRedirectResult: vi.fn(() => Promise.resolve(null)),
-  signInWithRedirect: vi.fn(),
-  signInWithPopup: vi.fn()
 }));
 
 // Mock Firebase Firestore module

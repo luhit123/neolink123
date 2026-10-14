@@ -17,9 +17,9 @@ export interface VoiceScribePanelProps {
 }
 
 /**
- * VoiceScribePanel - Gemini Audio powered voice recording interface
+ * VoiceScribePanel - AI-assisted voice recording interface
  *
- * Records audio and sends to Gemini for:
+ * Records audio and sends it for:
  * - Speech-to-text transcription
  * - Clinical data extraction
  * - Structured documentation
@@ -43,7 +43,7 @@ export const VoiceScribePanel: React.FC<VoiceScribePanelProps> = ({
   const voiceScribe = getVoiceScribeService();
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Build patient context for Gemini
+  // Build patient context for clinical processing
   const getPatientContext = (): PatientContext | undefined => {
     if (patient) {
       return {
@@ -135,7 +135,7 @@ export const VoiceScribePanel: React.FC<VoiceScribePanelProps> = ({
 
     setIsRecording(false);
     setIsProcessing(true);
-    setTranscript('⏳ Processing audio with Gemini AI...');
+    setTranscript('⏳ Processing clinical audio...');
 
     await voiceScribe.stop();
   };
@@ -167,7 +167,7 @@ export const VoiceScribePanel: React.FC<VoiceScribePanelProps> = ({
     <GlassModal
       isOpen={isOpen}
       onClose={handleClose}
-      title="🎙️ Voice Scribe (Gemini Audio)"
+      title="🎙️ Voice Scribe"
       size="lg"
       variant="center"
       closeOnBackdropClick={false}
@@ -230,7 +230,7 @@ export const VoiceScribePanel: React.FC<VoiceScribePanelProps> = ({
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                   </svg>
                 </motion.div>
-                <p className="text-sm font-medium text-blue-600">Processing with Gemini AI...</p>
+                <p className="text-sm font-medium text-blue-600">Processing clinical audio...</p>
                 <p className="text-xs text-slate-500 mt-1">Transcribing & extracting clinical data</p>
               </motion.div>
             )}

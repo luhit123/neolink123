@@ -14,6 +14,7 @@ interface PatientViewPageProps {
   onBack: () => void;
   onEdit?: (patient: Patient) => void;
   canEdit?: boolean;
+  canWriteClinicalNotes?: boolean;
   userEmail?: string;
   userName?: string;
   userRole?: string;
@@ -25,6 +26,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
   onBack,
   onEdit,
   canEdit = false,
+  canWriteClinicalNotes = false,
   userEmail = '',
   userName = '',
   userRole = '',
@@ -231,15 +233,17 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
               {localPatient.outcome}
             </span>
             {/* Discharge Summary Button - Only show for discharged patients or any patient for planning */}
-            <button
-              onClick={() => setShowDischargeSummary(true)}
-              className="p-1.5 hover:bg-emerald-100 rounded-lg group relative"
-              title="Generate Discharge Summary"
-            >
-              <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-            </button>
+            {canWriteClinicalNotes && (
+              <button
+                onClick={() => setShowDischargeSummary(true)}
+                className="p-1.5 hover:bg-emerald-100 rounded-lg group relative"
+                title="Generate Discharge Summary"
+              >
+                <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              </button>
+            )}
             {canEdit && (
               <button
                 onClick={() => onEdit?.(localPatient)}
@@ -360,7 +364,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
 
             {/* Maternal History - Only for NICU/SNCU */}
             {(localPatient.unit === Unit.NICU || localPatient.unit === Unit.SNCU) && localPatient.maternalHistory && (
-              <div className="bg-white rounded-xl p-3 shadow-sm border border-pink-200">
+              <div className="bg-white rounded-xl p-3 shadow-sm border border-sky-200">
                 <SectionTitle icon="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" title="Maternal History" color="pink" />
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 mt-2">
                   {/* LMP, EDD, Gestational Age */}
@@ -435,11 +439,11 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
 
                 {/* Risk Factors - displayed as tags */}
                 {localPatient.maternalHistory.riskFactors && localPatient.maternalHistory.riskFactors.length > 0 && (
-                  <div className="mt-2 pt-2 border-t border-pink-100">
-                    <span className="text-[10px] text-pink-600 font-medium uppercase">Risk Factors</span>
+                  <div className="mt-2 pt-2 border-t border-sky-100">
+                    <span className="text-[10px] text-sky-600 font-medium uppercase">Risk Factors</span>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       {localPatient.maternalHistory.riskFactors.map((rf, i) => (
-                        <span key={i} className="px-2 py-0.5 bg-pink-50 text-pink-700 text-xs rounded-lg border border-pink-200">
+                        <span key={i} className="px-2 py-0.5 bg-sky-50 text-sky-700 text-xs rounded-lg border border-sky-200">
                           {rf}
                         </span>
                       ))}
@@ -449,8 +453,8 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
 
                 {/* Other Risk Factors */}
                 {localPatient.maternalHistory.otherRiskFactors && (
-                  <div className="mt-2 pt-2 border-t border-pink-100">
-                    <span className="text-[10px] text-pink-600 font-medium uppercase">Other Risk Factors</span>
+                  <div className="mt-2 pt-2 border-t border-sky-100">
+                    <span className="text-[10px] text-sky-600 font-medium uppercase">Other Risk Factors</span>
                     <p className="text-xs text-slate-700 mt-0.5">{localPatient.maternalHistory.otherRiskFactors}</p>
                   </div>
                 )}
@@ -640,7 +644,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
           <ClinicalNotesNavigator
             notes={localPatient.progressNotes || []}
             patient={localPatient}
-            canEdit={canEdit}
+            canEdit={canWriteClinicalNotes}
             isAdmin={isAdmin}
             onAddNote={() => { setEditingNote(null); setEditingNoteIndex(null); setShowNoteForm(true); }}
             onEditNote={handleEditNote}
@@ -657,7 +661,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
               userRole={userRole}
               userName={userName}
               userEmail={userEmail}
-              readOnly={!canEdit}
+              readOnly={!canWriteClinicalNotes}
             />
           </div>
         )}
@@ -852,7 +856,7 @@ const SectionTitle: React.FC<{ icon: string; title: string; color?: string }> = 
     purple: 'text-purple-600',
     amber: 'text-amber-600',
     slate: 'text-slate-600',
-    pink: 'text-pink-600',
+    pink: 'text-sky-600',
   };
 
   return (

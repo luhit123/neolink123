@@ -1,16 +1,6 @@
 // @ts-nocheck
-import { GoogleGenAI } from '@google/genai';
 import { Patient, Unit } from '../types';
-
-const getApiKey = () => {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('Gemini API key is not configured.');
-  }
-  return apiKey;
-};
-
-const ai = new GoogleGenAI({ apiKey: getApiKey() });
+import { callGeminiProxy } from './aiProxyClient';
 
 export interface DataQuery {
   filters: {
@@ -63,12 +53,12 @@ Guidelines:
 Return ONLY the JSON object, no other text.`;
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await callGeminiProxy({
       model: 'gemini-2.5-flash',
-      contents: prompt,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
     });
 
-    let jsonText = response.text.trim();
+    let jsonText = response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
 
     // Clean up markdown code blocks if present
     jsonText = jsonText.replace(/```json\n?/g, '').replace(/```\n?/g, '');

@@ -65,7 +65,7 @@ const CaseListCard: React.FC<CaseListCardProps> = ({
   const getUnitBadge = (unit: Unit) => {
     const badges: Record<string, string> = {
       [Unit.NICU]: 'bg-blue-100 text-blue-700',
-      [Unit.PICU]: 'bg-purple-100 text-purple-700',
+      [Unit.PICU]: 'bg-sky-100 text-sky-700',
       [Unit.SNCU]: 'bg-cyan-100 text-cyan-700',
       [Unit.HDU]: 'bg-amber-100 text-amber-700',
       [Unit.GENERAL_WARD]: 'bg-slate-100 text-slate-700'
@@ -84,7 +84,7 @@ const CaseListCard: React.FC<CaseListCardProps> = ({
     <AnalyticsCard
       title="Recent Cases"
       subtitle={`${filteredPatients.length} deceased patients`}
-      headerGradient="from-rose-500 to-pink-600"
+      headerGradient="from-sky-500 to-cyan-600"
       icon={
         <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />

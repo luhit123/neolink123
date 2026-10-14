@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { collection, addDoc, onSnapshot, query, where, doc, getDoc, updateDoc } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { Patient, Institution, Unit, UserRole, ReferralDetails, VitalSigns, ProgressNote, Medication } from '../types';
 import { generateReferralLetter } from '../utils/openaiService';
+import { createReferral } from '../services/referralService';
 
 // Helper function to format clinical notes for display
 const formatClinicalNotes = (notes: ProgressNote[]): string => {
@@ -156,16 +157,6 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
   const [priority, setPriority] = useState<'Low' | 'Medium' | 'High' | 'Critical'>('Medium');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Custom institution state
-  const [showCustomInstitutionForm, setShowCustomInstitutionForm] = useState(false);
-  const [customInstitution, setCustomInstitution] = useState({
-    name: '',
-    district: '',
-    institutionType: '',
-    phone: '',
-    address: ''
-  });
-
   // State for comprehensive patient history view
   const [showClinicalHistory, setShowClinicalHistory] = useState(false);
 
@@ -219,7 +210,7 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
 
   // Load institutions
   useEffect(() => {
-    const q = collection(db, 'institutions');
+    const q = query(collection(db, 'institutions'), where('isActive', '==', true));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const institutionData: Institution[] = [];
@@ -264,34 +255,6 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
       ...prev,
       treatmentsProvided: prev.treatmentsProvided.filter((_, i) => i !== index)
     }));
-  };
-
-  // Handle adding custom institution
-  const handleAddCustomInstitution = () => {
-    if (!customInstitution.name.trim()) {
-      setErrors(prev => ({ ...prev, customInstitutionName: 'Institution name is required' }));
-      return;
-    }
-
-    // Create a pseudo-institution object for the referral
-    const customInst: Institution = {
-      id: `custom_${Date.now()}`,
-      name: customInstitution.name.trim(),
-      district: customInstitution.district.trim() || 'Not specified',
-      institutionType: customInstitution.institutionType.trim() || 'External Institution',
-      adminEmail: '',
-      facilities: [],
-      isActive: true,
-      isCustom: true, // Flag to identify custom institutions
-      phone: customInstitution.phone.trim(),
-      address: customInstitution.address.trim()
-    } as unknown as Institution & { isCustom: boolean; phone?: string; address?: string };
-
-    setSelectedInstitution(customInst);
-    setShowCustomInstitutionForm(false);
-    setShowInstitutionDropdown(false);
-    setSearchTerm('');
-    setErrors(prev => ({ ...prev, institution: '', customInstitutionName: '' }));
   };
 
   const validateForm = () => {
@@ -349,78 +312,26 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
 
   const handleFinalSubmit = async () => {
     if (!selectedInstitution) return;
+    if (!validateForm()) return;
 
     setLoading(true);
     try {
-      // Create referral document with the generated/edited letter
-      const referralDoc = {
-        // Patient Information
-        patientId: patient.id,
-        patientName: patient.name,
-        patientAge: patient.age,
-        patientAgeUnit: patient.ageUnit,
-        patientGender: patient.gender,
-        patientAdmissionDate: patient.admissionDate,
-
-        // Referring Institution
-        fromInstitutionId: currentInstitutionId,
-        fromInstitutionName: currentInstitutionName,
-        fromUnit: patient.unit,
-        referredBy: userName,
-        referredByEmail: userEmail,
-        referredByRole: userRole,
-        referralDate: new Date().toISOString(),
-
-        // Receiving Institution
-        toInstitutionId: selectedInstitution.id,
-        toInstitutionName: selectedInstitution.name,
-        toUnit: selectedUnit || undefined,
-
-        // Referral Details
+      await createReferral({
+        patient,
+        currentInstitutionId,
+        currentInstitutionName,
+        receivingInstitution: selectedInstitution,
+        userEmail,
+        userRole,
+        userName,
+        selectedUnit: selectedUnit || undefined,
         referralDetails: {
           ...referralData,
           vitalSignsAtReferral: vitalSigns
         },
-        referralLetter: generatedLetter,
-
-        // Status
-        status: 'Pending',
-        statusUpdates: [
-          {
-            timestamp: new Date().toISOString(),
-            updatedBy: userName,
-            updatedByEmail: userEmail,
-            updatedByRole: userRole,
-            status: 'Referral Created',
-            notes: 'Patient referral initiated'
-          }
-        ],
-
-        // Metadata
-        createdAt: new Date().toISOString(),
-        lastUpdatedAt: new Date().toISOString(),
-        isRead: false,
+        vitalSigns,
+        referralLetter: generatedLetter || undefined,
         priority
-      };
-
-      // Save to Firestore
-      await addDoc(collection(db, 'referrals'), referralDoc);
-
-      // Update Patient Status to Referred immediately to free up bed and update dashboard
-      const now = new Date().toISOString();
-      await updateDoc(doc(db, 'patients', patient.id), {
-        outcome: 'Referred',
-        referralReason: referralData.reasonForReferral,
-        referredTo: selectedInstitution.name,
-        releaseDate: now, // Marks the bed as free from now
-        lastUpdatedBy: userRole,
-        lastUpdatedByEmail: userEmail,
-        lastEditedAt: now,
-        metadata: {
-          ...(patient as any).metadata,
-          lastUpdatedBy: userEmail || userRole || 'unknown',
-          lastUpdatedAt: now
-        }
       });
 
       // Show success modal with tracking info
@@ -431,9 +342,7 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
       setShowSuccessModal(true);
     } catch (error) {
       console.error('Error creating referral:', error);
-      alert(
-        `Failed to send referral: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
+      alert('Unable to send the referral. Verify the selected institution and patient details, then try again.');
       setLoading(false);
     }
   };
@@ -1118,7 +1027,7 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
                                 <span className="text-xs bg-red-50 text-red-700 px-2 py-1 rounded">Temp: {note.vitals.temperature}°C</span>
                               )}
                               {note.vitals.hr && (
-                                <span className="text-xs bg-pink-50 text-pink-700 px-2 py-1 rounded">HR: {note.vitals.hr}</span>
+                                <span className="text-xs bg-sky-50 text-sky-700 px-2 py-1 rounded">HR: {note.vitals.hr}</span>
                               )}
                               {note.vitals.rr && (
                                 <span className="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded">RR: {note.vitals.rr}</span>
@@ -1231,25 +1140,6 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
                     </button>
                   ))}
 
-                  {/* Add Custom Institution Option */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCustomInstitutionForm(true);
-                      setShowInstitutionDropdown(false);
-                    }}
-                    className="w-full text-left px-4 py-3 hover:bg-amber-50 transition-all border-t-2 border-amber-200 bg-amber-50/50"
-                  >
-                    <div className="flex items-center gap-2">
-                      <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                      </svg>
-                      <div>
-                        <p className="font-semibold text-amber-800">Institution not listed?</p>
-                        <p className="text-sm text-amber-600">Click to add a custom institution</p>
-                      </div>
-                    </div>
-                  </button>
                 </div>
               )}
             </div>
@@ -1260,16 +1150,10 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
                   <div>
                     <p className="text-sm font-semibold text-green-900">
                       Selected: {selectedInstitution.name}
-                      {(selectedInstitution as any).isCustom && (
-                        <span className="ml-2 px-2 py-0.5 bg-amber-100 text-amber-700 text-xs rounded-full">Custom</span>
-                      )}
                     </p>
                     <p className="text-xs text-green-700">
                       {selectedInstitution.district} • {selectedInstitution.institutionType}
                     </p>
-                    {(selectedInstitution as any).phone && (
-                      <p className="text-xs text-green-600 mt-1">Phone: {(selectedInstitution as any).phone}</p>
-                    )}
                   </div>
                   <button
                     type="button"
@@ -1285,129 +1169,6 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
               </div>
             )}
 
-            {/* Custom Institution Form Modal */}
-            {showCustomInstitutionForm && (
-              <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
-                  <div className="bg-gradient-to-r from-amber-500 to-orange-500 text-white p-4 rounded-t-2xl">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                        </svg>
-                        <h3 className="text-lg font-bold">Add Custom Institution</h3>
-                      </div>
-                      <button
-                        onClick={() => setShowCustomInstitutionForm(false)}
-                        className="text-white hover:bg-white/20 p-1 rounded-lg"
-                      >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    </div>
-                    <p className="text-amber-100 text-sm mt-1">
-                      Add details for an institution not in our system
-                    </p>
-                  </div>
-
-                  <div className="p-5 space-y-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">
-                        Institution Name <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={customInstitution.name}
-                        onChange={(e) => setCustomInstitution(prev => ({ ...prev, name: e.target.value }))}
-                        placeholder="e.g., City General Hospital"
-                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 ${
-                          errors.customInstitutionName ? 'border-red-500' : 'border-slate-300'
-                        }`}
-                      />
-                      {errors.customInstitutionName && (
-                        <p className="text-red-500 text-xs mt-1">{errors.customInstitutionName}</p>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-sm font-semibold text-slate-700 mb-1">District</label>
-                        <input
-                          type="text"
-                          value={customInstitution.district}
-                          onChange={(e) => setCustomInstitution(prev => ({ ...prev, district: e.target.value }))}
-                          placeholder="e.g., Kamrup"
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-semibold text-slate-700 mb-1">Type</label>
-                        <select
-                          value={customInstitution.institutionType}
-                          onChange={(e) => setCustomInstitution(prev => ({ ...prev, institutionType: e.target.value }))}
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
-                        >
-                          <option value="">Select type</option>
-                          <option value="Government Hospital">Government Hospital</option>
-                          <option value="Medical College">Medical College</option>
-                          <option value="Private Hospital">Private Hospital</option>
-                          <option value="District Hospital">District Hospital</option>
-                          <option value="Community Health Center">Community Health Center</option>
-                          <option value="Primary Health Center">Primary Health Center</option>
-                          <option value="Other">Other</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Phone Number</label>
-                      <input
-                        type="tel"
-                        value={customInstitution.phone}
-                        onChange={(e) => setCustomInstitution(prev => ({ ...prev, phone: e.target.value }))}
-                        placeholder="e.g., 0361-2345678"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 mb-1">Address</label>
-                      <textarea
-                        value={customInstitution.address}
-                        onChange={(e) => setCustomInstitution(prev => ({ ...prev, address: e.target.value }))}
-                        placeholder="Full address of the institution"
-                        rows={2}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      />
-                    </div>
-
-                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-                      <p className="text-xs text-amber-700">
-                        <strong>Note:</strong> This institution will only be used for this referral and won't be added to the system permanently.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="p-4 border-t border-slate-200 flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowCustomInstitutionForm(false)}
-                      className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 font-semibold"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleAddCustomInstitution}
-                      className="flex-1 px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-lg hover:from-amber-600 hover:to-orange-600 font-semibold"
-                    >
-                      Add Institution
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Suggested Unit */}

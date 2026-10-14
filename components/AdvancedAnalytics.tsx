@@ -573,79 +573,75 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
   }, [patients]);
 
   // Render KPI Card
-  const KPICard = ({ title, value, subtitle, trend, icon, color, onClick, badge }: any) => (
+  const KPICard = ({ title, value, subtitle, trend, onClick, badge }: any) => (
     <div
-      className={`group bg-gradient-to-br ${color} rounded-lg sm:rounded-xl p-2.5 sm:p-4 shadow-lg border border-white/15 cursor-pointer transform transition-all duration-300 hover:scale-[1.02] hover:shadow-2xl relative overflow-hidden`}
+      className="group relative cursor-pointer rounded-2xl border border-sky-100 bg-white p-3 shadow-sm transition hover:border-sky-300 hover:shadow-md sm:p-4"
       onClick={onClick}
     >
-      <div className="absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
       {badge && (
-        <div className="absolute top-1 right-1 sm:top-2 sm:right-2">
-          <span className="bg-white/20 backdrop-blur-sm text-white text-[9px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full">
+        <div className="absolute right-2 top-2">
+          <span className="rounded-md border border-sky-100 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
             {badge}
           </span>
         </div>
       )}
-      <div className="relative flex items-start justify-between mb-1 sm:mb-2">
-        <div className="flex-1 min-w-0">
-          <p className="text-[9px] sm:text-xs font-semibold text-white/70 uppercase tracking-wide truncate">{title}</p>
-          <p className="text-xl sm:text-3xl font-black text-white mt-0.5 sm:mt-1">{value}</p>
-          {subtitle && <p className="text-[10px] sm:text-sm text-white/80 mt-0.5 sm:mt-1 truncate">{subtitle}</p>}
-        </div>
-        <div className="text-2xl sm:text-4xl opacity-30 flex-shrink-0">{icon}</div>
+      <div className="min-w-0">
+        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+        <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{value}</p>
+        {subtitle && <p className="mt-1 truncate text-xs text-slate-500 sm:text-sm">{subtitle}</p>}
       </div>
       {trend !== undefined && trend !== null && (
-        <div className={`flex items-center gap-1 text-[10px] sm:text-xs font-bold ${trend > 0 ? 'text-red-200' : trend < 0 ? 'text-green-200' : 'text-white/60'}`}>
+        <div className={`mt-2 flex items-center gap-1 text-xs font-semibold ${trend > 0 ? 'text-rose-600' : trend < 0 ? 'text-emerald-600' : 'text-slate-400'}`}>
           {trend > 0 ? '↑' : trend < 0 ? '↓' : '→'} {Math.abs(trend)}%
         </div>
       )}
     </div>
   );
 
-  const COLORS = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#06b6d4', '#84cc16'];
+  const COLORS = ['#0ea5e9', '#0284c7', '#10b981', '#f59e0b', '#ef4444', '#0891b2', '#64748b', '#059669'];
 
   // Drill-down modal component
   const DrillDownModalComponent = () => {
     if (!drillDownModal) return null;
 
     return (
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setDrillDownModal(null)}>
-        <div className="bg-slate-800 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[80vh] overflow-hidden border-2 border-slate-700" onClick={e => e.stopPropagation()}>
-          <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-6">
-            <div className="flex items-center justify-between">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/40 p-4 backdrop-blur-sm" onClick={() => setDrillDownModal(null)}>
+        <div className="max-h-[80vh] w-full max-w-4xl overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm" onClick={e => e.stopPropagation()}>
+          <div className="border-b border-sky-100 bg-sky-50 px-5 py-4">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-2xl font-black text-white">{drillDownModal.title}</h3>
-                <p className="text-blue-100 text-sm mt-1">{drillDownModal.patients.length} patients</p>
+                <h3 className="text-xl font-bold text-slate-900">{drillDownModal.title}</h3>
+                <p className="mt-1 text-sm text-slate-500">{drillDownModal.patients.length} patients</p>
               </div>
               <button
                 onClick={() => setDrillDownModal(null)}
-                className="p-2 bg-white/20 hover:bg-white/30 rounded-lg transition-colors"
+                className="rounded-xl border border-sky-100 bg-white p-2 text-sky-700 transition hover:bg-sky-50"
               >
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
           </div>
-          <div className="p-6 overflow-y-auto max-h-[60vh]">
-            <div className="space-y-3">
+          <div className="max-h-[60vh] overflow-y-auto p-5">
+            <div className="space-y-2">
               {drillDownModal.patients.map((patient, idx) => (
-                <div key={patient.id || idx} className="bg-slate-700 rounded-lg p-4 border border-slate-600 hover:border-blue-400 transition-colors">
-                  <div className="flex items-center justify-between">
-                    <div className="flex-1">
-                      <h4 className="text-white font-bold text-lg">{patient.name}</h4>
-                      <div className="flex flex-wrap gap-3 mt-2 text-sm">
-                        <span className="text-slate-300">Age: <span className="text-white font-semibold">{patient.age} {patient.ageUnit}</span></span>
-                        <span className="text-slate-300">Gender: <span className="text-white font-semibold">{patient.gender}</span></span>
-                        {patient.weight && <span className="text-slate-300">Weight: <span className="text-white font-semibold">{patient.weight} kg</span></span>}
-                        <span className="text-slate-300">Diagnosis: <span className="text-white font-semibold">{patient.diagnosis}</span></span>
+                <div key={patient.id || idx} className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-sky-300">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h4 className="truncate text-base font-bold text-slate-900">{patient.name}</h4>
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                        <span>Age: <span className="font-semibold text-slate-900">{patient.age} {patient.ageUnit}</span></span>
+                        <span>Gender: <span className="font-semibold text-slate-900">{patient.gender}</span></span>
+                        {patient.weight && <span>Weight: <span className="font-semibold text-slate-900">{patient.weight} kg</span></span>}
+                        <span>Diagnosis: <span className="font-semibold text-slate-900">{patient.diagnosis}</span></span>
                       </div>
                     </div>
-                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${patient.outcome === 'In Progress' ? 'bg-blue-500 text-white' :
-                      patient.outcome === 'Discharged' ? 'bg-green-500 text-white' :
-                        patient.outcome === 'Deceased' ? 'bg-red-500 text-white' :
-                          patient.outcome === 'Step Down' ? 'bg-purple-500 text-white' :
-                            'bg-orange-500 text-white'
+                    <span className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${patient.outcome === 'In Progress' ? 'bg-sky-50 text-sky-700 border border-sky-200' :
+                      patient.outcome === 'Discharged' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        patient.outcome === 'Deceased' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
+                          patient.outcome === 'Step Down' ? 'bg-cyan-50 text-cyan-700 border border-cyan-200' :
+                            'bg-amber-50 text-amber-700 border border-amber-200'
                       }`}>
                       {patient.outcome}
                     </span>
@@ -661,52 +657,49 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Header with View Tabs */}
-      <div className="bg-gradient-to-r from-slate-800 to-slate-900 rounded-xl p-3 sm:p-6 shadow-2xl border border-slate-700">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3 sm:mb-4">
+      {/* Category navigation */}
+      <div className="rounded-2xl border border-sky-100 bg-white p-3 shadow-sm sm:p-5">
+        <div className="mb-3 flex flex-col gap-2 sm:mb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-lg sm:text-2xl font-black text-white flex items-center gap-2 sm:gap-3">
-              <span className="text-xl sm:text-3xl">📊</span>
-              <span className="hidden sm:inline">World-Class Analytics Dashboard</span>
-              <span className="sm:hidden">Analytics</span>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Deep dive</p>
+            <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+              {selectedUnit} analytics
             </h2>
-            <p className="text-slate-400 text-xs sm:text-sm mt-1">
-              {selectedUnit} • {dateFilter.period} • {metrics.total} Patients
+            <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+              {dateFilter.period} · {metrics.total} patients in current filters
             </p>
-            <div className="flex flex-wrap items-center gap-2 mt-2">
-              <span className="px-2 py-1 rounded-lg bg-red-500/15 border border-red-500/30 text-red-200 text-[10px] sm:text-xs font-semibold">
-                Deaths: {metrics.deceased}/{metrics.total}
-              </span>
-              <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-200 text-[10px] sm:text-xs font-semibold">
-                Survival: {metrics.survivalRate.toFixed(1)}%
-              </span>
-            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-lg border border-rose-100 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700">
+              Deaths {metrics.deceased}/{metrics.total}
+            </span>
+            <span className="rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+              Survival {metrics.survivalRate.toFixed(1)}%
+            </span>
           </div>
         </div>
 
-        {/* View Tabs - Scrollable on mobile */}
-        <div className="flex gap-1.5 sm:gap-2 overflow-x-auto pb-2 -mx-1 px-1 no-scrollbar">
+        <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
           {[
-            { value: 'overview', label: 'Overview', mobileLabel: '🏠', icon: '🏠' },
-            { value: 'trends', label: 'Trends', mobileLabel: '📈', icon: '📈' },
-            { value: 'outcomes', label: 'Outcomes', mobileLabel: '🎯', icon: '🎯' },
-            { value: 'clinical', label: 'Clinical', mobileLabel: '🏥', icon: '🏥' },
-            { value: 'demographics', label: 'Demographics', mobileLabel: '👥', icon: '👥' },
-            { value: 'comparisons', label: 'Compare', mobileLabel: '⚖️', icon: '⚖️' },
-            { value: 'timeline', label: 'Timeline', mobileLabel: '⏰', icon: '⏰' },
-            { value: 'performance', label: 'KPIs', mobileLabel: '⚡', icon: '⚡' },
+            { value: 'overview', label: 'Overview' },
+            { value: 'trends', label: 'Trends' },
+            { value: 'outcomes', label: 'Outcomes' },
+            { value: 'clinical', label: 'Clinical' },
+            { value: 'demographics', label: 'Demographics' },
+            { value: 'comparisons', label: 'Compare' },
+            { value: 'risk', label: 'Risk' },
+            { value: 'timeline', label: 'Timeline' },
+            { value: 'performance', label: 'KPIs' },
           ].map(view => (
             <button
               key={view.value}
               onClick={() => setActiveView(view.value as AnalyticsView)}
-              className={`px-2 sm:px-4 py-1.5 sm:py-2 rounded-lg font-semibold text-xs sm:text-sm transition-all duration-200 flex items-center gap-1 sm:gap-2 whitespace-nowrap flex-shrink-0 ${activeView === view.value
-                ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
-                : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+              className={`flex-shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition sm:px-4 sm:text-sm ${activeView === view.value
+                ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
+                : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-200 hover:bg-sky-50 hover:text-sky-700'
                 }`}
             >
-              <span className="sm:hidden">{view.mobileLabel}</span>
-              <span className="hidden sm:inline">{view.icon}</span>
-              <span className="hidden sm:inline">{view.label}</span>
+              {view.label}
             </button>
           ))}
         </div>
@@ -717,8 +710,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
         <div className="space-y-6">
           {/* Primary KPI Cards Grid */}
           <div>
-            <h3 className="text-base sm:text-xl font-bold text-slate-900 dark:text-white mb-3 sm:mb-4 flex items-center gap-2">
-              <span className="text-xl sm:text-2xl">📌</span> Primary Metrics
+            <h3 className="mb-3 text-base font-bold text-slate-900 sm:mb-4 sm:text-lg">Primary Metrics
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-4">
               <KPICard
@@ -750,7 +742,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
                 value={metrics.stepDown}
                 subtitle={`${metrics.stepDownRate}% rate`}
                 icon="↗️"
-                color="from-purple-500 to-indigo-500"
+                color="from-sky-500 to-cyan-600"
                 onClick={() => setDrillDownModal({ title: 'Step Down Patients', patients: patients.filter(p => p.outcome === 'Step Down'), metric: 'stepDown' })}
               />
               <KPICard
@@ -774,8 +766,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
 
           {/* Clinical Performance Metrics */}
           <div>
-            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-              <span className="text-2xl">🏆</span> Clinical Performance
+            <h3 className="mb-4 text-lg font-bold text-slate-900">Clinical Performance
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
               <KPICard
@@ -811,7 +802,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
                 value={metrics.currentOccupancy}
                 subtitle="current active beds"
                 icon="🛏️"
-                color="from-violet-600 to-purple-600"
+                color="from-sky-500 to-cyan-600"
                 badge="NOW"
               />
             </div>
@@ -819,8 +810,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
 
           {/* Admission Metrics */}
           <div>
-            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-              <span className="text-2xl">📥</span> Admission Analytics
+            <h3 className="mb-4 text-lg font-bold text-slate-900">Admission Analytics
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
               <KPICard
@@ -876,8 +866,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
           {/* NICU-Specific Weight Metrics */}
           {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && metrics.avgWeight > 0 && (
             <div>
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                <span className="text-2xl">⚖️</span> Birth Weight Analytics
+              <h3 className="mb-4 text-lg font-bold text-slate-900">Birth Weight Analytics
               </h3>
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                 <KPICard
@@ -929,9 +918,8 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
           {/* Main Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Outcome Distribution Pie */}
-            <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-              <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                <span className="text-xl">🎯</span> Outcome Distribution
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+              <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Outcome Distribution
               </h3>
               <ResponsiveContainer width="100%" height={300}>
                 <PieChart>
@@ -960,9 +948,8 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
             </div>
 
             {/* Length of Stay Distribution */}
-            <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-              <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                <span className="text-xl">⏱️</span> Length of Stay Distribution
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+              <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Length of Stay Distribution
               </h3>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={losDistribution}>
@@ -986,10 +973,9 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
       {activeView === 'trends' && (
         <div className="space-y-6">
           {/* Daily Admissions & Discharges Trend */}
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <span className="text-xl">📈</span> Daily Trends (Last 30 Days)
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">Daily Trends (Last 30 Days)
               </h3>
               <NeolinkAIButton
                 chartTitle="Daily Admission & Discharge Trends"
@@ -1028,10 +1014,9 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
           </div>
 
           {/* Hourly Admission Pattern */}
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <span className="text-xl">🔥</span> Hourly Admission Pattern (24h)
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">Hourly Admission Pattern (24h)
               </h3>
               <NeolinkAIButton
                 chartTitle="Hourly Admission Pattern"
@@ -1056,27 +1041,26 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
             <div className="mt-4 flex items-center gap-4 justify-center text-sm">
               <div className="flex items-center gap-2">
                 <div className="w-4 h-4 rounded bg-green-500"></div>
-                <span className="text-slate-300">Low (1-2)</span>
+                <span className="text-slate-600">Low (1-2)</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-4 h-4 rounded bg-blue-500"></div>
-                <span className="text-slate-300">Medium (3-5)</span>
+                <span className="text-slate-600">Medium (3-5)</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-4 h-4 rounded bg-orange-500"></div>
-                <span className="text-slate-300">High (6-10)</span>
+                <span className="text-slate-600">High (6-10)</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-4 h-4 rounded bg-red-500"></div>
-                <span className="text-slate-300">Very High (10+)</span>
+                <span className="text-slate-600">Very High (10+)</span>
               </div>
             </div>
           </div>
 
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <span className="text-xl">📊</span> Cumulative Admissions vs Discharges
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">Cumulative Admissions vs Discharges
               </h3>
               <NeolinkAIButton
                 chartTitle="Cumulative Admissions vs Discharges"
@@ -1110,10 +1094,9 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
       {activeView === 'outcomes' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <span className="text-xl">📊</span> Outcome Breakdown
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">Outcome Breakdown
                 </h3>
                 <NeolinkAIButton
                   chartTitle="Patient Outcome Breakdown"
@@ -1149,10 +1132,9 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               </ResponsiveContainer>
             </div>
 
-            <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <span className="text-xl">✨</span> Success & Quality Metrics
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">Success & Quality Metrics
                 </h3>
                 <NeolinkAIButton
                   chartTitle="Success & Quality Metrics"
@@ -1169,55 +1151,55 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               <div className="space-y-4">
                 <div>
                   <div className="flex justify-between mb-2">
-                    <span className="text-slate-300 font-semibold">Overall Success Rate</span>
+                    <span className="text-slate-600 font-semibold">Overall Success Rate</span>
                     <span className="text-emerald-400 font-bold text-lg">{metrics.successRate}%</span>
                   </div>
-                  <div className="w-full h-6 bg-slate-700 rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-emerald-500 to-green-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.successRate}%` }}>
+                  <div className="w-full h-6 bg-slate-50 rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.successRate}%` }}>
                       <span className="text-white text-xs font-bold">{metrics.discharged + metrics.stepDown} patients</span>
                     </div>
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between mb-2">
-                    <span className="text-slate-300 font-semibold">Discharge Rate</span>
+                    <span className="text-slate-600 font-semibold">Discharge Rate</span>
                     <span className="text-green-400 font-bold text-lg">{metrics.dischargeRate}%</span>
                   </div>
-                  <div className="w-full h-6 bg-slate-700 rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-green-500 to-emerald-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.dischargeRate}%` }}>
+                  <div className="w-full h-6 bg-slate-50 rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.dischargeRate}%` }}>
                       <span className="text-white text-xs font-bold">{metrics.discharged} patients</span>
                     </div>
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between mb-2">
-                    <span className="text-slate-300 font-semibold">Step Down Rate</span>
-                    <span className="text-purple-400 font-bold text-lg">{metrics.stepDownRate}%</span>
+                    <span className="text-slate-600 font-semibold">Step Down Rate</span>
+                    <span className="text-sky-600 font-bold text-lg">{metrics.stepDownRate}%</span>
                   </div>
-                  <div className="w-full h-6 bg-slate-700 rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-purple-500 to-indigo-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.stepDownRate}%` }}>
+                  <div className="w-full h-6 bg-slate-50 rounded-full overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-sky-500 to-cyan-600 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.stepDownRate}%` }}>
                       <span className="text-white text-xs font-bold">{metrics.stepDown} patients</span>
                     </div>
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between mb-2">
-                    <span className="text-slate-300 font-semibold">Survival Rate</span>
+                    <span className="text-slate-600 font-semibold">Survival Rate</span>
                     <span className="text-blue-400 font-bold text-lg">{metrics.survivalRate.toFixed(1)}%</span>
                   </div>
-                  <div className="w-full h-6 bg-slate-700 rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-blue-500 to-cyan-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.survivalRate}%` }}>
+                  <div className="w-full h-6 bg-slate-50 rounded-full overflow-hidden">
+                    <div className="h-full bg-sky-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.survivalRate}%` }}>
                       <span className="text-white text-xs font-bold">{metrics.total - metrics.deceased} patients</span>
                     </div>
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between mb-2">
-                    <span className="text-slate-300 font-semibold">Mortality Rate</span>
+                    <span className="text-slate-600 font-semibold">Mortality Rate</span>
                     <span className="text-red-400 font-bold text-lg">{metrics.mortalityRate}%</span>
                   </div>
-                  <div className="w-full h-6 bg-slate-700 rounded-full overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-red-500 to-rose-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.mortalityRate}%` }}>
+                  <div className="w-full h-6 bg-slate-50 rounded-full overflow-hidden">
+                    <div className="h-full bg-rose-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.mortalityRate}%` }}>
                       <span className="text-white text-xs font-bold">{metrics.deceased} patients</span>
                     </div>
                   </div>
@@ -1230,11 +1212,11 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
                 {metrics.readmissionRate > 0 && (
                   <div>
                     <div className="flex justify-between mb-2">
-                      <span className="text-slate-300 font-semibold">Readmission Rate</span>
+                      <span className="text-slate-600 font-semibold">Readmission Rate</span>
                       <span className="text-amber-400 font-bold text-lg">{metrics.readmissionRate}%</span>
                     </div>
-                    <div className="w-full h-6 bg-slate-700 rounded-full overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-amber-500 to-orange-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.readmissionRate}%` }}>
+                    <div className="w-full h-6 bg-slate-50 rounded-full overflow-hidden">
+                      <div className="h-full bg-amber-500 transition-all duration-1000 flex items-center justify-end pr-2" style={{ width: `${metrics.readmissionRate}%` }}>
                         <span className="text-white text-xs font-bold">{metrics.readmitted} patients</span>
                       </div>
                     </div>
@@ -1246,9 +1228,8 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
 
           {/* Outcome by Top Diagnoses - Radar Chart */}
           {outcomeByDiagnosis.length > 0 && (
-            <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-              <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                <span className="text-xl">🎯</span> Outcome Quality by Top 5 Diagnoses (Radar Analysis)
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+              <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Outcome Quality by Top 5 Diagnoses (Radar Analysis)
               </h3>
               <ResponsiveContainer width="100%" height={400}>
                 <RadarChart data={outcomeByDiagnosis}>
@@ -1270,9 +1251,8 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
       {activeView === 'clinical' && (
         <div className="space-y-6">
           {/* Top Diagnoses with Mortality */}
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <span className="text-xl">🏥</span> Top 10 Diagnoses with Mortality Analysis
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+            <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Top 10 Diagnoses with Mortality Analysis
             </h3>
             <ResponsiveContainer width="100%" height={450}>
               <ComposedChart data={diagnosisBreakdown} layout="vertical">
@@ -1289,28 +1269,27 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
           </div>
 
           {/* Diagnosis Details Table */}
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <span className="text-xl">📋</span> Detailed Diagnosis Statistics
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+            <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Detailed Diagnosis Statistics
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b border-slate-700">
-                    <th className="text-left p-3 text-slate-300 font-semibold">#</th>
-                    <th className="text-left p-3 text-slate-300 font-semibold">Diagnosis</th>
-                    <th className="text-center p-3 text-slate-300 font-semibold">Total Cases</th>
-                    <th className="text-center p-3 text-slate-300 font-semibold">Deaths</th>
-                    <th className="text-center p-3 text-slate-300 font-semibold">Mortality Rate</th>
-                    <th className="text-center p-3 text-slate-300 font-semibold">Survival Rate</th>
+                  <tr className="border-b border-sky-100">
+                    <th className="text-left p-3 text-slate-600 font-semibold">#</th>
+                    <th className="text-left p-3 text-slate-600 font-semibold">Diagnosis</th>
+                    <th className="text-center p-3 text-slate-600 font-semibold">Total Cases</th>
+                    <th className="text-center p-3 text-slate-600 font-semibold">Deaths</th>
+                    <th className="text-center p-3 text-slate-600 font-semibold">Mortality Rate</th>
+                    <th className="text-center p-3 text-slate-600 font-semibold">Survival Rate</th>
                   </tr>
                 </thead>
                 <tbody>
                   {diagnosisBreakdown.map((d, idx) => (
-                    <tr key={idx} className="border-b border-slate-700 hover:bg-slate-700/50 transition-colors cursor-pointer"
+                    <tr key={idx} className="border-b border-sky-100 hover:bg-slate-50/50 transition-colors cursor-pointer"
                       onClick={() => setDrillDownModal({ title: `Patients with ${d.name}`, patients: patients.filter(p => p.diagnosis === d.name), metric: 'diagnosis' })}>
                       <td className="p-3 text-slate-400">{idx + 1}</td>
-                      <td className="p-3 text-white font-semibold">{d.name}</td>
+                      <td className="p-3 text-slate-900 font-semibold">{d.name}</td>
                       <td className="text-center p-3 text-blue-400 font-bold">{d.total}</td>
                       <td className="text-center p-3 text-red-400 font-bold">{d.deceased}</td>
                       <td className="text-center p-3">
@@ -1339,10 +1318,9 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
       {activeView === 'demographics' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <span className="text-xl">👥</span> Gender Distribution
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">Gender Distribution
                 </h3>
                 <NeolinkAIButton
                   chartTitle="Gender Distribution"
@@ -1375,25 +1353,24 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               </ResponsiveContainer>
               <div className="mt-4 grid grid-cols-3 gap-2">
                 <div className="bg-blue-500/20 border border-blue-500/50 rounded-lg p-3 text-center">
-                  <div className="text-2xl font-black text-blue-400">{metrics.male}</div>
+                  <div className="text-2xl font-bold text-blue-400">{metrics.male}</div>
                   <div className="text-xs text-blue-300 mt-1">Male</div>
                 </div>
-                <div className="bg-pink-500/20 border border-pink-500/50 rounded-lg p-3 text-center">
-                  <div className="text-2xl font-black text-pink-400">{metrics.female}</div>
-                  <div className="text-xs text-pink-300 mt-1">Female</div>
+                <div className="bg-sky-500/20 border border-sky-500/50 rounded-lg p-3 text-center">
+                  <div className="text-2xl font-bold text-sky-400">{metrics.female}</div>
+                  <div className="text-xs text-sky-300 mt-1">Female</div>
                 </div>
-                <div className="bg-purple-500/20 border border-purple-500/50 rounded-lg p-3 text-center">
-                  <div className="text-2xl font-black text-purple-400">{metrics.other}</div>
-                  <div className="text-xs text-purple-300 mt-1">Other</div>
+                <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 text-center">
+                  <div className="text-2xl font-bold text-sky-600">{metrics.other}</div>
+                  <div className="text-xs text-sky-500 mt-1">Other</div>
                 </div>
               </div>
             </div>
 
             {/* Weight Distribution (NICU) */}
             {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && weightDistribution.length > 0 && (
-              <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-                <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                  <span className="text-xl">⚖️</span> Birth Weight Categories
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+                <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Birth Weight Categories
                 </h3>
                 <ResponsiveContainer width="100%" height={300}>
                   <PieChart>
@@ -1418,9 +1395,8 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
 
             {/* Admission Source (NICU) */}
             {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && (
-              <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-                <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                  <span className="text-xl">🏥</span> Admission Source with Mortality Comparison
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+                <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Admission Source with Mortality Comparison
                 </h3>
                 <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={[
@@ -1439,11 +1415,11 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <div className="bg-green-500/20 border border-green-500/50 rounded-lg p-3">
                     <div className="text-sm text-green-300 mb-1">Inborn Mortality</div>
-                    <div className="text-2xl font-black text-green-400">{metrics.inbornMortality}%</div>
+                    <div className="text-2xl font-bold text-green-400">{metrics.inbornMortality}%</div>
                   </div>
                   <div className="bg-orange-500/20 border border-orange-500/50 rounded-lg p-3">
                     <div className="text-sm text-orange-300 mb-1">Outborn Mortality</div>
-                    <div className="text-2xl font-black text-orange-400">{metrics.outbornMortality}%</div>
+                    <div className="text-2xl font-bold text-orange-400">{metrics.outbornMortality}%</div>
                   </div>
                 </div>
               </div>
@@ -1451,9 +1427,8 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
 
             {/* Referring Hospitals (for Outborn) */}
             {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && referringHospitals.length > 0 && (
-              <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700 lg:col-span-2">
-                <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-                  <span className="text-xl">🚑</span> Top 10 Referring Hospitals (Outborn Admissions)
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100 lg:col-span-2">
+                <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Top 10 Referring Hospitals (Outborn Admissions)
                 </h3>
                 <ResponsiveContainer width="100%" height={350}>
                   <BarChart data={referringHospitals} layout="vertical">
@@ -1470,23 +1445,88 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
         </div>
       )}
 
+      {/* Compare View */}
+      {activeView === 'comparisons' && (
+        <div className="space-y-5">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
+              <h3 className="mb-4 text-lg font-bold text-slate-900">Average length of stay by outcome</h3>
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={outcomesComparisons.losByOutcome}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="outcome" stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                  <YAxis stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                  <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #e0f2fe', borderRadius: 12 }} />
+                  <Bar dataKey="avgLOS" name="Avg LOS (days)" fill="#0ea5e9" radius={[8, 8, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
+              <h3 className="mb-4 text-lg font-bold text-slate-900">Outcomes by gender</h3>
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={outcomesComparisons.genderOutcomes}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="gender" stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                  <YAxis stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                  <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #e0f2fe', borderRadius: 12 }} />
+                  <Legend />
+                  <Bar dataKey="discharged" name="Discharged" fill="#10b981" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="deceased" name="Deceased" fill="#f43f5e" radius={[8, 8, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
+            <h3 className="mb-4 text-lg font-bold text-slate-900">Monthly admissions vs discharges vs deaths</h3>
+            <ResponsiveContainer width="100%" height={320}>
+              <ComposedChart data={outcomesComparisons.monthlyTrends}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="monthName" stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                <YAxis stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #e0f2fe', borderRadius: 12 }} />
+                <Legend />
+                <Bar dataKey="admissions" name="Admissions" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
+                <Line type="monotone" dataKey="discharges" name="Discharges" stroke="#10b981" strokeWidth={2} />
+                <Line type="monotone" dataKey="deaths" name="Deaths" stroke="#f43f5e" strokeWidth={2} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
+            <h3 className="mb-4 text-lg font-bold text-slate-900">Admissions by day of week</h3>
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={outcomesComparisons.dayOfWeekData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="day" stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                <YAxis stroke="#94a3b8" tick={{ fontSize: 11 }} />
+                <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #e0f2fe', borderRadius: 12 }} />
+                <Legend />
+                <Bar dataKey="admissions" name="Admissions" fill="#0284c7" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="discharges" name="Discharges" fill="#14b8a6" radius={[8, 8, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
       {/* Risk Stratification View */}
       {activeView === 'risk' && (
         <div className="space-y-6">
           {/* Risk Level Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-gradient-to-br from-red-600 to-rose-600 rounded-xl p-6 shadow-2xl border-2 border-red-500 cursor-pointer hover:scale-105 transition-all"
+            <div className="bg-white border border-rose-200 rounded-2xl p-5 shadow-sm cursor-pointer hover:border-sky-300 transition-all"
               onClick={() => setDrillDownModal({ title: 'High Risk Patients', patients: riskStratification.highRiskPatients, metric: 'highRisk' })}>
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <div className="text-red-100 text-sm font-semibold uppercase tracking-wide">High Risk</div>
-                  <div className="text-5xl font-black text-white mt-2">{riskStratification.high}</div>
-                  <div className="text-red-100 text-sm mt-2">Require intensive monitoring</div>
+                  <div className="text-rose-600 text-sm font-semibold uppercase tracking-wide">High Risk</div>
+                  <div className="text-5xl font-bold text-slate-900 mt-2">{riskStratification.high}</div>
+                  <div className="text-rose-600 text-sm mt-2">Require intensive monitoring</div>
                 </div>
-                <div className="text-6xl opacity-30">🚨</div>
               </div>
               <div className="mt-4 pt-4 border-t border-red-400/30">
-                <div className="text-red-100 text-xs space-y-1">
+                <div className="text-rose-600 text-xs space-y-1">
                   <div>• ELBW/VLBW patients</div>
                   <div>• Age {'<'} 24 hours</div>
                   <div>• Critical diagnoses</div>
@@ -1494,7 +1534,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-orange-600 to-amber-600 rounded-xl p-6 shadow-2xl border-2 border-orange-500 cursor-pointer hover:scale-105 transition-all"
+            <div className="bg-white border border-amber-200 rounded-2xl p-5 shadow-sm cursor-pointer hover:border-sky-300 transition-all"
               onClick={() => setDrillDownModal({
                 title: 'Medium Risk Patients', patients: patients.filter(p =>
                   p.outcome === 'In Progress' && (
@@ -1505,14 +1545,13 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               })}>
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <div className="text-orange-100 text-sm font-semibold uppercase tracking-wide">Medium Risk</div>
-                  <div className="text-5xl font-black text-white mt-2">{riskStratification.medium}</div>
-                  <div className="text-orange-100 text-sm mt-2">Need close observation</div>
+                  <div className="text-amber-700 text-sm font-semibold uppercase tracking-wide">Medium Risk</div>
+                  <div className="text-5xl font-bold text-slate-900 mt-2">{riskStratification.medium}</div>
+                  <div className="text-amber-700 text-sm mt-2">Need close observation</div>
                 </div>
-                <div className="text-6xl opacity-30">⚠️</div>
               </div>
               <div className="mt-4 pt-4 border-t border-orange-400/30">
-                <div className="text-orange-100 text-xs space-y-1">
+                <div className="text-amber-700 text-xs space-y-1">
                   <div>• LBW patients (1.5-2.5kg)</div>
                   <div>• Early neonatal period</div>
                   <div>• Moderate conditions</div>
@@ -1520,7 +1559,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-green-600 to-emerald-600 rounded-xl p-6 shadow-2xl border-2 border-green-500 cursor-pointer hover:scale-105 transition-all"
+            <div className="bg-white border border-emerald-200 rounded-2xl p-5 shadow-sm cursor-pointer hover:border-sky-300 transition-all"
               onClick={() => setDrillDownModal({
                 title: 'Low Risk Patients', patients: patients.filter(p =>
                   p.outcome === 'In Progress' &&
@@ -1533,14 +1572,13 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               })}>
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <div className="text-green-100 text-sm font-semibold uppercase tracking-wide">Low Risk</div>
-                  <div className="text-5xl font-black text-white mt-2">{riskStratification.low}</div>
-                  <div className="text-green-100 text-sm mt-2">Stable condition</div>
+                  <div className="text-emerald-700 text-sm font-semibold uppercase tracking-wide">Low Risk</div>
+                  <div className="text-5xl font-bold text-slate-900 mt-2">{riskStratification.low}</div>
+                  <div className="text-emerald-700 text-sm mt-2">Stable condition</div>
                 </div>
-                <div className="text-6xl opacity-30">✅</div>
               </div>
               <div className="mt-4 pt-4 border-t border-green-400/30">
-                <div className="text-green-100 text-xs space-y-1">
+                <div className="text-emerald-700 text-xs space-y-1">
                   <div>• Normal birth weight</div>
                   <div>• Stable vitals</div>
                   <div>• Routine care needed</div>
@@ -1550,9 +1588,8 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
           </div>
 
           {/* Risk Distribution Chart */}
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <span className="text-xl">📊</span> Current Risk Distribution (Active Patients Only)
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+            <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">Current Risk Distribution (Active Patients Only)
             </h3>
             <ResponsiveContainer width="100%" height={350}>
               <PieChart>
@@ -1576,7 +1613,7 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
 
           {/* Critical Patients Alert */}
           {riskStratification.high > 0 && (
-            <div className="bg-red-900/30 border-2 border-red-500 rounded-xl p-6">
+            <div className="bg-red-900/30 border border-red-500 rounded-xl p-6">
               <div className="flex items-start gap-4">
                 <div className="text-4xl">🚨</div>
                 <div className="flex-1">
@@ -1600,10 +1637,9 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
       {/* Timeline Analysis View */}
       {activeView === 'timeline' && (
         <div className="space-y-6">
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <span className="text-xl">⏱️</span> Length of Stay Timeline Analysis
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">Length of Stay Timeline Analysis
               </h3>
               <NeolinkAIButton
                 chartTitle="Length of Stay Analysis"
@@ -1619,25 +1655,25 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
               />
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              <div className="bg-gradient-to-br from-blue-600 to-cyan-600 rounded-lg p-4">
-                <div className="text-blue-100 text-xs uppercase tracking-wide mb-1">Average LOS</div>
-                <div className="text-3xl font-black text-white">{metrics.avgLOS}</div>
-                <div className="text-blue-100 text-sm">days</div>
+              <div className="bg-white border border-sky-200 rounded-lg p-4">
+                <div className="text-sky-700 text-xs uppercase tracking-wide mb-1">Average LOS</div>
+                <div className="text-3xl font-bold text-slate-900">{metrics.avgLOS}</div>
+                <div className="text-sky-700 text-sm">days</div>
               </div>
-              <div className="bg-gradient-to-br from-purple-600 to-indigo-600 rounded-lg p-4">
-                <div className="text-purple-100 text-xs uppercase tracking-wide mb-1">Median LOS</div>
-                <div className="text-3xl font-black text-white">{metrics.medianLOS}</div>
-                <div className="text-purple-100 text-sm">days (50th %ile)</div>
+              <div className="bg-sky-50 border border-sky-100 rounded-xl p-4">
+                <div className="text-slate-500 text-xs uppercase tracking-wide mb-1">Median LOS</div>
+                <div className="text-3xl font-bold text-slate-900">{metrics.medianLOS}</div>
+                <div className="text-slate-500 text-sm">days (50th %ile)</div>
               </div>
-              <div className="bg-gradient-to-br from-green-600 to-emerald-600 rounded-lg p-4">
-                <div className="text-green-100 text-xs uppercase tracking-wide mb-1">Minimum LOS</div>
-                <div className="text-3xl font-black text-white">{metrics.minLOS}</div>
-                <div className="text-green-100 text-sm">days</div>
+              <div className="bg-white border border-emerald-200 rounded-lg p-4">
+                <div className="text-emerald-700 text-xs uppercase tracking-wide mb-1">Minimum LOS</div>
+                <div className="text-3xl font-bold text-slate-900">{metrics.minLOS}</div>
+                <div className="text-emerald-700 text-sm">days</div>
               </div>
-              <div className="bg-gradient-to-br from-red-600 to-rose-600 rounded-lg p-4">
-                <div className="text-red-100 text-xs uppercase tracking-wide mb-1">Maximum LOS</div>
-                <div className="text-3xl font-black text-white">{metrics.maxLOS}</div>
-                <div className="text-red-100 text-sm">days</div>
+              <div className="bg-white border border-rose-200 rounded-lg p-4">
+                <div className="text-rose-600 text-xs uppercase tracking-wide mb-1">Maximum LOS</div>
+                <div className="text-3xl font-bold text-slate-900">{metrics.maxLOS}</div>
+                <div className="text-rose-600 text-sm">days</div>
               </div>
             </div>
             <ResponsiveContainer width="100%" height={300}>
@@ -1662,83 +1698,82 @@ const AdvancedAnalytics: React.FC<AdvancedAnalyticsProps> = ({ patients, selecte
         <div className="space-y-6">
           {/* Performance Indicators Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div className="bg-gradient-to-br from-green-600 to-emerald-600 rounded-xl p-6 shadow-xl">
+            <div className="bg-white border border-emerald-200 rounded-xl p-6 shadow-sm">
               <div className="flex items-center justify-between mb-4">
-                <h4 className="text-white font-bold text-lg">Successful Outcomes</h4>
+                <h4 className="text-slate-900 font-bold text-lg">Successful Outcomes</h4>
                 <span className="text-4xl">✅</span>
               </div>
-              <div className="text-4xl font-black text-white mb-2">
+              <div className="text-4xl font-bold text-slate-900 mb-2">
                 {metrics.discharged + metrics.stepDown}
               </div>
-              <div className="text-green-100 text-sm">
+              <div className="text-emerald-700 text-sm">
                 {metrics.successRate}% success rate (Discharged + Step Down)
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-blue-600 to-cyan-600 rounded-xl p-6 shadow-xl">
+            <div className="bg-white border border-sky-200 rounded-xl p-6 shadow-sm">
               <div className="flex items-center justify-between mb-4">
-                <h4 className="text-white font-bold text-lg">Bed Turnover</h4>
+                <h4 className="text-slate-900 font-bold text-lg">Bed Turnover</h4>
                 <span className="text-4xl">🔄</span>
               </div>
-              <div className="text-4xl font-black text-white mb-2">
+              <div className="text-4xl font-bold text-slate-900 mb-2">
                 {(metrics.discharged + metrics.referred + metrics.deceased + metrics.stepDown)}
               </div>
-              <div className="text-blue-100 text-sm">
+              <div className="text-sky-700 text-sm">
                 Completed cases (excluding active)
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-purple-600 to-indigo-600 rounded-xl p-6 shadow-xl">
+            <div className="bg-sky-50 border border-sky-100 rounded-2xl p-5 shadow-sm">
               <div className="flex items-center justify-between mb-4">
-                <h4 className="text-white font-bold text-lg">Quality Score</h4>
+                <h4 className="text-slate-900 font-bold text-lg">Quality Score</h4>
                 <span className="text-4xl">⭐</span>
               </div>
-              <div className="text-4xl font-black text-white mb-2">
+              <div className="text-4xl font-bold text-slate-900 mb-2">
                 {metrics.survivalRate.toFixed(0)}
               </div>
-              <div className="text-purple-100 text-sm">
+              <div className="text-slate-500 text-sm">
                 Based on survival rate percentage
               </div>
             </div>
           </div>
 
           {/* Efficiency Metrics */}
-          <div className="bg-slate-800 rounded-xl p-6 shadow-xl border border-slate-700">
-            <h3 className="text-lg font-bold text-white mb-6 flex items-center gap-2">
-              <span className="text-xl">⚡</span> Operational Efficiency Metrics
+          <div className="bg-white rounded-xl p-6 shadow-sm border border-sky-100">
+            <h3 className="text-lg font-bold text-slate-900 mb-6 flex items-center gap-2">Operational Efficiency Metrics
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <h4 className="text-slate-300 font-semibold mb-4">Length of Stay Efficiency</h4>
+                <h4 className="text-slate-600 font-semibold mb-4">Length of Stay Efficiency</h4>
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
-                    <span className="text-slate-300">Average LOS</span>
-                    <span className="text-xl font-bold text-white">{metrics.avgLOS} days</span>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                    <span className="text-slate-600">Average LOS</span>
+                    <span className="text-xl font-bold text-slate-900">{metrics.avgLOS} days</span>
                   </div>
-                  <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
-                    <span className="text-slate-300">Median LOS</span>
-                    <span className="text-xl font-bold text-white">{metrics.medianLOS} days</span>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                    <span className="text-slate-600">Median LOS</span>
+                    <span className="text-xl font-bold text-slate-900">{metrics.medianLOS} days</span>
                   </div>
-                  <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
-                    <span className="text-slate-300">LOS Range</span>
-                    <span className="text-xl font-bold text-white">{metrics.minLOS} - {metrics.maxLOS} days</span>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                    <span className="text-slate-600">LOS Range</span>
+                    <span className="text-xl font-bold text-slate-900">{metrics.minLOS} - {metrics.maxLOS} days</span>
                   </div>
                 </div>
               </div>
 
               <div>
-                <h4 className="text-slate-300 font-semibold mb-4">Throughput Metrics</h4>
+                <h4 className="text-slate-600 font-semibold mb-4">Throughput Metrics</h4>
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
-                    <span className="text-slate-300">Total Admissions</span>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                    <span className="text-slate-600">Total Admissions</span>
                     <span className="text-xl font-bold text-blue-400">{metrics.total}</span>
                   </div>
-                  <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
-                    <span className="text-slate-300">Total Discharges</span>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                    <span className="text-slate-600">Total Discharges</span>
                     <span className="text-xl font-bold text-green-400">{metrics.discharged}</span>
                   </div>
-                  <div className="flex items-center justify-between p-3 bg-slate-700 rounded-lg">
-                    <span className="text-slate-300">Avg Daily Admissions</span>
+                  <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                    <span className="text-slate-600">Avg Daily Admissions</span>
                     <span className="text-xl font-bold text-cyan-400">{metrics.avgAdmissionsPerDay}</span>
                   </div>
                 </div>

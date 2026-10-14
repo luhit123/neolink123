@@ -71,19 +71,39 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
       );
     });
 
-    it('should ALLOW reading institutions for login lookup', async () => {
+    it('should DENY unauthenticated institution reads', async () => {
       // Seed institution data
       await seedTestData({
         institutions: [{
           id: 'hospital-a',
-          name: 'City Children Hospital'
+          name: 'City Children Hospital',
+          isActive: true
         }]
       });
 
       const unauthed = getUnauthenticatedContext();
-      // Institutions are readable for login lookup
-      await assertSucceeds(
+      await assertFails(
         unauthed.firestore().doc('institutions/hospital-a').get()
+      );
+    });
+
+    it('should ALLOW authenticated users to read safe active institutions', async () => {
+      await seedTestData({
+        institutions: [{
+          id: 'hospital-a',
+          name: 'City Children Hospital',
+          isActive: true
+        }],
+        users: [{
+          id: 'doctor-a-123',
+          email: 'doctor@hospital-a.com',
+          role: 'Doctor',
+          institutionId: 'hospital-a'
+        }]
+      });
+
+      await assertSucceeds(
+        testContexts.getDoctorHospitalA().firestore().doc('institutions/hospital-a').get()
       );
     });
   });
@@ -237,13 +257,16 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
           id: 'ref-1',
           fromInstitutionId: 'hospital-a',
           toInstitutionId: 'hospital-b',
-          status: 'pending',
-          patientId: 'patient-a'
+          status: 'Pending',
+          patientId: 'patient-a',
+          createdByUid: 'doctor-a-123',
+          lastUpdatedByUid: 'doctor-a-123',
+          statusUpdates: []
         }],
         users: [
-          { id: 'doctor-a-123', email: 'doctor@hospital-a.com', role: 'Doctor', institutionId: 'hospital-a' },
-          { id: 'doctor-b-456', email: 'doctor@hospital-b.com', role: 'Doctor', institutionId: 'hospital-b' },
-          { id: 'doctor-c-789', email: 'doctor@hospital-c.com', role: 'Doctor', institutionId: 'hospital-c' }
+          { id: 'doctor-a-123', email: 'doctor@hospital-a.com', role: 'Admin', institutionId: 'hospital-a' },
+          { id: 'doctor-b-456', email: 'doctor@hospital-b.com', role: 'Admin', institutionId: 'hospital-b' },
+          { id: 'doctor-c-789', email: 'doctor@hospital-c.com', role: 'Admin', institutionId: 'hospital-c' }
         ]
       });
     });
@@ -266,7 +289,68 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
       const doctorB = testContexts.getDoctorHospitalB();
       await assertSucceeds(
         doctorB.firestore().doc('referrals/ref-1').update({
-          status: 'accepted'
+          status: 'Accepted',
+          acceptedBy: 'Doctor B',
+          acceptedByEmail: 'doctor@hospital-b.com',
+          acceptedAt: new Date().toISOString(),
+          lastUpdatedAt: new Date().toISOString(),
+          lastUpdatedByUid: 'doctor-b-456',
+          isRead: true,
+          statusUpdates: [{
+            timestamp: new Date().toISOString(),
+            updatedBy: 'Doctor B',
+            updatedByUid: 'doctor-b-456',
+            updatedByEmail: 'doctor@hospital-b.com',
+            updatedByRole: 'Doctor',
+            status: 'Accepted'
+          }]
+        })
+      );
+    });
+
+    it('should ALLOW receiving institution to record that the patient did not arrive', async () => {
+      const doctorB = testContexts.getDoctorHospitalB();
+      await assertSucceeds(
+        doctorB.firestore().doc('referrals/ref-1').update({
+          status: 'Patient Did Not Arrive',
+          responseNotes: 'Family confirmed admission at another facility.',
+          lastUpdatedAt: new Date().toISOString(),
+          lastUpdatedByUid: 'doctor-b-456',
+          isRead: true,
+          statusUpdates: [{
+            timestamp: new Date().toISOString(),
+            updatedBy: 'Doctor B',
+            updatedByUid: 'doctor-b-456',
+            updatedByEmail: 'doctor@hospital-b.com',
+            updatedByRole: 'Doctor',
+            status: 'Patient Did Not Arrive',
+            notes: 'Family confirmed admission at another facility.'
+          }]
+        })
+      );
+    });
+
+    it('should ALLOW receiving institution to link an admitted patient record', async () => {
+      const doctorB = testContexts.getDoctorHospitalB();
+      await assertSucceeds(
+        doctorB.firestore().doc('referrals/ref-1').update({
+          status: 'Patient Admitted',
+          receivingInstitutionPatientId: 'receiving-patient-1',
+          acceptedBy: 'Doctor B',
+          acceptedByEmail: 'doctor@hospital-b.com',
+          acceptedAt: new Date().toISOString(),
+          lastUpdatedAt: new Date().toISOString(),
+          lastUpdatedByUid: 'doctor-b-456',
+          isRead: true,
+          statusUpdates: [{
+            timestamp: new Date().toISOString(),
+            updatedBy: 'Doctor B',
+            updatedByUid: 'doctor-b-456',
+            updatedByEmail: 'doctor@hospital-b.com',
+            updatedByRole: 'Doctor',
+            status: 'Patient Admitted',
+            condition: 'Stable on arrival'
+          }]
         })
       );
     });
@@ -308,6 +392,72 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
         doctorA.firestore()
           .collection('patients/patient-a/progressNotes')
           .get()
+      );
+    });
+  });
+
+  // ============ ROLE-BASED CLINICAL DOCUMENTATION ============
+
+  describe('Role-Based Clinical Documentation', () => {
+    beforeEach(async () => {
+      await seedTestData({
+        patients: [{
+          id: 'patient-a',
+          name: 'Test Patient',
+          institutionId: 'hospital-a',
+          outcome: 'In Progress',
+          progressNotes: []
+        }],
+        users: [
+          { id: 'doctor-a-123', email: 'doctor@hospital-a.com', role: 'Doctor', institutionId: 'hospital-a' },
+          { id: 'nurse-a-111', email: 'nurse@hospital-a.com', role: 'Nurse', institutionId: 'hospital-a' },
+          { id: 'operator-a-222', email: 'operator@hospital-a.com', role: 'Data Operator', institutionId: 'hospital-a' }
+        ]
+      });
+    });
+
+    it('should ALLOW a doctor to add an embedded clinical note', async () => {
+      const doctor = testContexts.getDoctorHospitalA();
+      await assertSucceeds(
+        doctor.firestore().doc('patients/patient-a').update({
+          progressNotes: [{ date: new Date().toISOString(), note: 'Clinical assessment' }]
+        })
+      );
+    });
+
+    it('should DENY a nurse from adding an embedded clinical note', async () => {
+      const nurse = testContexts.getNurseHospitalA();
+      await assertFails(
+        nurse.firestore().doc('patients/patient-a').update({
+          progressNotes: [{ date: new Date().toISOString(), note: 'Clinical assessment' }]
+        })
+      );
+    });
+
+    it('should DENY a Data Operator from creating a clinical note subdocument', async () => {
+      const operator = testContexts.getDataOperatorHospitalA();
+      await assertFails(
+        operator.firestore().collection('patients/patient-a/clinicalNotes').add({
+          note: 'Clinical assessment',
+          createdAt: new Date()
+        })
+      );
+    });
+
+    it('should DENY an explicitly disabled staff account even with a valid token', async () => {
+      await seedTestData({
+        users: [{
+          id: 'operator-a-222',
+          email: 'operator@hospital-a.com',
+          role: 'Data Operator',
+          institutionId: 'hospital-a',
+          enabled: false
+        }]
+      });
+
+      const operator = testContexts.getDataOperatorHospitalA();
+      await assertFails(
+        operator.firestore().doc('patients/patient-a').get()
       );
     });
   });
@@ -422,9 +572,9 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
       });
     });
 
-    it('should ALLOW authenticated user to read superAdmins (for role check)', async () => {
+    it('should DENY non-super-admins from reading superAdmins', async () => {
       const doctor = testContexts.getDoctorHospitalA();
-      await assertSucceeds(
+      await assertFails(
         doctor.firestore().doc('superAdmins/super@neolink.com').get()
       );
     });

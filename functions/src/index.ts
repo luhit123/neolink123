@@ -1,40 +1,26 @@
 import * as functions from 'firebase-functions';
-import * as admin from 'firebase-admin';
 import fetch from 'node-fetch';
 import { enforceUserRateLimit } from './rateLimit';
-
-// Initialize Firebase Admin
-admin.initializeApp();
 
 // ============================================================================
 // REGION CONFIGURATION - MUST MATCH CLIENT (firebaseConfig.ts)
 // ============================================================================
 const FUNCTION_REGION = 'asia-southeast1'; // Singapore - matches database region
 
-// Export Enterprise Authentication Functions
+// Export account administration and sanitized profile functions
 export {
   createSecureUser,
-  authenticateUser,
-  migrateUserPassword,
-  bulkMigratePasswords,
-  changePassword,
+  getAuthenticatedProfile,
   getAuthAuditLogs,
-  initializeUserPassword,
+  listInstitutionStaff,
+  createInstitutionStaffAccount,
+  updateInstitutionStaffAccount,
+  deleteInstitutionStaffAccount,
 } from './auth';
 // SECURITY: `autoFixPasswords` and `syncUsersToFirebaseAuth` were unauthenticated
 // onRequest endpoints that could set/reset credentials for any account (including
 // SuperAdmins) — a full account-takeover vector. They have been removed. One-off
 // migrations must be run locally via the Admin SDK, never exposed as a deployed HTTP endpoint.
-
-// Export Scalable User Lookup Functions & Triggers
-export {
-  migrateAllUsersToLookup,
-  onOfficialWrite,
-  onApprovedUserWrite,
-  onInstitutionWrite,
-  onDistrictAdminWrite,
-  onSuperAdminWrite,
-} from './userLookup';
 
 const RUNPOD_API_KEY = process.env.RUNPOD_API_KEY;
 const MEDASR_ENDPOINT_ID = process.env.MEDASR_ENDPOINT_ID || 'tiv2evbbzqxdkg';
@@ -73,7 +59,8 @@ export const medAsrTranscribe = functions.region(FUNCTION_REGION).https.onCall(a
 
   const { audio } = data;
 
-  if (!audio || typeof audio !== 'string') {
+  if (!audio || typeof audio !== 'string' || audio.length % 4 !== 0 ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(audio)) {
     throw new functions.https.HttpsError(
       'invalid-argument',
       'Audio data is required'
@@ -145,7 +132,7 @@ export const medAsrTranscribe = functions.region(FUNCTION_REGION).https.onCall(a
         const output = statusData.output;
         if (output) {
           const transcription = output.transcription || output.text || output.transcript || '';
-          console.log(`MedASR completed: ${transcription.substring(0, 100)}...`);
+          console.log(`MedASR completed for job: ${jobId}`);
           return { transcription, jobId };
         }
         throw new Error('No transcription in response');
@@ -163,10 +150,7 @@ export const medAsrTranscribe = functions.region(FUNCTION_REGION).https.onCall(a
 
   } catch (error: any) {
     console.error('MedASR error:', error);
-    throw new functions.https.HttpsError(
-      'internal',
-      `Transcription failed: ${error.message}`
-    );
+    throw new functions.https.HttpsError('internal', 'Transcription failed');
   }
 });
 
@@ -182,16 +166,15 @@ export const healthCheck = functions.region(FUNCTION_REGION).https.onRequest((re
 /**
  * Authentication System Status
  * Lightweight liveness probe. Previously this UNAUTHENTICATED endpoint leaked
- * internal config (bcrypt rounds, rate-limit thresholds, lookup-table size, and
- * the timestamp of the last auth activity) to anyone on the internet — useful
- * reconnaissance for an attacker. It now returns only liveness.
+ * internal configuration and authentication implementation details to anyone
+ * on the internet. It now returns only liveness.
  */
 export const authSystemStatus = functions.region(FUNCTION_REGION).https.onRequest(async (req, res) => {
   res.json({ status: 'ok' });
 });
 
 // Export AI Proxy Functions
-export { geminiProxy, openaiProxy } from './aiProxy';
+export { geminiProxy, openaiProxy, generateFastClinicalNote } from './aiProxy';
 
 // Export STT Proxy Functions
 export {
@@ -201,29 +184,4 @@ export {
   getElevenLabsStreamKey,
 } from './sttProxy';
 
-/**
- * Verify Authentication Mode (Callable)
- * Can be called from client to verify enterprise auth is working
- */
-export const verifyAuthMode = functions.region(FUNCTION_REGION).https.onCall(async (data, context) => {
-  // SECURITY: only reflect the CALLER's own claims; require authentication and do
-  // not disclose lookup-table size or other internal counts to arbitrary callers.
-  if (!context.auth) {
-    throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
-  }
-
-  return {
-    authMode: 'ENTERPRISE',
-    authenticated: true,
-    user: {
-      uid: context.auth.uid,
-      email: context.auth.token.email,
-      role: context.auth.token.role || null,
-      customClaims: {
-        role: context.auth.token.role || null,
-        institutionId: context.auth.token.institutionId || null,
-        userID: context.auth.token.userID || null,
-      },
-    },
-  };
-});
+export { medGemmaProxy } from './medGemmaProxy';

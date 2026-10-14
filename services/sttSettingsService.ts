@@ -153,16 +153,14 @@ export const getProviderDisplayName = (provider: STTProvider): string => {
 export const getProviderStatus = (provider: STTProvider): { configured: boolean; reason?: string } => {
   switch (provider) {
     case 'deepgram':
-      const deepgramKey = import.meta.env.VITE_DEEPGRAM_API_KEY;
       return {
-        configured: !!deepgramKey,
-        reason: !deepgramKey ? 'VITE_DEEPGRAM_API_KEY not set in environment' : undefined
+        configured: true,
+        reason: undefined
       };
     case 'fasterWhisper':
-      const runpodKey = import.meta.env.VITE_RUNPOD_API_KEY;
       return {
-        configured: !!runpodKey,
-        reason: !runpodKey ? 'VITE_RUNPOD_API_KEY not set in environment' : undefined
+        configured: true,
+        reason: undefined
       };
     default:
       return { configured: false, reason: 'Unknown provider' };

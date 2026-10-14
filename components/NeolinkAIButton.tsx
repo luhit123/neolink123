@@ -58,7 +58,7 @@ const NeolinkAIButton: React.FC<NeolinkAIButtonProps> = ({
             {/* NeolinkAI Button - Mobile optimized */}
             <button
                 onClick={handleClick}
-                className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-violet-500 to-purple-600 text-white px-2 sm:px-3 py-1 sm:py-1.5 rounded-md sm:rounded-lg hover:from-violet-600 hover:to-purple-700 transition-all font-semibold text-[10px] sm:text-xs shadow-md"
+                className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-sky-500 to-cyan-600 text-white px-2 sm:px-3 py-1 sm:py-1.5 rounded-md sm:rounded-lg hover:from-sky-600 hover:to-cyan-700 transition-all font-semibold text-[10px] sm:text-xs shadow-md shadow-sky-500/25"
                 title="Get AI explanation for this chart"
             >
                 <span className="text-xs sm:text-sm">✨</span>
@@ -77,12 +77,12 @@ const NeolinkAIButton: React.FC<NeolinkAIButtonProps> = ({
                         onClick={e => e.stopPropagation()}
                     >
                         {/* Header - Compact on mobile */}
-                        <div className="bg-gradient-to-r from-violet-500 to-purple-600 px-4 sm:px-5 py-3 sm:py-4 flex items-center justify-between">
+                        <div className="bg-gradient-to-r from-sky-500 to-cyan-600 px-4 sm:px-5 py-3 sm:py-4 flex items-center justify-between">
                             <div className="flex items-center gap-2 min-w-0">
                                 <span className="text-xl sm:text-2xl">✨</span>
                                 <div className="min-w-0">
                                     <h3 className="text-white font-bold text-base sm:text-lg">NeolinkAI</h3>
-                                    <p className="text-violet-100 text-[10px] sm:text-xs truncate max-w-[200px] sm:max-w-none">{chartTitle}</p>
+                                    <p className="text-sky-100 text-[10px] sm:text-xs truncate max-w-[200px] sm:max-w-none">{chartTitle}</p>
                                 </div>
                             </div>
                             <button
@@ -97,7 +97,7 @@ const NeolinkAIButton: React.FC<NeolinkAIButtonProps> = ({
                         <div className="p-4 sm:p-5 overflow-y-auto max-h-[55vh] sm:max-h-[50vh]">
                             {loading ? (
                                 <div className="flex flex-col items-center justify-center py-8 sm:py-10">
-                                    <div className="animate-spin rounded-full h-10 w-10 sm:h-12 sm:w-12 border-4 border-purple-200 border-t-purple-600 mb-3 sm:mb-4"></div>
+                                    <div className="animate-spin rounded-full h-10 w-10 sm:h-12 sm:w-12 border-4 border-sky-200 border-t-sky-600 mb-3 sm:mb-4"></div>
                                     <p className="text-slate-600 dark:text-slate-300 font-medium text-sm sm:text-base">Analyzing chart data...</p>
                                     <p className="text-slate-400 text-xs sm:text-sm">NeolinkAI is generating insights</p>
                                 </div>

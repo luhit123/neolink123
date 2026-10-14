@@ -24,7 +24,7 @@ interface ChartsCardProps {
 
 type ChartType = 'causes' | 'units' | 'trend';
 
-const COLORS = ['#0EA5E9', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444', '#EC4899'];
+const COLORS = ['#0EA5E9', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444', '#0EA5E9'];
 
 const ChartsCard: React.FC<ChartsCardProps> = ({ deceasedPatients }) => {
   const [activeChart, setActiveChart] = useState<ChartType>('causes');
@@ -210,7 +210,7 @@ const ChartsCard: React.FC<ChartsCardProps> = ({ deceasedPatients }) => {
     <AnalyticsCard
       title="Charts & Trends"
       subtitle="Visual mortality analysis"
-      headerGradient="from-purple-600 to-indigo-700"
+      headerGradient="from-sky-600 to-cyan-700"
       icon={
         <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
@@ -237,8 +237,8 @@ const ChartsCard: React.FC<ChartsCardProps> = ({ deceasedPatients }) => {
           <div className="text-lg font-bold text-blue-600">{chartData.causes.length}</div>
           <div className="text-xs text-slate-600">Unique Causes</div>
         </div>
-        <div className="bg-purple-50 rounded-xl p-3 text-center">
-          <div className="text-lg font-bold text-purple-600">{chartData.units.length}</div>
+        <div className="bg-sky-50 rounded-xl p-3 text-center">
+          <div className="text-lg font-bold text-sky-600">{chartData.units.length}</div>
           <div className="text-xs text-slate-600">Units</div>
         </div>
         <div className="bg-emerald-50 rounded-xl p-3 text-center">

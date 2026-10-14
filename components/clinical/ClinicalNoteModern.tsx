@@ -288,7 +288,7 @@ const ClinicalNoteModern: React.FC<ClinicalNoteModernProps> = ({
   return (
     <div className="space-y-4 pb-20">
       {/* Header with Voice Scribe CTA */}
-      <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 rounded-2xl p-4 text-white shadow-xl">
+      <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-sky-500 rounded-2xl p-4 text-white shadow-xl">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold flex items-center gap-2">

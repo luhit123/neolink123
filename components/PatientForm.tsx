@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import SimpleDateTimeInput from './forms/SimpleDateTimeInput';
-import { Patient, Unit, AgeUnit, UserRole, ProgressNote, AdmissionType, Category, PlaceOfDelivery, ModeOfTransport, ModeOfDelivery, AdmissionIndication, BloodGroup, MaternalRiskFactor, MaternalHistory, MultipleBirthType } from '../types';
+import { Patient, Unit, AgeUnit, UserRole, ProgressNote, AdmissionType, Category, PlaceOfDelivery, ModeOfTransport, ModeOfDelivery, AdmissionIndication, BloodGroup, MaternalRiskFactor, MaternalHistory, MultipleBirthType, ViralMarkerStatus } from '../types';
 import { XIcon, PlusIcon, TrashIcon } from './common/Icons';
 import ReferralForm from './ReferralForm';
 import AddressInput, { AddressData } from './forms/AddressInput';
@@ -45,7 +45,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
   doctors = []
 }) => {
   const isNurse = userRole === UserRole.Nurse;
-  const isDoctor = userRole === UserRole.Doctor || userRole === UserRole.Admin;
+  const isDataOperator = userRole === UserRole.DataOperator;
+  const isDataEntryRole = isNurse || isDataOperator;
+  const isDoctor = userRole === UserRole.Doctor || userRole === UserRole.Admin || userRole === UserRole.SuperAdmin;
 
   const [showReferralForm, setShowReferralForm] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -118,7 +120,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
     category: undefined as any, // User must select - no default
     institutionId,
     institutionName,
-    isDraft: isNurse,
+    isDraft: isDataEntryRole,
     createdBy: userRole,
     createdByEmail: userEmail,
     createdByName: userName || userEmail,
@@ -162,6 +164,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
     dischargeDetails: false,
     readmission: false
   });
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
 
   const toggleSection = (section: keyof typeof expandedSections) => {
     setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
@@ -176,6 +179,18 @@ const PatientForm: React.FC<PatientFormProps> = ({
       });
     }
   }, [patientToEdit]);
+
+  // Lock page scroll so the form does not create blank overscroll below on mobile
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previousOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.documentElement.style.overscrollBehavior = previousOverscroll;
+    };
+  }, []);
 
   // Update unit if defaultUnit changes (for new patients)
   useEffect(() => {
@@ -237,7 +252,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
   // Auto-update diagnosis when customIndication changes
   useEffect(() => {
-    if ((patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && !isNurse) {
+    if ((patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && !isDataEntryRole) {
       const diagnosisParts = [...(patient.indicationsForAdmission || [])];
       if (patient.customIndication && patient.customIndication.trim()) {
         diagnosisParts.push(patient.customIndication.trim());
@@ -249,7 +264,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
         setPatient(prev => ({ ...prev, diagnosis: newDiagnosis }));
       }
     }
-  }, [patient.customIndication, patient.indicationsForAdmission, patient.unit, isNurse]);
+  }, [patient.customIndication, patient.indicationsForAdmission, patient.unit, isDataEntryRole]);
 
   // Auto-calculate EDD from LMP and Gestational Age from LMP + DOB
   useEffect(() => {
@@ -958,7 +973,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
     }
 
     // Validate indications for NICU/SNCU (indications auto-populate diagnosis)
-    if ((patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && !isNurse) {
+    if ((patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && !isDataEntryRole) {
       if (!patient.indicationsForAdmission || patient.indicationsForAdmission.length === 0) {
         alert('Please select at least one indication for admission');
         return;
@@ -966,7 +981,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
       // Diagnosis will be auto-populated from indications
     } else {
       // For other units, diagnosis is required and manual
-      if (!isNurse && !patient.diagnosis) {
+      if (!isDataEntryRole && !patient.diagnosis) {
         alert('Please enter a primary diagnosis');
         return;
       }
@@ -978,60 +993,168 @@ const PatientForm: React.FC<PatientFormProps> = ({
   const canEditSensitiveFields = userRole === UserRole.Admin || userRole === UserRole.Doctor;
 
   return (
-    <div className="w-full h-screen bg-slate-100 flex flex-col overflow-hidden">
-      <div className="w-full mx-auto px-2 py-2 sm:px-4 sm:py-3 lg:px-8 lg:py-4 lg:max-w-7xl flex-1 flex flex-col min-h-0">
-        {/* Header - Compact */}
-        <div className="bg-white rounded-lg shadow-md border-2 border-blue-300 p-2 sm:p-3 mb-2 flex-shrink-0">
-          <div className="flex justify-between items-center">
-            <div className="flex-1">
-              <h1 className="text-xl sm:text-2xl font-bold text-blue-900">{patientToEdit ? 'Edit Patient Record' : 'Add New Patient'}</h1>
-              {isNurse && <p className="text-xs text-blue-600">Enter basic patient information. Doctor will complete the diagnosis.</p>}
-              {patient.isDraft && isDoctor && <p className="text-xs text-amber-600">⚠️ Draft record - Please complete diagnosis and notes</p>}
+    <div className="fixed inset-0 z-[80] flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden overscroll-none neolink-app">
+      <div className="mx-auto flex h-full w-full min-h-0 max-w-5xl flex-1 flex-col px-2 py-2 sm:px-5 sm:py-4 lg:px-8">
+        {/* Compact header — extras open in a full modal on all devices */}
+        <div className="mb-2 flex-shrink-0 rounded-2xl border border-sky-100 bg-white px-3 py-2.5 shadow-sm sm:mb-3 sm:px-5 sm:py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-xl">
+                {patientToEdit ? 'Edit patient' : 'New admission'}
+              </h1>
+              <p className="truncate text-xs text-slate-500">
+                {patient.unit}
+                {patient.isDraft ? ' · Draft' : ''}
+              </p>
             </div>
-            {/* Form Timer */}
-            <div className="flex items-center gap-3">
-              <FormTimer
-                isRunning={isTimerRunning}
-                onTimeUpdate={setElapsedSeconds}
-                label="Entry Time"
-              />
+
+            <div className="flex flex-shrink-0 items-center gap-1.5">
               <button
+                type="button"
+                onClick={() => setShowHeaderMenu(true)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-700 transition hover:bg-sky-100"
+                aria-label="More options"
+                aria-expanded={showHeaderMenu}
+              >
+                <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+                  <circle cx="12" cy="5" r="1.75" />
+                  <circle cx="12" cy="12" r="1.75" />
+                  <circle cx="12" cy="19" r="1.75" />
+                </svg>
+              </button>
+              <button
+                type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 rounded-lg text-white bg-blue-600 hover:bg-blue-700 transition-colors font-semibold flex items-center gap-1 shadow-md text-sm"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-sky-100 bg-sky-50 px-3 text-sm font-semibold text-sky-700 transition hover:bg-sky-100"
+                aria-label="Close"
               >
                 <XIcon className="w-4 h-4" />
-                Close
+                <span className="hidden sm:inline">Close</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* NTID Search for Readmission - Only show for new patients */}
+        {/* More options modal — full content on phone / tablet / desktop */}
+        {showHeaderMenu && (
+          <div className="fixed inset-0 z-[120] flex items-end justify-center sm:items-center sm:p-6">
+            <button
+              type="button"
+              className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px]"
+              aria-label="Close menu"
+              onClick={() => setShowHeaderMenu(false)}
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="admission-more-title"
+              className="relative z-10 flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-sky-100 bg-white shadow-2xl sm:rounded-3xl"
+            >
+              <div className="flex flex-shrink-0 items-start justify-between gap-3 border-b border-sky-100 px-5 py-4">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Admission</p>
+                  <h2 id="admission-more-title" className="mt-1 text-lg font-bold text-slate-900">
+                    More options
+                  </h2>
+                  <p className="mt-0.5 text-sm text-slate-500">Timer, tips, and readmission tools</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHeaderMenu(false)}
+                  className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-700 hover:bg-sky-100"
+                  aria-label="Close"
+                >
+                  <XIcon className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+                <div className="rounded-2xl border border-sky-100 bg-sky-50/60 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Entry time</p>
+                  <div className="mt-2">
+                    <FormTimer
+                      isRunning={isTimerRunning}
+                      onTimeUpdate={setElapsedSeconds}
+                      label="Entry time"
+                    />
+                  </div>
+                </div>
+
+                {isDataEntryRole && (
+                  <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+                    Enter core details. A doctor completes diagnosis before final save.
+                  </div>
+                )}
+
+                {patient.isDraft && isDoctor && (
+                  <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+                    Draft record — complete diagnosis and notes before saving.
+                  </div>
+                )}
+
+                {!patientToEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedSections((prev) => ({ ...prev, readmission: true }));
+                      setShowHeaderMenu(false);
+                    }}
+                    className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-sky-100 bg-white px-4 py-4 text-left shadow-sm transition hover:border-sky-300 hover:bg-sky-50"
+                  >
+                    <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-sky-500 text-white">
+                      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                      </svg>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold text-slate-900">Readmission lookup (NTID)</span>
+                      <span className="mt-0.5 block text-xs text-slate-500">
+                        Auto-fill previous birth history, address, and contacts
+                      </span>
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-shrink-0 border-t border-sky-100 px-5 py-3 safe-area-bottom">
+                <button
+                  type="button"
+                  onClick={() => setShowHeaderMenu(false)}
+                  className="w-full rounded-xl bg-sky-500 px-4 py-3 text-sm font-semibold text-white hover:bg-sky-600"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* NTID Search — desktop always available; phone only when opened from ⋮ */}
         {!patientToEdit && (
-          <div className="bg-white rounded-lg shadow-md border-2 border-blue-300 mb-2 overflow-hidden flex-shrink-0">
+          <div className={`mb-2 overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm flex-shrink-0 sm:mb-3 ${expandedSections.readmission ? 'block' : 'hidden sm:block'}`}>
             <button
               type="button"
               onClick={() => toggleSection('readmission')}
-              className="w-full px-3 py-2 flex items-center justify-between bg-slate-50 hover:bg-slate-100 transition-colors"
+              className="flex w-full items-center justify-between bg-sky-50/60 px-4 py-2.5 transition-colors hover:bg-sky-50 sm:py-3"
             >
               <div className="flex items-center gap-2">
-                <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="h-4 w-4 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
-                <h3 className="text-base font-bold text-blue-900">Readmission Lookup (NTID)</h3>
+                <h3 className="text-sm font-bold text-slate-900">Readmission lookup (NTID)</h3>
               </div>
-              <svg className={`w-4 h-4 text-blue-600 transition-transform ${expandedSections.readmission ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className={`h-4 w-4 text-sky-600 transition-transform ${expandedSections.readmission ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
               </svg>
             </button>
 
             {expandedSections.readmission && (
-              <div className="p-3 sm:p-4 border-t-2 border-blue-100">
-                <p className="text-sm text-gray-600 mb-3">
-                  For readmissions, enter the child's NTID to auto-fill previous details (birth history, address, contacts).
+              <div className="border-t border-sky-100 p-3 sm:p-4">
+                <p className="mb-3 hidden text-sm text-slate-500 sm:block">
+                  For readmissions, enter the child's NTID to auto-fill previous birth history, address, and contacts.
                 </p>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="flex-1 relative">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="relative flex-1">
                     <input
                       type="text"
                       value={ntidSearch}
@@ -1039,12 +1162,12 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         setNtidSearch(e.target.value.toUpperCase());
                         setNtidError('');
                       }}
-                      placeholder="Enter NTID (e.g., GMC2025010001)"
-                      className="w-full px-4 py-2 bg-white border-2 border-blue-600 rounded-lg text-black font-mono placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      placeholder="NTID (e.g., GMC2025010001)"
+                      className="w-full rounded-xl border border-sky-200 bg-white px-4 py-2.5 font-mono text-slate-900 placeholder-slate-400 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
                     />
                     {ntidSearching && (
                       <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                        <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                        <div className="h-5 w-5 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
                       </div>
                     )}
                   </div>
@@ -1052,27 +1175,21 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     type="button"
                     onClick={handleNtidSearch}
                     disabled={ntidSearching || !ntidSearch.trim()}
-                    className="px-6 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="rounded-xl bg-sky-500 px-5 py-2.5 font-semibold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Search
                   </button>
                 </div>
                 {ntidError && (
-                  <p className="text-sm text-red-600 mt-2 font-medium">{ntidError}</p>
+                  <p className="mt-2 text-sm font-medium text-red-600">{ntidError}</p>
                 )}
                 {ntidSearchResult && (
-                  <div className="mt-3 p-3 bg-green-50 border-2 border-green-400 rounded-lg">
-                    <p className="text-green-800 font-bold flex items-center gap-2">
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      Patient Found! Form auto-filled.
+                  <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    <p className="font-semibold text-emerald-800">
+                      Patient found — form auto-filled
                     </p>
-                    <p className="text-sm text-green-700 mt-1">
-                      <strong>{ntidSearchResult.name}</strong> - Last admission: {new Date(ntidSearchResult.admissionDate).toLocaleDateString()}
-                    </p>
-                    <p className="text-xs text-green-600 mt-1">
-                      Birth history, address, and contact details have been copied. Please update admission details for this visit.
+                    <p className="mt-1 text-sm text-emerald-700">
+                      <strong>{ntidSearchResult.name}</strong> — last admission: {new Date(ntidSearchResult.admissionDate).toLocaleDateString()}
                     </p>
                   </div>
                 )}
@@ -1081,38 +1198,45 @@ const PatientForm: React.FC<PatientFormProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSaveComplete} className="flex-1 flex flex-col min-h-0">
-          {/* Step Progress Indicator - Compact and fixed at top */}
-          <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-2 rounded-t-lg shadow-md flex-shrink-0">
-            <div className="flex items-center justify-between text-white mb-1.5">
-              <span className="font-bold text-sm">Step {currentStep} of {totalSteps}</span>
-              <span className="text-xs opacity-90">{stepTitles[currentStep - 1]}</span>
+        <form onSubmit={handleSaveComplete} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm">
+          {/* Step Progress — slim on phone */}
+          <div className="flex-shrink-0 border-b border-sky-100 bg-white px-3 py-2 sm:px-5 sm:py-3">
+            <div className="mb-1.5 flex items-center justify-between gap-2 sm:mb-2.5">
+              <p className="text-xs font-semibold text-slate-700 sm:text-sm sm:font-bold sm:text-slate-900">
+                <span className="sm:hidden">{currentStep}/{totalSteps}</span>
+                <span className="hidden sm:inline">Step {currentStep} of {totalSteps}</span>
+              </p>
+              <span className="truncate rounded-full border border-sky-100 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 sm:px-3 sm:py-1 sm:text-xs">
+                {stepTitles[currentStep - 1]}
+              </span>
             </div>
-            <div className="flex gap-0.5">
-              {stepTitles.map((_, idx) => (
-                <div key={idx} className={`flex-1 h-1.5 rounded-full transition-all ${idx + 1 <= currentStep ? 'bg-white' : 'bg-white/30'}`} />
+            <div className="flex gap-1 sm:gap-1.5">
+              {stepTitles.map((title, idx) => (
+                <div key={title} className="flex-1" title={title}>
+                  <div className={`h-1 rounded-full transition-all sm:h-1.5 ${idx + 1 <= currentStep ? 'bg-sky-500' : 'bg-sky-100'}`} />
+                </div>
               ))}
             </div>
           </div>
 
-          {/* Step Content - Scrollable area with proper height constraint */}
-          <div className="flex-1 overflow-y-auto min-h-0 p-2 sm:p-3 space-y-2 sm:space-y-3">
+          {/* Step Content — only this region scrolls */}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-5">
 
             {/* STEP 1: Admission & Birth Details Section */}
             {currentStep === 1 && (
-              <div className="bg-white rounded-lg sm:rounded-xl border-2 border-blue-300 overflow-hidden shadow-md">
+              <div className="bg-white rounded-2xl border border-sky-100 overflow-hidden shadow-sm">
                 <button
                   type="button"
                   onClick={() => toggleSection('admissionDetails')}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 flex items-center justify-between bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 transition-colors"
+                  className="w-full px-4 sm:px-5 py-3 flex items-center justify-between bg-slate-50/80 hover:bg-sky-50 transition-colors border-b border-sky-100"
                 >
                   <div className="flex items-center gap-3">
-                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                     </svg>
-                    <h3 className="text-lg font-bold text-white">Admission & Birth Details</h3>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">Admission & Birth Details</h3>
                   </div>
-                  <svg className={`w-5 h-5 text-white transition-transform ${expandedSections.admissionDetails ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className={`w-5 h-5 text-sky-600 transition-transform ${expandedSections.admissionDetails ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
@@ -1121,14 +1245,14 @@ const PatientForm: React.FC<PatientFormProps> = ({
                   <div className="p-4 space-y-6">
                     {/* Multiple Birth Selection - Only show for NICU/SNCU and when not editing */}
                     {(patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && !patientToEdit && (
-                      <div className="bg-gradient-to-r from-pink-50 to-blue-50 border-2 border-pink-200 rounded-xl p-4">
+                      <div className="bg-sky-50/70 border border-sky-100 rounded-xl p-4">
                         <div className="flex items-center gap-2 mb-3">
-                          <svg className="w-5 h-5 text-pink-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <svg className="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                           </svg>
-                          <label className="text-sm font-bold text-pink-800">Multiple Birth?</label>
+                          <label className="text-sm font-bold text-sky-800">Multiple Birth?</label>
                           {isMultipleBirth && (
-                            <span className="ml-auto bg-pink-600 text-white text-xs px-2 py-1 rounded-full font-bold">
+                            <span className="ml-auto bg-sky-600 text-white text-xs px-2 py-1 rounded-full font-bold">
                               Baby {currentBabyNumber} of {totalBabies} ({getBabyLabel(currentBabyNumber, multipleBirthType)})
                             </span>
                           )}
@@ -1154,21 +1278,21 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               }}
                               disabled={currentBabyNumber > 1}
                               className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${multipleBirthType === type
-                                ? 'bg-pink-600 text-white shadow-lg scale-105'
-                                : 'bg-white text-pink-700 border-2 border-pink-300 hover:border-pink-500'
+                                ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
+                                : 'bg-white text-sky-700 border border-sky-200 hover:border-sky-500'
                                 } ${currentBabyNumber > 1 ? 'opacity-50 cursor-not-allowed' : ''}`}
                             >
-                              {type === MultipleBirthType.Single ? '👶 Single' :
-                                type === MultipleBirthType.Twins ? '👶👶 Twins' :
-                                  type === MultipleBirthType.Triplets ? '👶👶👶 Triplets' :
-                                    type === MultipleBirthType.Quadruplets ? '👶×4 Quadruplets' : '👶×5+ Quintuplets+'}
+                              {type === MultipleBirthType.Single ? 'Single' :
+                                type === MultipleBirthType.Twins ? 'Twins' :
+                                  type === MultipleBirthType.Triplets ? 'Triplets' :
+                                    type === MultipleBirthType.Quadruplets ? 'Quadruplets' : 'Quintuplets+'}
                             </button>
                           ))}
                         </div>
 
                         {/* Which baby is being admitted - shown when multiple birth selected */}
                         {isMultipleBirth && currentBabyNumber === 1 && (
-                          <div className="mt-4 p-3 bg-white rounded-lg border-2 border-blue-200">
+                          <div className="mt-4 p-3 bg-white rounded-lg border border-sky-100">
                             <label className="block text-sm font-semibold text-slate-700 mb-2">
                               Which baby is being admitted first?
                             </label>
@@ -1179,7 +1303,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                   type="button"
                                   onClick={() => setCurrentBabyNumber(num)}
                                   className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${currentBabyNumber === num
-                                    ? 'bg-blue-600 text-white shadow-lg'
+                                    ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
                                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                                     }`}
                                 >
@@ -1187,7 +1311,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 </button>
                               ))}
                             </div>
-                            <p className="text-xs text-blue-600 mt-2">
+                            <p className="text-xs text-sky-600 mt-2">
                               Select which baby from the multiple birth is being admitted. E.g., if Twin 2 is admitted first, select Twin 2.
                             </p>
                           </div>
@@ -1195,7 +1319,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                         {/* How many babies to admit - shown when multiple birth selected */}
                         {isMultipleBirth && (
-                          <div className="mt-4 p-3 bg-white rounded-lg border-2 border-pink-200">
+                          <div className="mt-4 p-3 bg-white rounded-lg border border-sky-100">
                             <label className="block text-sm font-semibold text-slate-700 mb-2">
                               How many babies to admit in total?
                               <span className="text-slate-500 font-normal ml-1">(if any deceased/stillborn)</span>
@@ -1207,7 +1331,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                   type="button"
                                   onClick={() => setBabiesToAdmit(num)}
                                   className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${babiesToAdmit === num
-                                    ? 'bg-pink-600 text-white shadow-lg'
+                                    ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
                                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                                     }`}
                                 >
@@ -1223,7 +1347,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                           </div>
                         )}
                         {isMultipleBirth && babiesToAdmit > 1 && (
-                          <p className="text-xs text-pink-700 mt-2">
+                          <p className="text-xs text-sky-700 mt-2">
                             <strong>Tip:</strong> After saving {getBabyLabel(currentBabyNumber, multipleBirthType)}, you'll be prompted to add the next baby with mother's details auto-filled.
                           </p>
                         )}
@@ -1259,25 +1383,25 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                   return updated;
                                 })}
                                 className={`px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 ${patient.admissionType === at
-                                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-200 scale-105'
-                                  : 'bg-white border-2 border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
+                                  ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
+                                  : 'bg-white border border-slate-200 text-slate-700 hover:border-sky-300 hover:bg-sky-50'
                                   }`}
                               >
-                                {at === AdmissionType.Inborn ? '🏥 Inborn' :
-                                  at === AdmissionType.OutbornHealthFacility ? '🚑 Outborn (Health Facility)' :
-                                    '🏠 Outborn (Community)'}
+                                {at === AdmissionType.Inborn ? 'Inborn' :
+                                  at === AdmissionType.OutbornHealthFacility ? 'Outborn (Health Facility)' :
+                                    'Outborn (Community)'}
                               </button>
                             ))}
                           </div>
                           {patient.admissionType === AdmissionType.Inborn && (
-                            <p className="text-xs text-green-600 mt-2 flex items-center gap-1">
+                            <p className="text-xs text-emerald-700 mt-2 flex items-center gap-1">
                               <span>✓</span> Place of delivery will be set to: {institutionName}
                             </p>
                           )}
                         </div>
                       )}
                       <div>
-                        <label htmlFor="admissionDateTime" className="block text-sm font-medium text-slate-700 mb-1">
+                        <label htmlFor="admissionDateTime" className="block text-sm font-medium text-slate-600 mb-1.5">
                           Date and Time of Admission <span className="text-red-400">*</span>
                         </label>
                         <SimpleDateTimeInput
@@ -1290,13 +1414,13 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       </div>
                     </div>
 
-                    <hr className="border-slate-700/50" />
+                    <hr className="border-sky-100" />
 
                     {/* 2. Birth & Weight Info */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {(patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && (
                         <div>
-                          <label htmlFor="dateOfBirth" className="block text-sm font-medium text-slate-700 mb-1">
+                          <label htmlFor="dateOfBirth" className="block text-sm font-medium text-slate-600 mb-1.5">
                             Date and Time of Birth
                           </label>
                           <SimpleDateTimeInput
@@ -1309,10 +1433,10 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         </div>
                       )}
                       <div>
-                        <label htmlFor="age" className="block text-sm font-medium text-slate-700 mb-1">Current Age (Days) <span className="text-red-400">*</span></label>
+                        <label htmlFor="age" className="block text-sm font-medium text-slate-600 mb-1.5">Current Age (Days) <span className="text-red-400">*</span></label>
                         <div className="flex gap-2">
-                          <input type="number" name="age" id="age" value={patient.age} onChange={handleChange} required min="0" step="1" className="w-2/3 px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" readOnly={!!patient.dateOfBirth} />
-                          <span className="w-1/3 px-3 py-2 bg-slate-100 border-2 border-slate-300 rounded-lg text-slate-600 text-sm flex items-center justify-center font-medium">Days</span>
+                          <input type="number" name="age" id="age" value={patient.age} onChange={handleChange} required min="0" step="1" className="w-2/3 px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" readOnly={!!patient.dateOfBirth} />
+                          <span className="w-1/3 px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-slate-600 text-sm flex items-center justify-center font-medium">Days</span>
                         </div>
                         {patient.dateOfBirth && <p className="text-xs text-slate-500 mt-1">Auto-calculated from Date of Birth</p>}
                       </div>
@@ -1321,30 +1445,30 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {(patient.unit === Unit.NICU || patient.unit === Unit.SNCU) ? (
                         <div>
-                          <label htmlFor="birthWeight" className="block text-sm font-medium text-slate-700 mb-1">Birth Weight (Kg)</label>
-                          <input type="number" name="birthWeight" id="birthWeight" value={patient.birthWeight || ''} onChange={handleChange} step="0.001" min="0" className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="e.g., 2.500" />
+                          <label htmlFor="birthWeight" className="block text-sm font-medium text-slate-600 mb-1.5">Birth Weight (Kg)</label>
+                          <input type="number" name="birthWeight" id="birthWeight" value={patient.birthWeight || ''} onChange={handleChange} step="0.001" min="0" className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="e.g., 2.500" />
                         </div>
                       ) : <div></div>}
                       <div>
-                        <label htmlFor="weightOnAdmission" className="block text-sm font-medium text-slate-700 mb-1">Weight on Admission (Kg)</label>
-                        <input type="number" name="weightOnAdmission" id="weightOnAdmission" value={patient.weightOnAdmission || ''} onChange={handleChange} step="0.001" min="0" className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="e.g., 2.500" />
+                        <label htmlFor="weightOnAdmission" className="block text-sm font-medium text-slate-600 mb-1.5">Weight on Admission (Kg)</label>
+                        <input type="number" name="weightOnAdmission" id="weightOnAdmission" value={patient.weightOnAdmission || ''} onChange={handleChange} step="0.001" min="0" className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="e.g., 2.500" />
                       </div>
                     </div>
 
-                    <hr className="border-slate-700/50" />
+                    <hr className="border-sky-100" />
 
                     {/* 3. Delivery Details (NICU Only) */}
                     {(patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <label htmlFor="modeOfDelivery" className="block text-sm font-medium text-slate-700 mb-1">Mode of Delivery</label>
-                          <select name="modeOfDelivery" id="modeOfDelivery" value={patient.modeOfDelivery || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                          <label htmlFor="modeOfDelivery" className="block text-sm font-medium text-slate-600 mb-1.5">Mode of Delivery</label>
+                          <select name="modeOfDelivery" id="modeOfDelivery" value={patient.modeOfDelivery || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20">
                             <option value="">Select Mode</option>
                             {Object.values(ModeOfDelivery).map(m => <option key={m} value={m}>{m}</option>)}
                           </select>
                         </div>
                         <div>
-                          <label htmlFor="placeOfDelivery" className="block text-sm font-medium text-slate-700 mb-1">
+                          <label htmlFor="placeOfDelivery" className="block text-sm font-medium text-slate-600 mb-1.5">
                             Place of Delivery {patient.admissionType === AdmissionType.Inborn && <span className="text-xs text-green-400">(Auto-filled)</span>}
                           </label>
                           <select
@@ -1353,7 +1477,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             value={patient.placeOfDelivery || ''}
                             onChange={handleChange}
                             disabled={patient.admissionType === AdmissionType.Inborn}
-                            className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                            className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 disabled:opacity-60 disabled:cursor-not-allowed"
                           >
                             <option value="">Select Place</option>
                             {Object.values(PlaceOfDelivery).map(p => <option key={p} value={p}>{p}</option>)}
@@ -1364,7 +1488,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     {(patient.placeOfDelivery === PlaceOfDelivery.PrivateHospital || patient.placeOfDelivery === PlaceOfDelivery.GovernmentHospital) && (
                       <div>
-                        <label htmlFor="placeOfDeliveryName" className="block text-sm font-medium text-slate-700 mb-1">
+                        <label htmlFor="placeOfDeliveryName" className="block text-sm font-medium text-slate-600 mb-1.5">
                           Hospital Name {patient.admissionType === AdmissionType.Inborn && <span className="text-xs text-green-400">(Auto-filled)</span>}
                         </label>
                         <input
@@ -1374,7 +1498,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                           value={patient.placeOfDeliveryName || ''}
                           onChange={handleChange}
                           disabled={patient.admissionType === AdmissionType.Inborn}
-                          className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                          className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 disabled:opacity-60 disabled:cursor-not-allowed"
                           placeholder="Enter hospital name"
                         />
                       </div>
@@ -1385,8 +1509,8 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     {(patient.unit === Unit.NICU || patient.unit === Unit.SNCU) && (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <label htmlFor="modeOfTransport" className="block text-sm font-medium text-slate-700 mb-1">Mode of Transport</label>
-                          <select name="modeOfTransport" id="modeOfTransport" value={patient.modeOfTransport || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                          <label htmlFor="modeOfTransport" className="block text-sm font-medium text-slate-600 mb-1.5">Mode of Transport</label>
+                          <select name="modeOfTransport" id="modeOfTransport" value={patient.modeOfTransport || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20">
                             <option value="">Select Mode</option>
                             {Object.values(ModeOfTransport).map(m => <option key={m} value={m}>{m}</option>)}
                           </select>
@@ -1395,12 +1519,12 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         {(patient.admissionType === AdmissionType.OutbornHealthFacility || patient.admissionType === AdmissionType.OutbornCommunity) && (
                           <div className="space-y-4 md:col-span-2 md:space-y-0 md:grid md:grid-cols-2 md:gap-4">
                             <div>
-                              <label htmlFor="referringHospital" className="block text-sm font-medium text-slate-700 mb-1">Referred From (Hospital/Facility)</label>
-                              <input type="text" name="referringHospital" id="referringHospital" value={patient.referringHospital || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Name of referring hospital or facility" />
+                              <label htmlFor="referringHospital" className="block text-sm font-medium text-slate-600 mb-1.5">Referred From (Hospital/Facility)</label>
+                              <input type="text" name="referringHospital" id="referringHospital" value={patient.referringHospital || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Name of referring hospital or facility" />
                             </div>
                             <div>
-                              <label htmlFor="referringDistrict" className="block text-sm font-medium text-slate-700 mb-1">Referring District</label>
-                              <input type="text" name="referringDistrict" id="referringDistrict" value={patient.referringDistrict || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="District name" />
+                              <label htmlFor="referringDistrict" className="block text-sm font-medium text-slate-600 mb-1.5">Referring District</label>
+                              <input type="text" name="referringDistrict" id="referringDistrict" value={patient.referringDistrict || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="District name" />
                             </div>
                           </div>
                         )}
@@ -1413,19 +1537,19 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
             {/* STEP 2: Administrative & Demographic Information Section */}
             {currentStep === 2 && (
-              <div className="bg-white rounded-lg sm:rounded-xl border-2 border-blue-300 shadow-md overflow-hidden">
+              <div className="bg-white rounded-2xl border border-sky-100 overflow-hidden shadow-sm">
                 <button
                   type="button"
                   onClick={() => toggleSection('demographics')}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 flex items-center justify-between bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 transition-colors"
+                  className="w-full px-4 sm:px-5 py-3 flex items-center justify-between bg-slate-50/80 hover:bg-sky-50 transition-colors border-b border-sky-100"
                 >
                   <div className="flex items-center gap-3">
-                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                     </svg>
-                    <h3 className="text-lg font-bold text-white">Administrative & Demographic Information</h3>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">Patient & Demographics</h3>
                   </div>
-                  <svg className={`w-5 h-5 text-white transition-transform ${expandedSections.demographics ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className={`w-5 h-5 text-sky-600 transition-transform ${expandedSections.demographics ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
@@ -1434,38 +1558,38 @@ const PatientForm: React.FC<PatientFormProps> = ({
                   <div className="p-2 sm:p-4 space-y-3 sm:space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="sncuRegNo" className="block text-sm font-medium text-slate-700 mb-1">SNCU Reg. No.</label>
-                        <input type="text" name="sncuRegNo" id="sncuRegNo" value={patient.sncuRegNo || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="e.g., SNCU/2024/001" />
+                        <label htmlFor="sncuRegNo" className="block text-sm font-medium text-slate-600 mb-1.5">SNCU Reg. No.</label>
+                        <input type="text" name="sncuRegNo" id="sncuRegNo" value={patient.sncuRegNo || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="e.g., SNCU/2024/001" />
                       </div>
                       <div>
-                        <label htmlFor="ntid" className="block text-sm font-medium text-slate-700 mb-1">NTID (Neolink Tracking ID)</label>
-                        <div className="w-full px-3 py-2 bg-gradient-to-r from-blue-50 to-indigo-50 border-2 border-blue-400 rounded-lg text-blue-800 font-mono font-bold text-lg tracking-wider">
+                        <label htmlFor="ntid" className="block text-sm font-medium text-slate-600 mb-1.5">NTID (Neolink Tracking ID)</label>
+                        <div className="w-full px-3 py-2 bg-sky-50 border border-sky-200 rounded-lg text-blue-800 font-mono font-bold text-lg tracking-wider">
                           {patient.ntid || 'Auto-generated'}
                         </div>
-                        <p className="text-xs text-blue-600 mt-1">Unique ID auto-generated for each patient</p>
+                        <p className="text-xs text-sky-600 mt-1">Unique ID auto-generated for each patient</p>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="motherName" className="block text-sm font-bold text-black mb-1">Mother's Name</label>
-                        <input type="text" name="motherName" id="motherName" value={patient.motherName || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-600 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600" placeholder="Enter mother's name" />
+                        <label htmlFor="motherName" className="block text-sm font-semibold text-slate-700 mb-1">Mother's Name</label>
+                        <input type="text" name="motherName" id="motherName" value={patient.motherName || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Enter mother's name" />
                       </div>
                       <div>
-                        <label htmlFor="fatherName" className="block text-sm font-bold text-black mb-1">Father's Name</label>
-                        <input type="text" name="fatherName" id="fatherName" value={patient.fatherName || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-600 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600" placeholder="Father's full name" />
+                        <label htmlFor="fatherName" className="block text-sm font-semibold text-slate-700 mb-1">Father's Name</label>
+                        <input type="text" name="fatherName" id="fatherName" value={patient.fatherName || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Father's full name" />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="name" className="block text-sm font-bold text-black mb-1">Baby's Name <span className="text-red-500">*</span></label>
-                        <input type="text" name="name" id="name" value={patient.name} onChange={handleChange} required className="w-full px-3 py-2 bg-white border-2 border-blue-600 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600" placeholder="Auto-filled from mother's name" />
-                        <p className="text-xs text-blue-600 mt-1">Auto-fills as "Baby of [Mother's Name]"</p>
+                        <label htmlFor="name" className="block text-sm font-semibold text-slate-700 mb-1">Baby's Name <span className="text-red-500">*</span></label>
+                        <input type="text" name="name" id="name" value={patient.name} onChange={handleChange} required className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Auto-filled from mother's name" />
+                        <p className="text-xs text-sky-600 mt-1">Auto-fills as "Baby of [Mother's Name]"</p>
                       </div>
                       <div>
-                        <label htmlFor="unit" className="block text-sm font-bold text-black mb-1">Unit <span className="text-red-500">*</span></label>
-                        <select name="unit" id="unit" value={patient.unit} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-600 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 disabled:opacity-50 disabled:cursor-not-allowed" disabled={!canEditSensitiveFields}>
+                        <label htmlFor="unit" className="block text-sm font-semibold text-slate-700 mb-1">Unit <span className="text-red-500">*</span></label>
+                        <select name="unit" id="unit" value={patient.unit} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 disabled:opacity-50 disabled:cursor-not-allowed" disabled={!canEditSensitiveFields}>
                           {(availableUnits || Object.values(Unit)).map(u => <option key={u} value={u}>{u}</option>)}
                         </select>
                       </div>
@@ -1473,8 +1597,8 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div>
-                        <label htmlFor="gender" className="block text-sm font-medium text-slate-700 mb-1">Sex <span className="text-red-400">*</span></label>
-                        <select name="gender" id="gender" value={patient.gender || ''} onChange={handleChange} required className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <label htmlFor="gender" className="block text-sm font-medium text-slate-600 mb-1.5">Sex <span className="text-red-400">*</span></label>
+                        <select name="gender" id="gender" value={patient.gender || ''} onChange={handleChange} required className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20">
                           <option value="">Select Sex</option>
                           <option value="Male">Male</option>
                           <option value="Female">Female</option>
@@ -1483,14 +1607,14 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="category" className="block text-sm font-medium text-slate-700 mb-1">Category</label>
-                        <select name="category" id="category" value={patient.category || ''} onChange={handleChange} className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <label htmlFor="category" className="block text-sm font-medium text-slate-600 mb-1.5">Category</label>
+                        <select name="category" id="category" value={patient.category || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20">
                           <option value="">Select Category</option>
                           {Object.values(Category).map(c => <option key={c} value={c}>{c}</option>)}
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="doctorInCharge" className="block text-sm font-medium text-slate-700 mb-1">
+                        <label htmlFor="doctorInCharge" className="block text-sm font-medium text-slate-600 mb-1.5">
                           Doctor In Charge <span className="text-red-500">*</span>
                         </label>
                         <div className="relative">
@@ -1502,7 +1626,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             value={patient.doctorInCharge || ''}
                             onChange={handleChange}
                             required
-                            className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
                             placeholder={doctors.length > 0 ? "Select or type doctor name" : "Enter doctor name"}
                             autoComplete="off"
                           />
@@ -1521,14 +1645,14 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     </div>
 
                     {/* Enhanced Address Input with PIN Code Lookup */}
-                    <div className="bg-blue-50 border-2 border-blue-400 rounded-xl p-4">
+                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-4">
                       <div className="flex items-center gap-2 mb-3">
-                        <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
                         <h4 className="font-semibold text-blue-800">Address Details</h4>
-                        <span className="text-xs text-blue-600 ml-auto">📍 Select State & District</span>
+                        <span className="text-xs text-sky-600 ml-auto">Select state & district</span>
                       </div>
                       <AddressInput
                         address={{
@@ -1547,15 +1671,15 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       <div className="space-y-2">
                         <label className="block text-sm font-medium text-slate-700">Contact 1</label>
                         <div className="grid grid-cols-2 gap-2">
-                          <input type="tel" name="contactNo1" id="contactNo1" value={patient.contactNo1 || ''} onChange={handleChange} className="px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Phone number" />
-                          <input type="text" name="contactRelation1" id="contactRelation1" value={patient.contactRelation1 || ''} onChange={handleChange} className="px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Relation" />
+                          <input type="tel" name="contactNo1" id="contactNo1" value={patient.contactNo1 || ''} onChange={handleChange} className="px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Phone number" />
+                          <input type="text" name="contactRelation1" id="contactRelation1" value={patient.contactRelation1 || ''} onChange={handleChange} className="px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Relation" />
                         </div>
                       </div>
                       <div className="space-y-2">
                         <label className="block text-sm font-medium text-slate-700">Contact 2</label>
                         <div className="grid grid-cols-2 gap-2">
-                          <input type="tel" name="contactNo2" id="contactNo2" value={patient.contactNo2 || ''} onChange={handleChange} className="px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Phone number" />
-                          <input type="text" name="contactRelation2" id="contactRelation2" value={patient.contactRelation2 || ''} onChange={handleChange} className="px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Relation" />
+                          <input type="tel" name="contactNo2" id="contactNo2" value={patient.contactNo2 || ''} onChange={handleChange} className="px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Phone number" />
+                          <input type="text" name="contactRelation2" id="contactRelation2" value={patient.contactRelation2 || ''} onChange={handleChange} className="px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Relation" />
                         </div>
                       </div>
                     </div>
@@ -1582,18 +1706,18 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 return updated;
                               })}
                               className={`px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 ${patient.admissionType === at
-                                ? 'bg-blue-600 text-white shadow-lg shadow-blue-200 scale-105'
-                                : 'bg-white border-2 border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
+                                ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
+                                : 'bg-white border border-slate-200 text-slate-700 hover:border-sky-300 hover:bg-sky-50'
                                 }`}
                             >
-                              {at === AdmissionType.Inborn ? '🏥 Inborn' :
-                                at === AdmissionType.OutbornHealthFacility ? '🚑 Outborn (Health Facility)' :
-                                  '🏠 Outborn (Community)'}
+                              {at === AdmissionType.Inborn ? 'Inborn' :
+                                at === AdmissionType.OutbornHealthFacility ? 'Outborn (Health Facility)' :
+                                  'Outborn (Community)'}
                             </button>
                           ))}
                         </div>
                         {patient.admissionType === AdmissionType.Inborn && (
-                          <p className="text-xs text-green-600 mt-2 flex items-center gap-1">
+                          <p className="text-xs text-emerald-700 mt-2 flex items-center gap-1">
                             <span>✓</span> Place of delivery will be set to: {institutionName}
                           </p>
                         )}
@@ -1611,13 +1735,13 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
             {/* STEP 3: Clinical Information Section */}
             {currentStep === 3 && (
-              <div className="bg-white rounded-lg sm:rounded-xl border-2 border-blue-300 shadow-md overflow-hidden">
-                <div className="px-4 py-3 bg-gradient-to-r from-teal-600 to-emerald-600">
+              <div className="bg-white rounded-2xl border border-sky-100 overflow-hidden shadow-sm">
+                <div className="px-4 py-3 bg-sky-50 border-b border-sky-100">
                   <div className="flex items-center gap-3">
-                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
                     </svg>
-                    <h3 className="text-lg font-bold text-white">Clinical Information</h3>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">Clinical Information</h3>
                   </div>
                 </div>
 
@@ -1625,33 +1749,33 @@ const PatientForm: React.FC<PatientFormProps> = ({
                   {/* Indications for Admission - Show if NICU/SNCU OR if indications are configured for the unit */}
                   {(patient.unit === Unit.NICU || patient.unit === Unit.SNCU || admissionIndications.length > 0) && (
                     <div>
-                      <label className="block text-sm font-bold text-black mb-3">
+                      <label className="block text-sm font-semibold text-slate-700 mb-3">
                         Indications for Admission <span className="text-red-500">*</span>
                       </label>
 
                       {loadingIndications ? (
                         <div className="text-center py-4">
-                          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+                          <div className="animate-spin rounded-full h-8 w-8 border-b border-sky-500 mx-auto"></div>
                           <p className="text-sm mt-2 text-black">Loading indications...</p>
                         </div>
                       ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-96 overflow-y-auto bg-white p-4 rounded-lg border-2 border-blue-600">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 sm:gap-3 max-h-[min(24rem,50vh)] overflow-y-auto bg-slate-50/50 p-3 sm:p-4 rounded-xl border border-sky-100">
                           {admissionIndications.length > 0 ? (
                             admissionIndications.map((indication) => (
                               <label
                                 key={indication.id}
                                 className={`flex items-start gap-3 p-3 rounded-lg cursor-pointer transition-all ${(patient.indicationsForAdmission || []).includes(indication.name)
-                                  ? 'bg-blue-600 border-2 border-blue-700'
-                                  : 'bg-white border-2 border-gray-300 hover:border-blue-600'
+                                  ? 'bg-sky-50 border border-sky-400 ring-1 ring-sky-200'
+                                  : 'bg-white border border-slate-200 hover:border-sky-300'
                                   }`}
                               >
                                 <input
                                   type="checkbox"
                                   checked={(patient.indicationsForAdmission || []).includes(indication.name)}
                                   onChange={() => handleIndicationToggle(indication.name)}
-                                  className="mt-1 w-5 h-5 text-blue-600 bg-white border-gray-400 rounded focus:ring-blue-600 focus:ring-2"
+                                  className="mt-1 w-5 h-5 text-sky-600 bg-white border-gray-400 rounded focus:ring-sky-400/20 focus:ring-2"
                                 />
-                                <span className={`text-sm font-medium flex-1 ${(patient.indicationsForAdmission || []).includes(indication.name) ? 'text-white' : 'text-black'}`}>
+                                <span className={`text-sm font-medium flex-1 ${(patient.indicationsForAdmission || []).includes(indication.name) ? 'text-sky-900' : 'text-slate-800'}`}>
                                   {indication.name}
                                 </span>
                               </label>
@@ -1667,7 +1791,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                       {/* Custom Indication Field */}
                       <div className="mt-4">
-                        <label htmlFor="customIndication" className="block text-sm font-bold text-black mb-1">
+                        <label htmlFor="customIndication" className="block text-sm font-semibold text-slate-700 mb-1">
                           Custom Indication / Additional Notes
                         </label>
                         <textarea
@@ -1676,23 +1800,23 @@ const PatientForm: React.FC<PatientFormProps> = ({
                           value={patient.customIndication || ''}
                           onChange={handleChange}
                           rows={3}
-                          className="w-full px-3 py-2 bg-white border-2 border-blue-600 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                          className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
                           placeholder="Enter any other indications or additional clinical notes..."
                         ></textarea>
                       </div>
 
                       {/* Primary Diagnosis Summary */}
                       {((patient.indicationsForAdmission || []).length > 0 || patient.customIndication) && (
-                        <div className="mt-4 p-4 bg-blue-600 rounded-lg">
-                          <p className="text-sm font-bold text-white mb-3">Primary Diagnosis:</p>
+                        <div className="mt-4 p-4 bg-sky-50 rounded-xl border border-sky-200">
+                          <p className="text-sm font-bold text-slate-800 mb-3">Selected indications</p>
                           <div className="flex flex-wrap gap-2">
                             {patient.indicationsForAdmission?.map((indication, idx) => (
-                              <span key={idx} className="px-3 py-1.5 bg-white text-black text-sm font-medium rounded-full">
+                              <span key={idx} className="px-3 py-1.5 bg-white text-sky-800 text-sm font-medium rounded-lg border border-sky-200">
                                 {indication}
                               </span>
                             ))}
                             {patient.customIndication && (
-                              <span className="px-3 py-1.5 bg-white text-black text-sm font-medium rounded-full">
+                              <span className="px-3 py-1.5 bg-white text-slate-700 text-sm font-medium rounded-lg border border-sky-200">
                                 {patient.customIndication}
                               </span>
                             )}
@@ -1704,9 +1828,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
 
                   {/* For nurses - show read-only if diagnosis exists */}
-                  {isNurse && patient.diagnosis && patient.unit !== Unit.NICU && patient.unit !== Unit.SNCU && (
-                    <div className="bg-blue-50 p-3 rounded-lg border-2 border-blue-300">
-                      <label className="block text-xs font-medium text-blue-600 mb-1">Primary Diagnosis (Doctor entered)</label>
+                  {isDataEntryRole && patient.diagnosis && patient.unit !== Unit.NICU && patient.unit !== Unit.SNCU && (
+                    <div className="bg-sky-50 p-3 rounded-lg border border-sky-100">
+                      <label className="block text-xs font-medium text-sky-600 mb-1">Primary Diagnosis (Doctor entered)</label>
                       <p className="text-sm text-slate-700 font-medium">{patient.diagnosis}</p>
                     </div>
                   )}
@@ -1718,20 +1842,20 @@ const PatientForm: React.FC<PatientFormProps> = ({
             {currentStep === 3 && (
               <>
                 {patient.outcome === 'Step Down' && patient.isStepDown && (
-                  <div className="bg-white rounded-lg sm:rounded-xl border-2 border-blue-300 overflow-hidden shadow-md">
-                    <div className="px-4 py-3 bg-red-900/50">
+                  <div className="bg-white rounded-2xl border border-sky-100 overflow-hidden shadow-sm">
+                    <div className="px-4 py-3 bg-rose-50 border-b border-rose-100">
                       <div className="flex items-center gap-3">
-                        <svg className="w-6 h-6 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-5 h-5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                         </svg>
-                        <h3 className="text-lg font-bold text-red-200">Readmission Required?</h3>
+                        <h3 className="text-base font-bold text-rose-800">Readmission required?</h3>
                       </div>
                     </div>
 
                     <div className="p-4 space-y-3">
-                      <div className="bg-red-50/10 border border-red-400/30 rounded-lg p-4">
+                      <div className="bg-white border border-rose-100 rounded-xl p-4">
                         <p className="text-sm text-slate-700 mb-4">
-                          This patient is currently in <strong className="text-blue-600">Step Down</strong> status from <strong className="text-blue-600">{patient.stepDownFrom}</strong>.
+                          This patient is currently in <strong className="text-sky-600">Step Down</strong> status from <strong className="text-sky-600">{patient.stepDownFrom}</strong>.
                           If the patient requires readmission to intensive care, click the button below.
                         </p>
 
@@ -1750,7 +1874,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 }));
                                 alert(`Patient readmitted to ${unit} successfully! Status changed to "In Progress".`);
                               }}
-                              className="px-4 py-3 bg-red-500 hover:bg-red-600 text-white rounded-lg font-bold transition-all duration-200 shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                              className="px-4 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-semibold transition-colors flex items-center justify-center gap-2"
                             >
                               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -1768,19 +1892,19 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
             {/* STEP 4: Maternal History Section - Only for NICU/SNCU */}
             {currentStep === 4 && isNICU_SNCU && (
-              <div className="bg-white rounded-lg sm:rounded-xl border-2 border-pink-300 overflow-hidden shadow-md">
+              <div className="bg-white rounded-2xl border border-sky-100 overflow-hidden shadow-sm">
                 <button
                   type="button"
                   onClick={() => toggleSection('maternalHistory')}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 flex items-center justify-between bg-gradient-to-r from-pink-500 to-pink-600 hover:from-pink-600 hover:to-pink-700 transition-colors"
+                  className="w-full px-4 sm:px-5 py-3 flex items-center justify-between bg-slate-50/80 hover:bg-sky-50 transition-colors border-b border-sky-100"
                 >
                   <div className="flex items-center gap-3">
-                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
                     </svg>
-                    <h3 className="text-lg font-bold text-white">Maternal History</h3>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">Maternal History</h3>
                   </div>
-                  <svg className={`w-5 h-5 text-white transition-transform ${expandedSections.maternalHistory ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className={`w-5 h-5 text-sky-600 transition-transform ${expandedSections.maternalHistory ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
@@ -1788,46 +1912,46 @@ const PatientForm: React.FC<PatientFormProps> = ({
                 {expandedSections.maternalHistory && (
                   <div className="p-4 space-y-6">
                     {/* 1. LMP, EDD & Gestational Age - CRITICAL SECTION */}
-                    <div className="bg-gradient-to-r from-purple-50 to-pink-50 p-4 rounded-xl border-2 border-purple-200">
-                      <label className="block text-sm font-bold text-purple-700 mb-2">
+                    <div className="bg-sky-50/70 p-4 rounded-xl border border-sky-100">
+                      <label className="block text-sm font-bold text-slate-800 mb-2">
                         LMP, EDD & Gestational Age
                       </label>
                       <p className="text-xs text-gray-600 mb-4">Last Menstrual Period is used to calculate Expected Date of Delivery and Gestational Age at Birth</p>
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                         <div>
-                          <label className="block text-xs font-bold text-purple-600 mb-1">LMP (Last Menstrual Period)</label>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">LMP (Last Menstrual Period)</label>
                           <input
                             type="date"
                             value={patient.maternalHistory?.lmp ? new Date(patient.maternalHistory.lmp).toISOString().split('T')[0] : ''}
                             onChange={(e) => handleMaternalHistoryChange('lmp', e.target.value ? new Date(e.target.value).toISOString() : undefined)}
                             max={new Date().toISOString().split('T')[0]}
-                            className="w-full px-3 py-2 bg-white border-2 border-purple-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                            className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-purple-600 mb-1">EDD (Expected Delivery Date)</label>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">EDD (Expected Delivery Date)</label>
                           <input
                             type="date"
                             value={patient.maternalHistory?.edd ? new Date(patient.maternalHistory.edd).toISOString().split('T')[0] : ''}
                             onChange={(e) => handleMaternalHistoryChange('edd', e.target.value ? new Date(e.target.value).toISOString() : undefined)}
-                            className="w-full px-3 py-2 bg-purple-50 border-2 border-purple-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                            className="w-full px-3 py-2 bg-sky-50 border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                             readOnly={!!patient.maternalHistory?.lmp}
                             title={patient.maternalHistory?.lmp ? 'Auto-calculated from LMP (Naegele\'s Rule: LMP + 280 days)' : 'Enter LMP to auto-calculate'}
                           />
                           {patient.maternalHistory?.lmp && (
-                            <p className="text-xs text-purple-500 mt-1">Auto-calculated (LMP + 280 days)</p>
+                            <p className="text-xs text-sky-600 mt-1">Auto-calculated (LMP + 280 days)</p>
                           )}
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-purple-600 mb-1">Cycle Length (days)</label>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">Cycle Length (days)</label>
                           <input
                             type="number"
                             min="21"
                             max="35"
                             value={patient.maternalHistory?.menstrualCycleLength ?? 28}
                             onChange={(e) => handleMaternalHistoryChange('menstrualCycleLength', e.target.value === '' ? 28 : parseInt(e.target.value))}
-                            className="w-full px-3 py-2 bg-white border-2 border-purple-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                            className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                             placeholder="28"
                           />
                           <p className="text-xs text-gray-500 mt-1">Default: 28 days</p>
@@ -1836,7 +1960,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                       {/* Gestational Age Display */}
                       {patient.maternalHistory?.lmp && patient.dateOfBirth && (
-                        <div className={`p-3 rounded-lg border-2 ${getGestationalAgeCategoryColor(patient.gestationalAgeCategory || 'Full Term').bg} ${getGestationalAgeCategoryColor(patient.gestationalAgeCategory || 'Full Term').border}`}>
+                        <div className={`p-3 rounded-xl border ${getGestationalAgeCategoryColor(patient.gestationalAgeCategory || 'Full Term').bg} ${getGestationalAgeCategoryColor(patient.gestationalAgeCategory || 'Full Term').border}`}>
                           <div className="flex items-center justify-between">
                             <div>
                               <p className="text-xs font-medium text-gray-600">Gestational Age at Birth</p>
@@ -1850,7 +1974,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                           </div>
                           {(patient.gestationalAgeWeeks || 0) < 37 && (
                             <p className="text-xs text-red-600 mt-2 font-medium">
-                              ⚠️ Preterm Birth - Requires close monitoring and specialized care
+                              Preterm Birth - Requires close monitoring and specialized care
                             </p>
                           )}
                         </div>
@@ -1860,13 +1984,13 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       )}
                     </div>
 
-                    <hr className="border-pink-200" />
+                    <hr className="border-sky-200" />
 
                     {/* 2. Obstetric Formula (G_P_A_L) & Maternal Age */}
                     <div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                         <div>
-                          <label className="block text-sm font-bold text-pink-700 mb-2">
+                          <label className="block text-sm font-bold text-sky-700 mb-2">
                             Obstetric History (G/P/A/L)
                           </label>
                           <p className="text-xs text-gray-500 mb-3">G: Gravida | P: Para | A: Abortion | L: Living</p>
@@ -1878,7 +2002,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 min="0"
                                 value={patient.maternalHistory?.gravida ?? ''}
                                 onChange={(e) => handleMaternalHistoryChange('gravida', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                                className="w-full px-2 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500 text-center font-semibold"
+                                className="w-full px-2 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 text-center font-semibold"
                                 placeholder="0"
                               />
                             </div>
@@ -1889,7 +2013,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 min="0"
                                 value={patient.maternalHistory?.para ?? ''}
                                 onChange={(e) => handleMaternalHistoryChange('para', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                                className="w-full px-2 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500 text-center font-semibold"
+                                className="w-full px-2 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 text-center font-semibold"
                                 placeholder="0"
                               />
                             </div>
@@ -1900,7 +2024,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 min="0"
                                 value={patient.maternalHistory?.abortion ?? ''}
                                 onChange={(e) => handleMaternalHistoryChange('abortion', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                                className="w-full px-2 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500 text-center font-semibold"
+                                className="w-full px-2 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 text-center font-semibold"
                                 placeholder="0"
                               />
                             </div>
@@ -1911,20 +2035,20 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 min="0"
                                 value={patient.maternalHistory?.living ?? ''}
                                 onChange={(e) => handleMaternalHistoryChange('living', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                                className="w-full px-2 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500 text-center font-semibold"
+                                className="w-full px-2 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 text-center font-semibold"
                                 placeholder="0"
                               />
                             </div>
                           </div>
                           {patient.maternalHistory?.gravida !== undefined && (
-                            <p className="text-sm text-pink-600 mt-2 font-medium">
+                            <p className="text-sm text-sky-600 mt-2 font-medium">
                               G{patient.maternalHistory.gravida}P{patient.maternalHistory.para || 0}A{patient.maternalHistory.abortion || 0}L{patient.maternalHistory.living || 0}
                             </p>
                           )}
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                           <div>
-                            <label className="block text-sm font-bold text-pink-700 mb-1">Maternal Age</label>
+                            <label className="block text-sm font-bold text-sky-700 mb-1">Maternal Age</label>
                             <p className="text-xs text-gray-500 mb-2">Mother's age (years)</p>
                             <input
                               type="number"
@@ -1932,7 +2056,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               max="60"
                               value={patient.maternalHistory?.maternalAge ?? ''}
                               onChange={(e) => handleMaternalHistoryChange('maternalAge', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                              className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500"
+                              className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                               placeholder="Age"
                             />
                             {patient.maternalHistory?.maternalAge && (patient.maternalHistory.maternalAge < 18 || patient.maternalHistory.maternalAge >= 35) && (
@@ -1940,12 +2064,12 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             )}
                           </div>
                           <div>
-                            <label className="block text-sm font-bold text-pink-700 mb-1">Blood Group</label>
+                            <label className="block text-sm font-bold text-sky-700 mb-1">Blood Group</label>
                             <p className="text-xs text-gray-500 mb-2">Rh status</p>
                             <select
                               value={patient.maternalHistory?.bloodGroup || ''}
                               onChange={(e) => handleMaternalHistoryChange('bloodGroup', e.target.value || undefined)}
-                              className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500"
+                              className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                             >
                               <option value="">Select</option>
                               {Object.values(BloodGroup).map(bg => (
@@ -1960,12 +2084,64 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       </div>
                     </div>
 
-                    <hr className="border-pink-200" />
+                    <hr className="border-sky-200" />
+
+                    {/* Maternal Viral Markers */}
+                    <div className="rounded-xl border border-sky-100 bg-sky-50/50 p-4">
+                      <label className="block text-sm font-bold text-slate-800 mb-1">
+                        Maternal viral markers
+                      </label>
+                      <p className="mb-3 text-xs text-slate-500">Record HBsAg, Anti-HCV, and VDRL status</p>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        {([
+                          { field: 'hbsag' as const, label: 'HBsAg' },
+                          { field: 'antiHcv' as const, label: 'Anti-HCV' },
+                          { field: 'vdrl' as const, label: 'VDRL' },
+                        ]).map((marker) => {
+                          const value = patient.maternalHistory?.[marker.field] || '';
+                          const statuses: ViralMarkerStatus[] = ['Negative', 'Positive', 'Not Done'];
+                          return (
+                            <div key={marker.field} className="rounded-xl border border-sky-100 bg-white p-3">
+                              <p className="mb-2 text-sm font-semibold text-slate-800">{marker.label}</p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {statuses.map((status) => {
+                                  const selected = value === status;
+                                  const tone =
+                                    status === 'Positive'
+                                      ? selected
+                                        ? 'bg-rose-600 text-white border-rose-600'
+                                        : 'bg-white text-rose-700 border-rose-200 hover:border-rose-300'
+                                      : status === 'Negative'
+                                        ? selected
+                                          ? 'bg-emerald-600 text-white border-emerald-600'
+                                          : 'bg-white text-emerald-700 border-emerald-200 hover:border-emerald-300'
+                                        : selected
+                                          ? 'bg-slate-600 text-white border-slate-600'
+                                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300';
+                                  return (
+                                    <button
+                                      key={status}
+                                      type="button"
+                                      onClick={() => handleMaternalHistoryChange(marker.field, status)}
+                                      className={`rounded-lg border px-1.5 py-2 text-[11px] font-semibold transition sm:text-xs ${tone}`}
+                                    >
+                                      {status}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <hr className="border-sky-200" />
 
                     {/* 3. Antenatal Care & Steroid Coverage */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-bold text-pink-700 mb-1">
+                        <label className="block text-sm font-bold text-sky-700 mb-1">
                           Antenatal Care (ANC)
                         </label>
                         <div className="flex items-center gap-4 mb-2">
@@ -1974,7 +2150,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               type="checkbox"
                               checked={patient.maternalHistory?.ancReceived || false}
                               onChange={(e) => handleMaternalHistoryChange('ancReceived', e.target.checked)}
-                              className="w-5 h-5 text-pink-600 border-2 border-pink-300 rounded focus:ring-pink-500"
+                              className="w-5 h-5 text-sky-600 border border-sky-200 rounded focus:ring-sky-500"
                             />
                             <span className="text-sm font-medium text-gray-700">ANC Received</span>
                           </label>
@@ -1989,7 +2165,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 max="20"
                                 value={patient.maternalHistory?.ancVisits ?? ''}
                                 onChange={(e) => handleMaternalHistoryChange('ancVisits', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                                className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500"
+                                className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                                 placeholder="0"
                               />
                               {patient.maternalHistory?.ancVisits !== undefined && patient.maternalHistory.ancVisits < 4 && (
@@ -2002,7 +2178,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 type="text"
                                 value={patient.maternalHistory?.ancPlace || ''}
                                 onChange={(e) => handleMaternalHistoryChange('ancPlace', e.target.value)}
-                                className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500"
+                                className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                                 placeholder="Hospital/PHC"
                               />
                             </div>
@@ -2011,8 +2187,8 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       </div>
 
                       {/* Antenatal Steroid Coverage - Critical for preterm */}
-                      <div className="bg-blue-50 p-3 rounded-lg border-2 border-blue-200">
-                        <label className="block text-sm font-bold text-blue-700 mb-1">
+                      <div className="bg-sky-50 p-3 rounded-lg border border-sky-100">
+                        <label className="block text-sm font-bold text-sky-700 mb-1">
                           Antenatal Steroid Coverage
                         </label>
                         <p className="text-xs text-gray-500 mb-2">Critical for preterm lung maturity</p>
@@ -2022,7 +2198,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               type="checkbox"
                               checked={patient.maternalHistory?.antenatalSteroidsGiven || false}
                               onChange={(e) => handleMaternalHistoryChange('antenatalSteroidsGiven', e.target.checked)}
-                              className="w-5 h-5 text-blue-600 border-2 border-blue-300 rounded focus:ring-blue-500"
+                              className="w-5 h-5 text-sky-600 border border-sky-100 rounded focus:ring-blue-500"
                             />
                             <span className="text-sm font-medium text-gray-700">Steroids Given</span>
                           </label>
@@ -2034,7 +2210,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               <select
                                 value={patient.maternalHistory?.steroidDoses ?? ''}
                                 onChange={(e) => handleMaternalHistoryChange('steroidDoses', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                                className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-3 py-2 bg-white border border-sky-100 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                               >
                                 <option value="">Select</option>
                                 <option value="1">1 dose</option>
@@ -2048,60 +2224,60 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 min="0"
                                 value={patient.maternalHistory?.lastSteroidToDeliveryHours ?? ''}
                                 onChange={(e) => handleMaternalHistoryChange('lastSteroidToDeliveryHours', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                                className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-3 py-2 bg-white border border-sky-100 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                                 placeholder="Hours"
                               />
                             </div>
                           </div>
                         )}
                         {(patient.gestationalAgeWeeks || 0) < 34 && !patient.maternalHistory?.antenatalSteroidsGiven && (
-                          <p className="text-xs text-amber-600 mt-2">⚠️ Preterm &lt;34 weeks without steroid coverage</p>
+                          <p className="text-xs text-amber-600 mt-2">Preterm &lt;34 weeks without steroid coverage</p>
                         )}
                       </div>
                     </div>
 
-                    <hr className="border-pink-200" />
+                    <hr className="border-sky-200" />
 
                     {/* 4. Intrapartum Risk Factors */}
-                    <div className="bg-orange-50 p-3 rounded-lg border-2 border-orange-200">
-                      <label className="block text-sm font-bold text-orange-700 mb-2">
-                        Intrapartum Risk Factors
+                    <div className="bg-amber-50/60 p-4 rounded-xl border border-amber-100">
+                      <label className="block text-sm font-bold text-slate-800 mb-2">
+                        Intrapartum risk factors
                       </label>
                       <p className="text-xs text-gray-500 mb-3">Risk factors during labor and delivery</p>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                        <label className={`flex items-center gap-2 p-2 rounded-lg border-2 cursor-pointer transition-all ${patient.maternalHistory?.prolongedRupture ? 'bg-orange-100 border-orange-500' : 'bg-white border-gray-200 hover:border-orange-300'}`}>
+                        <label className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${patient.maternalHistory?.prolongedRupture ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-200' : 'bg-white border-slate-200 hover:border-amber-300'}`}>
                           <input
                             type="checkbox"
                             checked={patient.maternalHistory?.prolongedRupture || false}
                             onChange={(e) => handleMaternalHistoryChange('prolongedRupture', e.target.checked)}
-                            className="w-4 h-4 text-orange-600 border-gray-300 rounded"
+                            className="w-4 h-4 text-amber-600 border-slate-300 rounded"
                           />
                           <span className="text-xs font-medium">PROM &gt;18hrs</span>
                         </label>
-                        <label className={`flex items-center gap-2 p-2 rounded-lg border-2 cursor-pointer transition-all ${patient.maternalHistory?.meconiumStainedLiquor ? 'bg-orange-100 border-orange-500' : 'bg-white border-gray-200 hover:border-orange-300'}`}>
+                        <label className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${patient.maternalHistory?.meconiumStainedLiquor ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-200' : 'bg-white border-slate-200 hover:border-amber-300'}`}>
                           <input
                             type="checkbox"
                             checked={patient.maternalHistory?.meconiumStainedLiquor || false}
                             onChange={(e) => handleMaternalHistoryChange('meconiumStainedLiquor', e.target.checked)}
-                            className="w-4 h-4 text-orange-600 border-gray-300 rounded"
+                            className="w-4 h-4 text-amber-600 border-slate-300 rounded"
                           />
                           <span className="text-xs font-medium">Meconium Stained</span>
                         </label>
-                        <label className={`flex items-center gap-2 p-2 rounded-lg border-2 cursor-pointer transition-all ${patient.maternalHistory?.fetalDistress ? 'bg-orange-100 border-orange-500' : 'bg-white border-gray-200 hover:border-orange-300'}`}>
+                        <label className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${patient.maternalHistory?.fetalDistress ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-200' : 'bg-white border-slate-200 hover:border-amber-300'}`}>
                           <input
                             type="checkbox"
                             checked={patient.maternalHistory?.fetalDistress || false}
                             onChange={(e) => handleMaternalHistoryChange('fetalDistress', e.target.checked)}
-                            className="w-4 h-4 text-orange-600 border-gray-300 rounded"
+                            className="w-4 h-4 text-amber-600 border-slate-300 rounded"
                           />
                           <span className="text-xs font-medium">Fetal Distress</span>
                         </label>
-                        <label className={`flex items-center gap-2 p-2 rounded-lg border-2 cursor-pointer transition-all ${patient.maternalHistory?.maternalFever ? 'bg-orange-100 border-orange-500' : 'bg-white border-gray-200 hover:border-orange-300'}`}>
+                        <label className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${patient.maternalHistory?.maternalFever ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-200' : 'bg-white border-slate-200 hover:border-amber-300'}`}>
                           <input
                             type="checkbox"
                             checked={patient.maternalHistory?.maternalFever || false}
                             onChange={(e) => handleMaternalHistoryChange('maternalFever', e.target.checked)}
-                            className="w-4 h-4 text-orange-600 border-gray-300 rounded"
+                            className="w-4 h-4 text-amber-600 border-slate-300 rounded"
                           />
                           <span className="text-xs font-medium">Maternal Fever</span>
                         </label>
@@ -2114,18 +2290,18 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             min="0"
                             value={patient.maternalHistory?.ruptureToDeliveryHours ?? ''}
                             onChange={(e) => handleMaternalHistoryChange('ruptureToDeliveryHours', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                            className="w-32 px-3 py-1 bg-white border-2 border-orange-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                            className="w-32 px-3 py-2 bg-white border border-amber-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400"
                             placeholder="Hours"
                           />
                         </div>
                       )}
                     </div>
 
-                    <hr className="border-pink-200" />
+                    <hr className="border-sky-200" />
 
                     {/* 5. Maternal Risk Factors (Antenatal) */}
                     <div>
-                      <label className="block text-sm font-bold text-pink-700 mb-1">
+                      <label className="block text-sm font-bold text-sky-700 mb-1">
                         Antenatal Risk Factors
                       </label>
                       <p className="text-xs text-gray-500 mb-3">Conditions during pregnancy</p>
@@ -2133,16 +2309,16 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         {Object.values(MaternalRiskFactor).map(factor => (
                           <label
                             key={factor}
-                            className={`flex items-center gap-2 p-2 rounded-lg border-2 cursor-pointer transition-all ${patient.maternalHistory?.riskFactors?.includes(factor)
-                              ? 'bg-pink-100 border-pink-500 text-pink-800'
-                              : 'bg-white border-gray-200 hover:border-pink-300 text-gray-700'
+                            className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${patient.maternalHistory?.riskFactors?.includes(factor)
+                              ? 'bg-sky-50 border-sky-400 ring-1 ring-sky-200 text-sky-900'
+                              : 'bg-white border-slate-200 hover:border-sky-300 text-slate-700'
                               }`}
                           >
                             <input
                               type="checkbox"
                               checked={patient.maternalHistory?.riskFactors?.includes(factor) || false}
                               onChange={() => handleRiskFactorToggle(factor)}
-                              className="w-4 h-4 text-pink-600 border-gray-300 rounded focus:ring-pink-500"
+                              className="w-4 h-4 text-sky-600 border-gray-300 rounded focus:ring-sky-500"
                             />
                             <span className="text-xs font-medium">{factor}</span>
                           </label>
@@ -2154,17 +2330,17 @@ const PatientForm: React.FC<PatientFormProps> = ({
                           type="text"
                           value={patient.maternalHistory?.otherRiskFactors || ''}
                           onChange={(e) => handleMaternalHistoryChange('otherRiskFactors', e.target.value)}
-                          className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-pink-500"
+                          className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400"
                           placeholder="Specify other conditions..."
                         />
                       </div>
                     </div>
 
-                    <hr className="border-pink-200" />
+                    <hr className="border-sky-200" />
 
                     {/* 6. Previous Pregnancy Outcomes */}
                     <div>
-                      <label className="block text-sm font-bold text-pink-700 mb-1">
+                      <label className="block text-sm font-bold text-sky-700 mb-1">
                         Previous Pregnancy Outcomes
                       </label>
                       <p className="text-xs text-gray-500 mb-3">History of adverse outcomes</p>
@@ -2176,7 +2352,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             min="0"
                             value={patient.maternalHistory?.previousNICUAdmissions ?? ''}
                             onChange={(e) => handleMaternalHistoryChange('previousNICUAdmissions', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                            className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500 text-center"
+                            className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 text-center"
                             placeholder="0"
                           />
                         </div>
@@ -2187,7 +2363,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             min="0"
                             value={patient.maternalHistory?.previousNeonatalDeaths ?? ''}
                             onChange={(e) => handleMaternalHistoryChange('previousNeonatalDeaths', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                            className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500 text-center"
+                            className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 text-center"
                             placeholder="0"
                           />
                         </div>
@@ -2198,7 +2374,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             min="0"
                             value={patient.maternalHistory?.previousStillbirths ?? ''}
                             onChange={(e) => handleMaternalHistoryChange('previousStillbirths', e.target.value === '' ? undefined : parseInt(e.target.value))}
-                            className="w-full px-3 py-2 bg-white border-2 border-pink-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500 text-center"
+                            className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 text-center"
                             placeholder="0"
                           />
                         </div>
@@ -2207,7 +2383,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         (patient.maternalHistory?.previousNeonatalDeaths || 0) > 0 ||
                         (patient.maternalHistory?.previousStillbirths || 0) > 0) && (
                           <p className="text-xs text-amber-600 mt-2 font-medium">
-                            ⚠️ Bad Obstetric History (BOH) - High-risk pregnancy
+                            Bad obstetric history (BOH) — high-risk pregnancy
                           </p>
                         )}
                     </div>
@@ -2220,21 +2396,20 @@ const PatientForm: React.FC<PatientFormProps> = ({
             {currentStep === totalSteps && (
               <>
                 {/* Comprehensive Overview Card */}
-                <div className="bg-white rounded-xl border-2 border-green-400 shadow-lg overflow-hidden mb-4">
+                <div className="bg-white rounded-2xl border border-sky-100 shadow-sm overflow-hidden mb-4">
                   {/* Header */}
-                  <div className="bg-gradient-to-r from-green-600 to-emerald-600 text-white px-4 py-3">
+                  <div className="bg-sky-50 border-b border-sky-100 text-slate-900 px-4 py-3">
                     <h3 className="text-lg font-bold flex items-center gap-2">
-                      <span className="text-xl">📋</span>
                       Admission Overview
                     </h3>
-                    <p className="text-xs text-green-100">Review all details before saving</p>
+                    <p className="text-xs text-slate-500">Review all details before saving</p>
                   </div>
 
                   <div className="p-4 space-y-4">
                     {/* Required Fields Warning */}
                     {(!patient.name || !patient.gender || !patient.doctorInCharge) && (
-                      <div className="p-3 bg-red-50 border-2 border-red-300 rounded-lg text-sm text-red-800">
-                        <span className="font-bold">⚠️ Missing Required Fields:</span> {[
+                      <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
+                        <span className="font-bold">Missing required fields:</span> {[
                           !patient.name && 'Patient Name',
                           !patient.gender && 'Gender',
                           !patient.doctorInCharge && 'Doctor In Charge'
@@ -2243,9 +2418,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     )}
 
                     {/* Patient Identity Section */}
-                    <div className="bg-blue-50 rounded-lg p-3 border border-blue-200">
-                      <h4 className="font-bold text-blue-800 mb-2 flex items-center gap-2">
-                        <span>👶</span> Patient Identity
+                    <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                      <h4 className="font-bold text-slate-800 mb-2">
+                        Patient identity
                       </h4>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
                         <div><span className="text-gray-500">NTID:</span> <span className="font-semibold">{patient.ntid || '-'}</span></div>
@@ -2257,9 +2432,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     {/* Parent Information */}
                     {(patient.motherName || patient.fatherName) && (
-                      <div className="bg-pink-50 rounded-lg p-3 border border-pink-200">
-                        <h4 className="font-bold text-pink-800 mb-2 flex items-center gap-2">
-                          <span>👨‍👩‍👧</span> Parent Information
+                      <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                        <h4 className="font-bold text-slate-800 mb-2">
+                          Parent information
                         </h4>
                         <div className="grid grid-cols-2 gap-2 text-sm">
                           <div><span className="text-gray-500">Mother:</span> <span className="font-semibold">{patient.motherName || '-'}</span></div>
@@ -2270,9 +2445,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     {/* Birth Details */}
                     {(patient.dateOfBirth || patient.birthWeight || patient.modeOfDelivery) && (
-                      <div className="bg-purple-50 rounded-lg p-3 border border-purple-200">
-                        <h4 className="font-bold text-purple-800 mb-2 flex items-center gap-2">
-                          <span>🍼</span> Birth Details
+                      <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                        <h4 className="font-bold text-slate-800 mb-2">
+                          Birth details
                         </h4>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
                           {patient.dateOfBirth && (
@@ -2305,9 +2480,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     )}
 
                     {/* Admission Details */}
-                    <div className="bg-teal-50 rounded-lg p-3 border border-teal-200">
-                      <h4 className="font-bold text-teal-800 mb-2 flex items-center gap-2">
-                        <span>🏥</span> Admission Details
+                    <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                      <h4 className="font-bold text-slate-800 mb-2">
+                        Admission details
                       </h4>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
                         <div><span className="text-gray-500">Unit:</span> <span className="font-semibold">{patient.unit}</span></div>
@@ -2318,7 +2493,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         )}
                         <div className={`col-span-2 ${patient.doctorInCharge ? '' : 'bg-red-100 rounded p-1'}`}>
                           <span className="text-gray-500">Doctor In Charge:</span>{' '}
-                          <span className="font-semibold">{patient.doctorInCharge || <span className="text-red-600">⚠️ Required</span>}</span>
+                          <span className="font-semibold">{patient.doctorInCharge || <span className="text-red-600">Required</span>}</span>
                         </div>
                         {patient.referringHospital && (
                           <div className="col-span-2"><span className="text-gray-500">Referred From:</span> <span className="font-semibold">{patient.referringHospital}</span></div>
@@ -2328,15 +2503,15 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     {/* Diagnosis/Indications */}
                     {((patient.indicationsForAdmission || []).length > 0 || patient.customIndication || patient.diagnosis) && (
-                      <div className="bg-green-50 rounded-lg p-3 border border-green-200">
-                        <h4 className="font-bold text-green-800 mb-2 flex items-center gap-2">
-                          <span>📝</span> Diagnosis / Indications
+                      <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                        <h4 className="font-bold text-slate-800 mb-2">
+                          Diagnosis / indications
                         </h4>
                         <div className="text-sm space-y-1">
                           {(patient.indicationsForAdmission || []).length > 0 && (
                             <div className="flex flex-wrap gap-1">
                               {patient.indicationsForAdmission?.map((ind, idx) => (
-                                <span key={idx} className="px-2 py-0.5 bg-green-100 text-green-800 rounded text-xs font-medium">{ind}</span>
+                                <span key={idx} className="px-2 py-0.5 bg-white text-sky-800 border border-sky-200 rounded-lg text-xs font-medium">{ind}</span>
                               ))}
                             </div>
                           )}
@@ -2349,9 +2524,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     {/* Address & Contact */}
                     {(patient.address || patient.district || patient.contactNo1) && (
-                      <div className="bg-slate-50 rounded-lg p-3 border border-slate-200">
-                        <h4 className="font-bold text-slate-800 mb-2 flex items-center gap-2">
-                          <span>📍</span> Address & Contact
+                      <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                        <h4 className="font-bold text-slate-800 mb-2">
+                          Address & contact
                         </h4>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
                           {(patient.district || patient.state) && (
@@ -2372,9 +2547,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     {/* Maternal History for NICU/SNCU */}
                     {isNICU_SNCU && patient.maternalHistory && (
-                      <div className="bg-rose-50 rounded-lg p-3 border border-rose-200">
-                        <h4 className="font-bold text-rose-800 mb-2 flex items-center gap-2">
-                          <span>🤰</span> Maternal History
+                      <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                        <h4 className="font-bold text-slate-800 mb-2">
+                          Maternal history
                         </h4>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
                           {patient.maternalHistory.gravida !== undefined && (
@@ -2391,6 +2566,18 @@ const PatientForm: React.FC<PatientFormProps> = ({
                           {patient.maternalHistory.bloodGroup && (
                             <div><span className="text-gray-500">Blood Group:</span> <span className="font-semibold">{patient.maternalHistory.bloodGroup}</span></div>
                           )}
+                          {(patient.maternalHistory.hbsag || patient.maternalHistory.antiHcv || patient.maternalHistory.vdrl) && (
+                            <div className="col-span-2 md:col-span-4">
+                              <span className="text-gray-500">Viral markers:</span>{' '}
+                              <span className="font-semibold">
+                                {[
+                                  patient.maternalHistory.hbsag && `HBsAg ${patient.maternalHistory.hbsag}`,
+                                  patient.maternalHistory.antiHcv && `Anti-HCV ${patient.maternalHistory.antiHcv}`,
+                                  patient.maternalHistory.vdrl && `VDRL ${patient.maternalHistory.vdrl}`,
+                                ].filter(Boolean).join(' · ')}
+                              </span>
+                            </div>
+                          )}
                           {patient.maternalHistory.ancReceived !== undefined && (
                             <div><span className="text-gray-500">ANC:</span> <span className="font-semibold">{patient.maternalHistory.ancReceived ? `Yes (${patient.maternalHistory.ancVisits || 0} visits)` : 'No'}</span></div>
                           )}
@@ -2402,7 +2589,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               <span className="text-gray-500">Risk Factors:</span>{' '}
                               <div className="flex flex-wrap gap-1 mt-1">
                                 {patient.maternalHistory.riskFactors?.map((rf, idx) => (
-                                  <span key={idx} className="px-2 py-0.5 bg-rose-100 text-rose-800 rounded text-xs">{rf}</span>
+                                  <span key={idx} className="px-2 py-0.5 bg-white text-slate-700 border border-sky-200 rounded-lg text-xs">{rf}</span>
                                 ))}
                               </div>
                             </div>
@@ -2413,9 +2600,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                     {/* Registration Numbers */}
                     {(patient.sncuRegNo || patient.mctsNo) && (
-                      <div className="bg-amber-50 rounded-lg p-3 border border-amber-200">
-                        <h4 className="font-bold text-amber-800 mb-2 flex items-center gap-2">
-                          <span>🔢</span> Registration Numbers
+                      <div className="bg-sky-50/70 rounded-xl p-3 border border-sky-100">
+                        <h4 className="font-bold text-slate-800 mb-2">
+                          Registration numbers
                         </h4>
                         <div className="grid grid-cols-2 gap-2 text-sm">
                           {patient.sncuRegNo && <div><span className="text-gray-500">SNCU Reg:</span> <span className="font-semibold">{patient.sncuRegNo}</span></div>}
@@ -2424,20 +2611,20 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       </div>
                     )}
                     {/* DPDP Act Section 9: Parental Consent for Minors (CRITICAL) */}
-                    <div className="bg-gradient-to-br from-yellow-50 to-orange-50 border-4 border-yellow-400 rounded-xl p-4 shadow-lg mb-4">
+                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4">
                       <div className="flex items-start gap-3 mb-4">
-                        <svg className="w-6 h-6 text-yellow-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                         </svg>
                         <div className="flex-1">
-                          <h4 className="text-lg font-bold text-yellow-900 mb-1">⚖️ Parental Consent Required (DPDP Act 2023)</h4>
-                          <p className="text-sm text-yellow-800">
+                          <h4 className="text-base font-bold text-amber-950 mb-1">Parental consent required (DPDP Act 2023)</h4>
+                          <p className="text-sm text-amber-900/80">
                             Physical consent form must be signed by parent/guardian. Staff verifies and records below.
                           </p>
                         </div>
                       </div>
 
-                      <div className="bg-white rounded-lg p-4 space-y-4 border-2 border-yellow-300">
+                      <div className="bg-white rounded-xl p-4 space-y-4 border border-amber-100">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div>
                             <label className="block text-sm font-bold text-slate-900 mb-1">
@@ -2461,7 +2648,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 }
                               }))}
                               required
-                              className="w-full px-3 py-2 bg-white border-2 border-yellow-500 rounded-lg text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-yellow-600"
+                              className="w-full px-3 py-2.5 bg-white border border-amber-200 rounded-xl text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400"
                               placeholder="Enter parent/guardian name"
                             />
                           </div>
@@ -2487,7 +2674,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 }));
                               }}
                               required
-                              className="w-full px-3 py-2 bg-white border-2 border-yellow-500 rounded-lg text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-yellow-600"
+                              className="w-full px-3 py-2.5 bg-white border border-amber-200 rounded-xl text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400"
                             >
                               <option value="Father">Father</option>
                               <option value="Mother">Mother</option>
@@ -2497,8 +2684,8 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         </div>
 
                         {/* Staff Attestation Checkboxes */}
-                        <div className="space-y-3 bg-blue-50 border-2 border-blue-300 rounded-lg p-4">
-                          <p className="text-sm font-bold text-blue-900 mb-2">Staff Verification (Check all that apply):</p>
+                        <div className="space-y-3 bg-sky-50 border border-sky-100 rounded-lg p-4">
+                          <p className="text-sm font-bold text-slate-900 mb-2">Staff Verification (Check all that apply):</p>
 
                           <label className="flex items-start gap-3 cursor-pointer group">
                             <input
@@ -2512,13 +2699,13 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                 }
                               }))}
                               required
-                              className="mt-1 w-5 h-5 text-blue-600 border-2 border-blue-400 rounded focus:ring-2 focus:ring-blue-500 appearance-none checked:bg-blue-600 checked:border-blue-600 relative after:content-['✓'] after:absolute after:text-white after:font-bold after:flex after:items-center after:justify-center after:inset-0 after:text-sm"
+                              className="mt-1 w-5 h-5 text-sky-600 border border-sky-200 rounded focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400 appearance-none checked:bg-sky-500 checked:border-sky-400 relative after:content-['✓'] after:absolute after:text-white after:font-bold after:flex after:items-center after:justify-center after:inset-0 after:text-sm"
                             />
                             <div className="flex-1">
-                              <span className="text-sm font-semibold text-blue-900">
-                                ✅ Physical consent form signed by parent/guardian and verified
+                              <span className="text-sm font-semibold text-slate-900">
+                                Physical consent form signed by parent/guardian and verified
                               </span>
-                              <p className="text-xs text-blue-700 mt-1">
+                              <p className="text-xs text-sky-700 mt-1">
                                 I confirm that the parent/guardian has signed the physical DPDP consent form in my presence.
                               </p>
                             </div>
@@ -2535,20 +2722,20 @@ const PatientForm: React.FC<PatientFormProps> = ({
                                   aiConsentGiven: e.target.checked
                                 }
                               }))}
-                              className="mt-1 w-5 h-5 text-purple-600 border-2 border-purple-400 rounded focus:ring-2 focus:ring-purple-500 appearance-none checked:bg-purple-600 checked:border-purple-600 relative after:content-['✓'] after:absolute after:text-white after:font-bold after:flex after:items-center after:justify-center after:inset-0 after:text-sm"
+                              className="mt-1 w-5 h-5 text-sky-600 border border-sky-300 rounded focus:ring-2 focus:ring-sky-400 appearance-none checked:bg-sky-500 checked:border-sky-500 relative after:content-['✓'] after:absolute after:text-white after:font-bold after:flex after:items-center after:justify-center after:inset-0 after:text-sm"
                             />
                             <div className="flex-1">
-                              <span className="text-sm font-semibold text-purple-900">
-                                🤖 (Optional) Parent consented to AI-powered clinical features
+                              <span className="text-sm font-semibold text-slate-900">
+                                (Optional) Parent consented to AI-powered clinical features
                               </span>
-                              <p className="text-xs text-purple-700 mt-1">
+                              <p className="text-xs text-sky-700 mt-1">
                                 De-identified data may be sent to OpenAI/Gemini for clinical decision support.
                               </p>
                             </div>
                           </label>
                         </div>
 
-                        <div className="bg-green-50 border-2 border-green-300 rounded-lg p-3">
+                        <div className="bg-green-50 border border-emerald-200 rounded-lg p-3">
                           <p className="text-xs text-green-800">
                             <strong>Verified by:</strong> {userName || userEmail} ({userEmail}) at {new Date().toLocaleString()}
                           </p>
@@ -2559,8 +2746,8 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     {/* Edit History */}
                     {patientToEdit && (patient.editHistory || []).length > 0 && (
                       <div className="bg-gray-50 rounded-lg p-3 border border-gray-200">
-                        <h4 className="font-bold text-gray-800 mb-2 flex items-center gap-2">
-                          <span>📜</span> Edit History
+                        <h4 className="font-bold text-slate-800 mb-2">
+                          Edit history
                         </h4>
                         <div className="text-xs space-y-1 max-h-24 overflow-y-auto">
                           {(patient.editHistory || []).slice(-5).reverse().map((edit, idx) => (
@@ -2577,21 +2764,21 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
                 {/* Discharge Details Section - Only show when outcome is not In Progress */}
                 {patient.outcome !== 'In Progress' && (
-                  <div className="bg-white rounded-lg sm:rounded-xl border-2 border-blue-300 shadow-md overflow-hidden">
+                  <div className="bg-white rounded-2xl border border-sky-100 overflow-hidden shadow-sm">
                     <button
                       type="button"
                       onClick={() => toggleSection('dischargeDetails')}
-                      className="w-full px-3 sm:px-4 py-2 sm:py-3 flex items-center justify-between bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 transition-colors"
+                      className="w-full px-4 sm:px-5 py-3 flex items-center justify-between bg-slate-50/80 hover:bg-sky-50 transition-colors border-b border-sky-100"
                     >
                       <div className="flex items-center gap-3">
-                        <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-5 h-5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                         </svg>
-                        <h3 className="text-lg font-bold text-blue-900">
+                        <h3 className="text-lg font-bold text-slate-900">
                           {patient.outcome === 'Step Down' ? 'Step Down Details' : 'Discharge Details'}
                         </h3>
                       </div>
-                      <svg className={`w-5 h-5 text-blue-600 transition-transform ${expandedSections.dischargeDetails ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className={`w-5 h-5 text-sky-600 transition-transform ${expandedSections.dischargeDetails ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                       </svg>
                     </button>
@@ -2600,7 +2787,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       <div className="p-2 sm:p-4 space-y-3 sm:space-y-4">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div>
-                            <label htmlFor="dischargeDateTime" className="block text-sm font-medium text-slate-700 mb-1">
+                            <label htmlFor="dischargeDateTime" className="block text-sm font-medium text-slate-600 mb-1.5">
                               Date and Time of {patient.outcome === 'Step Down' ? 'Step Down' : 'Discharge'}
                             </label>
                             <SimpleDateTimeInput
@@ -2611,30 +2798,30 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             />
                           </div>
                           <div>
-                            <label htmlFor="weightOnDischarge" className="block text-sm font-medium text-slate-700 mb-1">Weight on Discharge (Kg)</label>
-                            <input type="number" name="weightOnDischarge" id="weightOnDischarge" value={patient.weightOnDischarge || ''} onChange={handleChange} step="0.001" min="0" className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="e.g., 3.200" />
+                            <label htmlFor="weightOnDischarge" className="block text-sm font-medium text-slate-600 mb-1.5">Weight on Discharge (Kg)</label>
+                            <input type="number" name="weightOnDischarge" id="weightOnDischarge" value={patient.weightOnDischarge || ''} onChange={handleChange} step="0.001" min="0" className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="e.g., 3.200" />
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div>
-                            <label htmlFor="ageOnDischarge" className="block text-sm font-medium text-slate-700 mb-1">Age on Discharge</label>
+                            <label htmlFor="ageOnDischarge" className="block text-sm font-medium text-slate-600 mb-1.5">Age on Discharge</label>
                             <div className="grid grid-cols-2 gap-2">
-                              <input type="number" name="ageOnDischarge" id="ageOnDischarge" value={patient.ageOnDischarge || ''} onChange={handleChange} min="0" step="0.01" className="px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Age" />
-                              <select name="ageOnDischargeUnit" id="ageOnDischargeUnit" value={patient.ageOnDischargeUnit || AgeUnit.Days} onChange={handleChange} className="px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                              <input type="number" name="ageOnDischarge" id="ageOnDischarge" value={patient.ageOnDischarge || ''} onChange={handleChange} min="0" step="0.01" className="px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="Age" />
+                              <select name="ageOnDischargeUnit" id="ageOnDischargeUnit" value={patient.ageOnDischargeUnit || AgeUnit.Days} onChange={handleChange} className="px-3 py-2 bg-white border border-sky-100 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/20 focus:border-sky-400">
                                 {Object.values(AgeUnit).map(u => <option key={u} value={u}>{u}</option>)}
                               </select>
                             </div>
                           </div>
                           <div>
-                            <label htmlFor="releaseDate" className="block text-sm font-medium text-slate-700 mb-1">Legacy Release Date</label>
+                            <label htmlFor="releaseDate" className="block text-sm font-medium text-slate-600 mb-1.5">Legacy Release Date</label>
                             <input
                               type="date"
                               name="releaseDate"
                               id="releaseDate"
                               value={patient.releaseDate ? patient.releaseDate.split('T')[0] : ''}
                               onChange={handleChange}
-                              className="w-full px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                              className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
                               required={patient.outcome === 'Step Down'}
                             />
                           </div>
@@ -2649,37 +2836,37 @@ const PatientForm: React.FC<PatientFormProps> = ({
 
           </div>
 
-          {/* Navigation Buttons - Compact and fixed at bottom */}
-          <div className="bg-white border-t-2 border-blue-200 p-2 flex justify-between items-center gap-3 flex-shrink-0 rounded-b-lg">
+          {/* Navigation Buttons */}
+          <div className="bg-white/95 backdrop-blur border-t border-sky-100 px-3 py-3 sm:px-5 flex justify-between items-center gap-3 flex-shrink-0 safe-area-bottom">
             {currentStep > 1 ? (
-              <button type="button" onClick={prevStep} className="px-4 py-1.5 rounded-lg text-blue-700 bg-blue-100 hover:bg-blue-200 font-semibold flex items-center gap-1 text-sm">
+              <button type="button" onClick={prevStep} className="min-h-11 px-4 py-2.5 rounded-xl text-sky-700 bg-sky-50 hover:bg-sky-100 font-semibold inline-flex items-center gap-1.5 text-sm border border-sky-100">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
                 Previous
               </button>
             ) : (
-              <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-lg text-gray-700 bg-gray-200 hover:bg-gray-300 font-semibold flex items-center gap-1 text-sm">
+              <button type="button" onClick={onClose} className="min-h-11 px-4 py-2.5 rounded-xl text-slate-600 bg-slate-50 hover:bg-slate-100 font-semibold inline-flex items-center gap-1.5 text-sm border border-slate-200">
                 <XIcon className="w-4 h-4" />
                 Cancel
               </button>
             )}
 
             {currentStep < totalSteps ? (
-              <button type="button" onClick={nextStep} className="px-4 py-1.5 rounded-lg text-white bg-blue-600 hover:bg-blue-700 font-bold flex items-center gap-1 text-sm">
+              <button type="button" onClick={nextStep} className="min-h-11 px-5 py-2.5 rounded-xl text-white bg-sky-500 hover:bg-sky-600 font-semibold inline-flex items-center gap-1.5 text-sm shadow-md shadow-sky-500/20">
                 Next
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
               </button>
             ) : (
               <div className="flex gap-2">
-                {isNurse && (
-                  <button type="button" onClick={handleSaveAsDraft} className="px-4 py-1.5 rounded-lg text-white bg-yellow-600 hover:bg-yellow-700 font-bold text-sm">
-                    Save Draft
+                {isDataEntryRole && (
+                  <button type="button" onClick={handleSaveAsDraft} className="min-h-11 px-4 py-2.5 rounded-xl text-amber-800 bg-amber-50 hover:bg-amber-100 font-semibold text-sm border border-amber-200">
+                    Save draft
                   </button>
                 )}
                 {isDoctor && (
-                  <button type="submit" className={`px-4 py-1.5 rounded-lg text-white font-bold flex items-center gap-1 text-sm ${isMultipleBirth ? 'bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700' : 'bg-green-600 hover:bg-green-700'}`}>
+                  <button type="submit" className={`min-h-11 px-5 py-2.5 rounded-xl text-white font-semibold inline-flex items-center gap-1.5 text-sm shadow-md ${isMultipleBirth ? 'bg-sky-500 hover:bg-sky-600 shadow-sky-500/20' : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20'}`}>
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-                    {isMultipleBirth ? `Save Baby ${getBabyLabel(currentBabyNumber, multipleBirthType)}` : 'Save Patient'}
-                    {hasMoreBabies && <span className="ml-1 text-xs opacity-75">({currentBabyNumber}/{totalBabies})</span>}
+                    {isMultipleBirth ? `Save ${getBabyLabel(currentBabyNumber, multipleBirthType)}` : 'Save patient'}
+                    {hasMoreBabies && <span className="ml-1 text-xs opacity-80">({currentBabyNumber}/{totalBabies})</span>}
                   </button>
                 )}
               </div>
@@ -2723,14 +2910,14 @@ const PatientForm: React.FC<PatientFormProps> = ({
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
             <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in duration-300">
               {/* Modal Header */}
-              <div className="bg-gradient-to-r from-pink-500 to-purple-600 p-6 text-white">
+              <div className="bg-sky-50 border-b border-sky-100 p-6 text-slate-900">
                 <div className="flex items-center gap-3">
-                  <div className="w-14 h-14 bg-white/20 rounded-full flex items-center justify-center">
-                    <span className="text-3xl">✓</span>
+                  <div className="w-14 h-14 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-full flex items-center justify-center">
+                    <span className="text-2xl font-bold">✓</span>
                   </div>
                   <div>
                     <h2 className="text-xl font-bold">{getBabyLabel(currentBabyNumber, multipleBirthType)} Saved!</h2>
-                    <p className="text-pink-100 text-sm">
+                    <p className="text-slate-500 text-sm">
                       {totalBabies - currentBabyNumber} more {totalBabies - currentBabyNumber === 1 ? 'baby' : 'babies'} to add
                     </p>
                   </div>
@@ -2746,15 +2933,15 @@ const PatientForm: React.FC<PatientFormProps> = ({
                       key={idx}
                       className={`flex flex-col items-center`}
                     >
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold mb-1 ${idx < savedSiblingIds.length
-                        ? 'bg-green-500 text-white'
+                      <div className={`w-11 h-11 rounded-full flex items-center justify-center text-sm font-bold mb-1 ${idx < savedSiblingIds.length
+                        ? 'bg-emerald-600 text-white'
                         : idx === savedSiblingIds.length
-                          ? 'bg-pink-500 text-white ring-4 ring-pink-200 animate-pulse'
-                          : 'bg-slate-200 text-slate-400'
+                          ? 'bg-sky-500 text-white ring-2 ring-sky-200'
+                          : 'bg-slate-100 text-slate-400 border border-slate-200'
                         }`}>
                         {idx < savedSiblingIds.length ? '✓' : idx + 1}
                       </div>
-                      <span className={`text-xs font-medium ${idx < savedSiblingIds.length ? 'text-green-600' : idx === savedSiblingIds.length ? 'text-pink-600' : 'text-slate-400'}`}>
+                      <span className={`text-xs font-medium ${idx < savedSiblingIds.length ? 'text-emerald-700' : idx === savedSiblingIds.length ? 'text-sky-700' : 'text-slate-400'}`}>
                         {multipleBirthType === MultipleBirthType.Twins ? `Twin ${idx + 1}` :
                           multipleBirthType === MultipleBirthType.Triplets ? `Trip ${idx + 1}` :
                             `Baby ${idx + 1}`}
@@ -2764,27 +2951,27 @@ const PatientForm: React.FC<PatientFormProps> = ({
                 </div>
 
                 {/* Info Box */}
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4">
-                  <p className="text-blue-800 font-semibold mb-2">For {getBabyLabel(currentBabyNumber + 1, multipleBirthType)}, only enter:</p>
-                  <ul className="text-blue-700 text-sm space-y-1">
+                <div className="bg-sky-50 border border-sky-100 rounded-xl p-4 mb-4">
+                  <p className="text-slate-800 font-semibold mb-2">For {getBabyLabel(currentBabyNumber + 1, multipleBirthType)}, only enter:</p>
+                  <ul className="text-sky-700 text-sm space-y-1">
                     <li className="flex items-center gap-2">
-                      <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
+                      <span className="w-2 h-2 bg-sky-500 rounded-full"></span>
                       Gender (Male/Female)
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
+                      <span className="w-2 h-2 bg-sky-500 rounded-full"></span>
                       Birth Weight
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
+                      <span className="w-2 h-2 bg-sky-500 rounded-full"></span>
                       Time of Birth (if different)
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
+                      <span className="w-2 h-2 bg-sky-500 rounded-full"></span>
                       SNCU Registration No
                     </li>
                   </ul>
-                  <p className="text-blue-600 text-xs mt-2 italic">
+                  <p className="text-sky-600 text-xs mt-2 italic">
                     All other details (mother, address, etc.) are auto-filled.
                   </p>
                 </div>
@@ -2797,7 +2984,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     setShowNextBabyModal(false);
                     onClose();
                   }}
-                  className="flex-1 px-4 py-3 rounded-xl border-2 border-slate-300 text-slate-700 font-semibold hover:bg-slate-100 transition-colors"
+                  className="flex-1 px-4 py-3 rounded-xl border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition-colors"
                 >
                   Finish Later
                 </button>
@@ -2830,10 +3017,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
                     setCurrentStep(1);
                     setShowNextBabyModal(false);
                   }}
-                  className="flex-1 px-4 py-3 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 text-white font-bold hover:from-pink-600 hover:to-purple-700 transition-colors flex items-center justify-center gap-2 shadow-lg"
+                  className="flex-1 px-4 py-3 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-semibold transition-colors flex items-center justify-center gap-2 shadow-md shadow-sky-500/20"
                 >
-                  <span className="text-xl">👶</span>
-                  Add {getBabyLabel(currentBabyNumber + 1, multipleBirthType)}
+                Add {getBabyLabel(currentBabyNumber + 1, multipleBirthType)}
                 </button>
               </div>
             </div>
@@ -2856,8 +3042,8 @@ const PatientForm: React.FC<PatientFormProps> = ({
           formType="admission"
           patientName={patient.name}
         />
-      </div >
-    </div >
+      </div>
+    </div>
   );
 };
 

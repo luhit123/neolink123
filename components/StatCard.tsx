@@ -33,7 +33,7 @@ const StatCard: React.FC<StatCardProps> = ({ title, value, icon, color, onClick 
     >
       <motion.div
         className="p-3 md:p-6"
-        whileHover={onClick ? { y: -4, boxShadow: '0 25px 80px -10px rgba(236, 72, 153, 0.35)' } : {}}
+        whileHover={onClick ? { y: -4, boxShadow: '0 20px 48px -12px rgba(14, 165, 233, 0.28)' } : {}}
         whileTap={onClick ? { scale: 0.98 } : {}}
         transition={{ type: 'spring', stiffness: 400, damping: 25 }}
       >

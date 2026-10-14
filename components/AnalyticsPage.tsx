@@ -2,11 +2,12 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { collection, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
-import { Patient, Unit } from '../types';
+import { BedCapacity, ObservationOutcome, ObservationPatient, Patient, Unit } from '../types';
 import { DateFilterValue } from './DateFilter';
 import DateFilter from './DateFilter';
 import UnitSelection from './UnitSelection';
 import NicuViewSelection from './NicuViewSelection';
+import ReportsWorkspace from './ReportsWorkspace';
 import { IconArrowLeft, IconChartBar, IconTrendingUp, IconCalendarStats, IconReportAnalytics } from '@tabler/icons-react';
 import {
   calculatePercentage,
@@ -30,6 +31,7 @@ interface AnalyticsPageProps {
   enabledFacilities: Unit[];
   onBack: () => void;
   institutionName?: string;
+  onOpenDetailedBuilder?: () => void;
 }
 
 type AnalyticsView = 'overview' | 'trends' | 'mortality' | 'reports';
@@ -40,9 +42,12 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
   onSelectUnit,
   enabledFacilities,
   onBack,
-  institutionName
+  institutionName,
+  onOpenDetailedBuilder,
 }) => {
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [observationPatients, setObservationPatients] = useState<ObservationPatient[]>([]);
+  const [bedCapacity, setBedCapacity] = useState<BedCapacity | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ period: 'This Month' });
   const [nicuView, setNicuView] = useState<'All' | 'Inborn' | 'Outborn'>('All');
@@ -63,12 +68,43 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           if (data.shiftStartTime) {
             setInstitutionShiftStartTime(data.shiftStartTime);
           }
+          if (data.bedCapacity) {
+            setBedCapacity(data.bedCapacity as BedCapacity);
+          }
         }
       } catch (err) {
         console.error('Error loading institution settings:', err);
       }
     };
     loadSettings();
+  }, [institutionId]);
+
+  // Load active observation records for occupancy and observation-gap context.
+  // The query intentionally uses institutionId only; filtering the outcome in
+  // memory avoids requiring a new composite index for the redesigned dashboard.
+  useEffect(() => {
+    if (!institutionId) {
+      setObservationPatients([]);
+      return;
+    }
+
+    const observationsRef = collection(db, 'observationPatients');
+    const q = query(observationsRef, where('institutionId', '==', institutionId));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const active = snapshot.docs
+          .map((snapshotDoc) => ({ ...snapshotDoc.data(), id: snapshotDoc.id } as ObservationPatient))
+          .filter((observation) => observation.outcome === ObservationOutcome.InObservation);
+        setObservationPatients(active);
+      },
+      (error) => {
+        console.error('❌ Analytics: Error loading observation records:', error);
+        setObservationPatients([]);
+      }
+    );
+
+    return () => unsubscribe();
   }, [institutionId]);
 
   // Load patients only when analytics page is opened
@@ -240,142 +276,121 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
   const viewTabs = [
     { id: 'overview' as const, label: 'Overview', icon: IconChartBar },
     { id: 'trends' as const, label: 'Trends', icon: IconTrendingUp },
-    { id: 'mortality' as const, label: 'Mortality', icon: IconCalendarStats },
+    { id: 'mortality' as const, label: 'Quality & Mortality', icon: IconCalendarStats },
     { id: 'reports' as const, label: 'Reports', icon: IconReportAnalytics },
   ];
 
   // Loading skeleton
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-slate-100 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900">
-        <div className="sticky top-0 z-40 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-700 shadow-sm">
-          <div className="max-w-7xl mx-auto px-4 py-3">
+      <div className="min-h-screen neolink-app">
+        <div className="sticky top-0 z-40 border-b border-sky-100 bg-white/95 backdrop-blur">
+          <div className="mx-auto max-w-7xl px-4 py-4">
             <div className="flex items-center gap-3">
-              <button onClick={onBack} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors">
-                <IconArrowLeft size={22} className="text-slate-600 dark:text-slate-400" />
+              <button onClick={onBack} className="rounded-xl border border-sky-100 bg-sky-50 p-2 text-sky-700 transition hover:bg-sky-100">
+                <IconArrowLeft size={22} />
               </button>
               <div>
-                <h1 className="text-xl font-bold text-slate-900 dark:text-white">Analytics & Insights</h1>
-                {institutionName && <p className="text-xs text-slate-500 dark:text-slate-400">{institutionName}</p>}
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Clinical intelligence</p>
+                <h1 className="text-xl font-bold text-slate-900">Analytics</h1>
               </div>
             </div>
           </div>
         </div>
-        <div className="flex items-center justify-center min-h-[60vh]">
+        <div className="flex min-h-[60vh] items-center justify-center">
           <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-            <p className="text-slate-600 dark:text-slate-400">Loading analytics data...</p>
+            <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+            <p className="text-sm text-slate-500">Loading analytics…</p>
           </div>
         </div>
       </div>
     );
   }
 
+  const snapshotMetrics = [
+    { label: 'Total', value: stats.total, tone: 'text-slate-900' },
+    { label: 'Active', value: stats.inProgress, tone: 'text-sky-700' },
+    { label: 'Discharged', value: stats.discharged, tone: 'text-emerald-700' },
+    { label: 'Referred', value: stats.referred, tone: 'text-amber-700' },
+    { label: 'Step down', value: stats.stepDown, tone: 'text-cyan-700' },
+    { label: 'Deaths', value: stats.deceased, tone: 'text-rose-700' },
+    { label: 'Mortality', value: `${stats.mortalityRate.toFixed(1)}%`, tone: 'text-rose-700' },
+    { label: 'Survival', value: `${stats.survivalRate.toFixed(1)}%`, tone: 'text-emerald-700' },
+  ];
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-slate-100 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900">
-      {/* Header */}
-      <div className="sticky top-0 z-40 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-700 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-3">
-          {/* Top Row - Back and Title */}
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-3">
+    <div className="min-h-screen neolink-app">
+      <div className="sticky top-0 z-40 border-b border-sky-100 bg-white/95 backdrop-blur">
+        <div className="mx-auto max-w-7xl px-4 py-4">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={onBack}
-                className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-colors"
+                className="rounded-xl border border-sky-100 bg-sky-50 p-2 text-sky-700 transition hover:bg-sky-100"
               >
-                <IconArrowLeft size={22} className="text-slate-600 dark:text-slate-400" />
+                <IconArrowLeft size={22} />
               </button>
-              <div>
-                <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                  Analytics & Insights
-                </h1>
-                {institutionName && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{institutionName}</p>
-                )}
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Clinical intelligence</p>
+                <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Analytics dashboard</h1>
+                {institutionName && <p className="truncate text-xs text-slate-500">{institutionName}</p>}
               </div>
             </div>
-
-	            {/* Date Filter */}
-	            <DateFilter value={dateFilter} onChange={setDateFilter} />
-	          </div>
-
-          {/* Unit Selection Row */}
-          <div className="flex items-center gap-3 flex-wrap">
-            <UnitSelection
-              selectedUnit={selectedUnit}
-              onSelectUnit={onSelectUnit}
-              availableUnits={enabledFacilities}
-            />
-            {selectedUnit === Unit.NICU && (
-              <>
-                <div className="h-5 w-px bg-slate-300 dark:bg-slate-600"></div>
-                <NicuViewSelection selectedView={nicuView} onSelectView={setNicuView} />
-              </>
-            )}
+            {activeView !== 'overview' && <DateFilter value={dateFilter} onChange={setDateFilter} />}
           </div>
-        </div>
-      </div>
 
-      {/* Quick Stats Summary Bar */}
-      <div className="bg-gradient-to-r from-slate-50 via-blue-50/50 to-emerald-50/60 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 border-b border-slate-200 dark:border-slate-700">
-        <div className="max-w-7xl mx-auto px-4 py-3">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm md:text-base font-semibold text-slate-800 dark:text-slate-200">Operational Snapshot</h2>
-            <span className="text-[10px] md:text-xs font-medium text-slate-500 dark:text-slate-400">{dateFilter.period}</span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 md:gap-3">
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-blue-100 dark:border-blue-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-blue-600 dark:text-blue-400">{stats.total}</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Total</p>
+          {activeView !== 'overview' && (
+            <div className="mb-3 flex flex-wrap items-center gap-3">
+              <UnitSelection
+                selectedUnit={selectedUnit}
+                onSelectUnit={onSelectUnit}
+                availableUnits={enabledFacilities}
+              />
+              {selectedUnit === Unit.NICU && (
+                <>
+                  <div className="h-5 w-px bg-sky-100" />
+                  <NicuViewSelection selectedView={nicuView} onSelectView={setNicuView} />
+                </>
+              )}
             </div>
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-emerald-100 dark:border-emerald-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-emerald-600 dark:text-emerald-400">{stats.inProgress}</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Active</p>
-            </div>
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-green-100 dark:border-green-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-green-600 dark:text-green-400">{stats.discharged}</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Discharged</p>
-            </div>
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-amber-100 dark:border-amber-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-amber-600 dark:text-amber-400">{stats.referred}</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Referred</p>
-            </div>
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-sky-100 dark:border-sky-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-sky-600 dark:text-sky-400">{stats.stepDown}</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Step Down</p>
-            </div>
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-red-100 dark:border-red-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-red-600 dark:text-red-400">{stats.deceased}</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Deaths</p>
-            </div>
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-rose-100 dark:border-rose-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-rose-600 dark:text-rose-400">{stats.mortalityRate.toFixed(1)}%</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Mortality</p>
-            </div>
-            <div className="text-center p-2.5 rounded-xl bg-white/85 dark:bg-slate-800/60 border border-teal-100 dark:border-teal-800/40 shadow-sm">
-              <p className="text-lg md:text-xl font-black text-teal-600 dark:text-teal-400">{stats.survivalRate.toFixed(1)}%</p>
-              <p className="text-[10px] md:text-xs text-slate-600 dark:text-slate-400">Survival</p>
-            </div>
-          </div>
-        </div>
-      </div>
+          )}
 
-      {/* View Tabs */}
-      <div className="bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
-        <div className="max-w-7xl mx-auto px-4">
-          <div className="flex gap-1 overflow-x-auto py-2 scrollbar-hide">
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
             {viewTabs.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveView(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-all ${activeView === tab.id
-                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
-                    : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
-                  }`}
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+                  activeView === tab.id
+                    ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
+                    : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-200 hover:bg-sky-50 hover:text-sky-700'
+                }`}
               >
-                <tab.icon size={18} />
+                <tab.icon size={17} />
                 {tab.label}
               </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="border-b border-sky-100 bg-sky-50/50">
+        <div className="mx-auto max-w-7xl px-4 py-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Operational snapshot</h2>
+              <p className="text-xs text-slate-500">Filtered cohort for the current unit and period</p>
+            </div>
+            <span className="rounded-lg border border-sky-100 bg-white px-2.5 py-1 text-xs font-semibold text-sky-700">
+              {dateFilter.period}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+            {snapshotMetrics.map((metric) => (
+              <div key={metric.label} className="rounded-xl border border-sky-100 bg-white px-3 py-2.5 text-center shadow-sm">
+                <p className={`text-lg font-bold tracking-tight sm:text-xl ${metric.tone}`}>{metric.value}</p>
+                <p className="text-[11px] font-medium text-slate-500">{metric.label}</p>
+              </div>
             ))}
           </div>
         </div>
@@ -393,8 +408,8 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
             <React.Suspense fallback={
               <div className="flex items-center justify-center min-h-[40vh]">
                 <div className="text-center">
-                  <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-500 mx-auto mb-3"></div>
-                  <p className="text-sm text-slate-500">Loading analytics...</p>
+                  <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-sky-500 mx-auto mb-3"></div>
+                  <p className="text-sm text-slate-500">Loading analytics overview...</p>
                 </div>
               </div>
             }>
@@ -407,14 +422,15 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           )}
 
           {activeView === 'trends' && (
-            <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 p-6">
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-6 flex items-center gap-2">
-                <IconTrendingUp size={24} className="text-blue-500" />
-                Time-Based Trends
-              </h2>
+            <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
+              <div className="mb-5">
+                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-sky-600">Trends</p>
+                <h2 className="mt-1 text-xl font-bold text-slate-900">Time-based patterns</h2>
+                <p className="mt-1 text-sm text-slate-500">Admissions, discharges, and outcomes across the selected period.</p>
+              </div>
               <React.Suspense fallback={
-                <div className="flex items-center justify-center min-h-[30vh]">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+                <div className="flex min-h-[30vh] items-center justify-center">
+                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
                 </div>
               }>
                 <TimeBasedAnalytics
@@ -428,59 +444,53 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           )}
 
           {activeView === 'mortality' && (
-            <div className="space-y-6">
-              <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 p-6">
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-6 flex items-center gap-2">
-                  <IconCalendarStats size={24} className="text-red-500" />
-                  Mortality Analysis
-                </h2>
-
-                {/* Mortality Stats Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                  <div className="bg-gradient-to-br from-red-50 to-red-100 dark:from-red-900/30 dark:to-red-800/20 rounded-xl p-4 border border-red-200 dark:border-red-800/50">
-                    <p className="text-3xl font-bold text-red-600 dark:text-red-400">{stats.deceased}</p>
-                    <p className="text-sm text-red-700 dark:text-red-300">Total Deaths</p>
-                  </div>
-                  <div className="bg-gradient-to-br from-rose-50 to-rose-100 dark:from-rose-900/30 dark:to-rose-800/20 rounded-xl p-4 border border-rose-200 dark:border-rose-800/50">
-                    <p className="text-3xl font-bold text-rose-600 dark:text-rose-400">{stats.mortalityRate.toFixed(1)}%</p>
-                    <p className="text-sm text-rose-700 dark:text-rose-300">Mortality Rate</p>
-                  </div>
-                  <div className="bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-900/30 dark:to-blue-800/20 rounded-xl p-4 border border-blue-200 dark:border-blue-800/50">
-                    <p className="text-3xl font-bold text-blue-600 dark:text-blue-400">{stats.total}</p>
-                    <p className="text-sm text-blue-700 dark:text-blue-300">Total Admitted</p>
-                  </div>
-                  <div className="bg-gradient-to-br from-green-50 to-green-100 dark:from-green-900/30 dark:to-green-800/20 rounded-xl p-4 border border-green-200 dark:border-green-800/50">
-                    <p className="text-3xl font-bold text-green-600 dark:text-green-400">{stats.survivalRate.toFixed(1)}%</p>
-                    <p className="text-sm text-green-700 dark:text-green-300">Survival Rate</p>
-                  </div>
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
+                <div className="mb-5">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-rose-600">Quality</p>
+                  <h2 className="mt-1 text-xl font-bold text-slate-900">Mortality & survival</h2>
+                  <p className="mt-1 text-sm text-slate-500">Filter-aware quality metrics for the current cohort.</p>
                 </div>
 
-                <div className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
+                <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {[
+                    { label: 'Total deaths', value: stats.deceased, tone: 'text-rose-700' },
+                    { label: 'Mortality rate', value: `${stats.mortalityRate.toFixed(1)}%`, tone: 'text-rose-700' },
+                    { label: 'Total admitted', value: stats.total, tone: 'text-slate-900' },
+                    { label: 'Survival rate', value: `${stats.survivalRate.toFixed(1)}%`, tone: 'text-emerald-700' },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-xl border border-sky-100 bg-sky-50/40 p-4">
+                      <p className={`text-3xl font-bold tracking-tight ${item.tone}`}>{item.value}</p>
+                      <p className="mt-1 text-sm text-slate-600">{item.label}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className={`mb-5 rounded-xl border px-4 py-3 text-sm ${
                   stats.total === 0
-                    ? 'bg-slate-50 dark:bg-slate-700/40 border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+                    ? 'border-slate-200 bg-slate-50 text-slate-700'
                     : stats.deceased === 0
-                    ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-200'
-                    : 'bg-slate-50 dark:bg-slate-700/40 border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+                    ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : 'border-sky-100 bg-sky-50/60 text-slate-700'
                 }`}>
                   <p className="font-semibold">
                     {stats.total === 0
                       ? 'No admissions in current filters.'
                       : stats.deceased === 0
                         ? 'No deaths detected in current filters.'
-                        : 'Survival and mortality are filter-based metrics.'}
+                        : 'Survival and mortality are calculated from the filtered cohort.'}
                   </p>
-                  <p className="text-xs mt-1">
+                  <p className="mt-1 text-xs opacity-80">
                     {stats.total === 0
-                      ? 'Adjust date/unit filters to see mortality and survival rates.'
-                      : `Current calculation: Survival = (${stats.total} - ${stats.deceased}) / ${stats.total} = ${stats.survivalRate.toFixed(1)}%`}
+                      ? 'Adjust date or unit filters to review quality metrics.'
+                      : `Survival = (${stats.total} − ${stats.deceased}) / ${stats.total} = ${stats.survivalRate.toFixed(1)}%`}
                   </p>
                 </div>
 
-                {/* Deceased Patients List */}
                 {stats.deceased > 0 && (
-                  <div className="mt-6">
-                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Recent Deaths</h3>
-                    <div className="space-y-2 max-h-96 overflow-y-auto">
+                  <div>
+                    <h3 className="mb-3 text-base font-bold text-slate-900">Recent deaths</h3>
+                    <div className="max-h-96 space-y-2 overflow-y-auto">
                       {unitPatients
                         .filter(p => getCanonicalOutcome(p) === 'Deceased')
                         .sort((a, b) => {
@@ -490,22 +500,22 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
                         })
                         .slice(0, 10)
                         .map((patient, index) => (
-                          <div key={patient.id} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg border border-slate-200 dark:border-slate-600">
-                            <div className="flex items-center gap-3">
-                              <span className="text-xs font-mono text-slate-500 w-6">{index + 1}</span>
-                              <div>
-                                <p className="font-medium text-slate-900 dark:text-white">{patient.name}</p>
+                          <div key={patient.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="w-6 text-xs font-mono text-slate-400">{index + 1}</span>
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-slate-900">{patient.name}</p>
                                 <p className="text-xs text-slate-500">
-                                  {patient.age} {patient.ageUnit} | {patient.gender}
+                                  {patient.age} {patient.ageUnit} · {patient.gender}
                                 </p>
                               </div>
                             </div>
-                            <div className="text-right">
+                            <div className="ml-3 text-right">
                               <p className="text-xs text-slate-500">
                                 {getPatientDeathDate(patient)?.toLocaleDateString() || 'N/A'}
                               </p>
                               {patient.diagnosisAtDeath && (
-                                <p className="text-xs text-red-500 max-w-48 truncate">{patient.diagnosisAtDeath}</p>
+                                <p className="max-w-48 truncate text-xs text-rose-600">{patient.diagnosisAtDeath}</p>
                               )}
                             </div>
                           </div>
@@ -518,107 +528,16 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           )}
 
           {activeView === 'reports' && (
-            <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 p-6">
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-6 flex items-center gap-2">
-                <IconReportAnalytics size={24} className="text-purple-500" />
-                Analytics Reports
-              </h2>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Summary Report Card */}
-                <div className="p-5 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 rounded-xl border border-blue-200 dark:border-blue-800/50">
-                  <h3 className="font-semibold text-blue-900 dark:text-blue-100 mb-3">Summary Statistics</h3>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-slate-600 dark:text-slate-400">Total Admitted</span>
-                      <span className="font-semibold text-slate-900 dark:text-white">{stats.total}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600 dark:text-slate-400">Currently Active</span>
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">{stats.inProgress}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600 dark:text-slate-400">Discharged</span>
-                      <span className="font-semibold text-green-600 dark:text-green-400">{stats.discharged}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600 dark:text-slate-400">Referred Out</span>
-                      <span className="font-semibold text-amber-600 dark:text-amber-400">{stats.referred}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-600 dark:text-slate-400">Step Down</span>
-                      <span className="font-semibold text-sky-600 dark:text-sky-400">{stats.stepDown}</span>
-                    </div>
-                    <div className="flex justify-between pt-2 border-t border-blue-200 dark:border-blue-700">
-                      <span className="text-slate-600 dark:text-slate-400">Deceased</span>
-                      <span className="font-semibold text-red-600 dark:text-red-400">{stats.deceased}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Rates Report Card */}
-                <div className="p-5 bg-gradient-to-br from-purple-50 to-pink-50 dark:from-purple-900/20 dark:to-pink-900/20 rounded-xl border border-purple-200 dark:border-purple-800/50">
-                  <h3 className="font-semibold text-purple-900 dark:text-purple-100 mb-3">Key Rates</h3>
-                  <div className="space-y-3">
-                    <div>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-slate-600 dark:text-slate-400">Discharge Rate</span>
-                        <span className="font-semibold text-green-600 dark:text-green-400">
-                          {stats.dischargeRate.toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-green-500 rounded-full transition-all"
-                          style={{ width: `${stats.dischargeRate}%` }}
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-slate-600 dark:text-slate-400">Referral Rate</span>
-                        <span className="font-semibold text-amber-600 dark:text-amber-400">
-                          {stats.referralRate.toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-amber-500 rounded-full transition-all"
-                          style={{ width: `${stats.referralRate}%` }}
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-slate-600 dark:text-slate-400">Mortality Rate</span>
-                        <span className="font-semibold text-red-600 dark:text-red-400">{stats.mortalityRate.toFixed(1)}%</span>
-                      </div>
-                      <div className="h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-red-500 rounded-full transition-all"
-                          style={{ width: `${stats.mortalityRate}%` }}
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-slate-600 dark:text-slate-400">Survival Rate</span>
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          {stats.survivalRate.toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-500 rounded-full transition-all"
-                          style={{ width: `${stats.survivalRate}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <ReportsWorkspace
+              patients={normalizedPatients}
+              bedCapacity={bedCapacity}
+              observationPatients={observationPatients}
+              selectedUnit={selectedUnit}
+              institutionName={institutionName}
+              onOpenDetailedBuilder={onOpenDetailedBuilder}
+            />
           )}
+
         </motion.div>
       </div>
     </div>

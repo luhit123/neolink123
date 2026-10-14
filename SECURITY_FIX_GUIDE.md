@@ -24,11 +24,11 @@ Your Firebase API keys and Gemini API key were hardcoded in `firebaseConfig.ts` 
 
 Steps:
 1. Go to [Google AI Studio](https://aistudio.google.com/app/apikey)
-2. Delete the old API key: `AIzaSyBDwaDSongySYgUAHWUxcghaTyhKX7ISl4`
+2. Delete the previously exposed key (do not paste it into documentation)
 3. Create a new API key
-4. Update your `.env` file with the new key:
+4. Update the server-only Functions secret with the new key:
    ```
-   VITE_GEMINI_API_KEY=your_new_api_key_here
+   GEMINI_API_KEY=your_new_api_key_here
    ```
 
 ### 2. Understand Firebase Web API Keys (INFORMATIONAL)

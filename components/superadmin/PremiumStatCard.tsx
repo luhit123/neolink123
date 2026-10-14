@@ -53,10 +53,10 @@ const colorClasses = {
     border: 'border-cyan-200',
   },
   pink: {
-    gradient: 'from-pink-500 to-rose-600',
-    light: 'bg-pink-50',
-    text: 'text-pink-600',
-    border: 'border-pink-200',
+    gradient: 'from-sky-500 to-rose-600',
+    light: 'bg-sky-50',
+    text: 'text-sky-600',
+    border: 'border-sky-200',
   },
 };
 

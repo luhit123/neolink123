@@ -12,20 +12,6 @@ import { test, expect, Page } from '@playwright/test';
  * - Security (cross-institution access)
  */
 
-// Helper function to perform login
-async function login(page: Page, userId: string = 'test-doctor', password: string = 'TestPass123') {
-  await page.goto('/login');
-
-  const userIdInput = page.locator('[name="userId"], [name="userID"], input[type="text"]').first();
-  const passwordInput = page.locator('[name="password"], input[type="password"]').first();
-
-  if (await userIdInput.isVisible()) {
-    await userIdInput.fill(userId);
-    await passwordInput.fill(password);
-    await page.locator('button[type="submit"]').click();
-  }
-}
-
 test.describe('Patient Admission', () => {
   test.beforeEach(async ({ page }) => {
     // Clear storage and login

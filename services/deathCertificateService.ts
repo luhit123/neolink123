@@ -803,6 +803,14 @@ export function createDeathCertificateFromPatient(
     deathNotifiedToASHA: options.deathNotifiedToASHA,
     deathNotifiedToCMO: options.deathNotifiedToCMO,
 
+    // Mortality learning loop (kept separate from the legal certificate fields)
+    qualityImprovementAction: options.qualityImprovementAction,
+    modifiableFactors: options.modifiableFactors,
+    reviewStatus: options.reviewStatus,
+    reviewOwner: options.reviewOwner,
+    reviewDueDate: options.reviewDueDate,
+    reviewCompletedAt: options.reviewCompletedAt,
+
     // Metadata
     createdAt: now.toISOString(),
     createdBy: options.certifiedBy,

@@ -115,13 +115,13 @@ export const transcribe = async (
   switch (provider) {
     case 'deepgram':
       if (!isDeepgramConfigured()) {
-        throw new Error('Deepgram is not configured. Please set VITE_DEEPGRAM_API_KEY.');
+        throw new Error('Deepgram transcription is not available. Please contact an administrator.');
       }
       return transcribeWithDeepgram(audioBlob, onProgress);
 
     case 'fasterWhisper':
       if (!isFasterWhisperConfigured()) {
-        throw new Error('Faster Whisper is not configured. Please set VITE_RUNPOD_API_KEY.');
+        throw new Error('Server transcription is not available. Please contact an administrator.');
       }
       return transcribeWithFasterWhisper(audioBlob, onProgress);
 
@@ -160,14 +160,14 @@ export const startLiveTranscription = async (
   switch (provider) {
     case 'deepgram':
       if (!isDeepgramConfigured()) {
-        throw new Error('Deepgram is not configured. Please set VITE_DEEPGRAM_API_KEY.');
+        throw new Error('Live transcription is not available. Use batch transcription instead.');
       }
       liveMediaStream = await startDeepgramLive(onTranscript, onError, onReady);
       return liveMediaStream;
 
     case 'fasterWhisper':
       if (!isFasterWhisperConfigured()) {
-        throw new Error('Faster Whisper is not configured. Please set VITE_RUNPOD_API_KEY.');
+        throw new Error('Server transcription is not available. Please contact an administrator.');
       }
       // For Faster Whisper, we record locally and transcribe on stop
       // Interim updates are not available, only final result

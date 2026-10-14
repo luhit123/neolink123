@@ -11,6 +11,7 @@ export enum UserRole {
   Admin = "Admin",
   Doctor = "Doctor",
   Nurse = "Nurse",
+  DataOperator = "Data Operator",
   DistrictAdmin = "District Admin",
   Official = "Official" // Government/Health officials with read-only access to all institutions
 }
@@ -100,6 +101,8 @@ export enum MaternalRiskFactor {
   BadObstetricHistory = "Bad Obstetric History (BOH)"
 }
 
+export type ViralMarkerStatus = 'Negative' | 'Positive' | 'Not Done';
+
 export interface MaternalHistory {
   // Obstetric Formula (G_P_A_L)
   gravida?: number; // Total pregnancies
@@ -114,6 +117,11 @@ export interface MaternalHistory {
 
   // Maternal Blood Group
   bloodGroup?: BloodGroup;
+
+  // Maternal Viral Markers
+  hbsag?: ViralMarkerStatus; // Hepatitis B surface antigen
+  antiHcv?: ViralMarkerStatus; // Anti-HCV
+  vdrl?: ViralMarkerStatus; // VDRL / syphilis screen
 
   // Maternal Age
   maternalAge?: number; // Mother's age in years
@@ -519,10 +527,6 @@ export interface Institution {
   name: string;
   adminEmail: string; // Admin email for this institution
 
-  // UserID-based authentication
-  userID?: string; // Unique UserID (e.g., "GUW001", "DIB002")
-  password?: string; // Admin password (set by SuperAdmin)
-
   createdAt: string;
   createdBy: string; // SuperAdmin email who created it
   bedCapacity?: BedCapacity; // Bed capacity for each unit
@@ -547,38 +551,20 @@ export interface Institution {
   shiftStartTime?: string; // Standard shift start time for relative periods (HH:mm format)
 }
 
-// Password Reset Request
-export interface PasswordResetRequest {
-  id: string;
-  institutionId: string;
-  institutionName: string;
-  userID: string;
-  userEmail: string; // Email of user requesting reset
-  userName?: string; // Display name of user
-  userRole?: UserRole; // Role of user (Admin, Doctor, Nurse, etc.)
-  requestedAt: string;
-  requestedBy: string; // Email of person who requested
-  status: 'pending' | 'approved' | 'rejected';
-  newPassword?: string; // Set by SuperAdmin when approved
-  approvedAt?: string;
-  approvedBy?: string; // SuperAdmin email who approved
-}
 
 export interface InstitutionUser {
   id?: string; // Firestore document ID (populated after fetch)
   uid: string; // Firebase user ID
   email: string;
-  phoneNumber?: string; // Phone number for OTP login
+  phoneNumber?: string; // Contact metadata; not an authentication factor
   displayName: string;
-  role: UserRole; // Admin, Doctor, Nurse, or DistrictAdmin (not SuperAdmin)
+  role: UserRole; // Institution account role: Admin, Doctor, Nurse, or Data Operator
   institutionId: string;
   institutionName: string;
   addedBy: string; // Admin email who added this user
   addedAt: string;
   enabled: boolean; // Can be disabled by Admin
-  assignedDistrict?: string; // For DistrictAdmin role
-  userID?: string; // Unique UserID for login (e.g., "GUW001", "GUW002")
-  password?: string; // Password set by SuperAdmin/Admin
+  assignedDistrict?: string; // Legacy metadata only
   allowedDashboards?: Unit[]; // Dashboards user can access (PICU, NICU, SNCU, HDU, GENERAL_WARD)
 
   // DPDP Compliance - Consent tracking
@@ -624,6 +610,7 @@ export interface ReferralDetails {
 export interface ReferralStatusUpdate {
   timestamp: string; // ISO string
   updatedBy: string; // User name
+  updatedByUid?: string;
   updatedByEmail: string;
   updatedByRole: UserRole;
   status: string; // Status description
@@ -648,6 +635,7 @@ export interface Referral {
   fromInstitutionName: string;
   fromUnit: Unit;
   referredBy: string; // Doctor/user name
+  referredByUid?: string;
   referredByEmail: string;
   referredByRole: UserRole;
   referralDate: string; // ISO string when referral was created
@@ -664,8 +652,10 @@ export interface Referral {
   referralLetter?: string; // AI-generated referral letter
 
   // Status Tracking
-  status: 'Pending' | 'Accepted' | 'Rejected' | 'Patient Admitted' | 'Patient Discharged' | 'Patient Deceased';
+  status: 'Pending' | 'Accepted' | 'Rejected' | 'Patient Admitted' | 'Patient Did Not Arrive' | 'Patient Discharged' | 'Patient Deceased';
   statusUpdates: ReferralStatusUpdate[];
+  createdByUid?: string;
+  lastUpdatedByUid?: string;
 
   // Response Information
   acceptedBy?: string; // Name of person who accepted
@@ -1187,6 +1177,14 @@ export interface DeathCertificate {
   deathNotifiedToASHA?: boolean;
   deathNotifiedToCMO?: boolean;
 
+  // Mortality learning loop (separate from the legal certificate)
+  qualityImprovementAction?: string;
+  modifiableFactors?: string[];
+  reviewStatus?: 'Not started' | 'In review' | 'Action assigned' | 'Closed';
+  reviewOwner?: string;
+  reviewDueDate?: string;
+  reviewCompletedAt?: string;
+
   // Metadata
   createdAt: string;
   updatedAt?: string;
@@ -1254,6 +1252,14 @@ export interface DeathCertificateOptions {
   nhmCDRFormCompleted?: boolean;
   deathNotifiedToASHA?: boolean;
   deathNotifiedToCMO?: boolean;
+
+  // Mortality learning loop (separate from the legal certificate)
+  qualityImprovementAction?: string;
+  modifiableFactors?: string[];
+  reviewStatus?: 'Not started' | 'In review' | 'Action assigned' | 'Closed';
+  reviewOwner?: string;
+  reviewDueDate?: string;
+  reviewCompletedAt?: string;
 }
 
 // ==================== OFFICIAL (Government/Health Officials) ====================
@@ -1272,10 +1278,6 @@ export interface Official {
   district?: string; // District they are responsible for (optional)
   state?: string; // State (optional)
   phoneNumber?: string;
-
-  // Authentication
-  userID: string; // Unique UserID for login (e.g., "OFF001")
-  password: string; // Password set by SuperAdmin
 
   // Permissions
   enabled: boolean; // Can be disabled by SuperAdmin

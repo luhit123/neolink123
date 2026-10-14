@@ -41,6 +41,17 @@ export const callOpenAIProxy = async (payload: {
   return result.data as { text: string; usage?: unknown };
 };
 
+// ── Fast Clinical Documentation ──────────────────────────────────────────────
+export const callFastClinicalNote = async (payload: {
+  patientId: string;
+  transcript: string;
+  clinicianName?: string;
+}): Promise<{ note: string; model: string; durationMs: number }> => {
+  const fn = httpsCallable(getFnInstance(), 'generateFastClinicalNote');
+  const result = await fn(payload);
+  return result.data as { note: string; model: string; durationMs: number };
+};
+
 // ── Deepgram Batch ────────────────────────────────────────────────────────────
 export const callDeepgramTranscribe = async (payload: {
   audioBase64: string;
@@ -62,11 +73,19 @@ export const callElevenLabsTranscribe = async (payload: {
   return result.data as { transcript: string };
 };
 
+// ── MedGemma ──────────────────────────────────────────────────────────────────
+export const callMedGemmaProxy = async (payload: {
+  prompt: string;
+  maxTokens?: number;
+}): Promise<{ text: string; provider?: string }> => {
+  const fn = httpsCallable(getFnInstance(), 'medGemmaProxy');
+  const result = await fn(payload);
+  return result.data as { text: string; provider?: string };
+};
+
 // ── Streaming Tokens ──────────────────────────────────────────────────────────
 export const getDeepgramStreamKey = async (): Promise<{ key: string; expiresAt: number }> => {
-  const fn = httpsCallable(getFnInstance(), 'getDeepgramStreamKey');
-  const result = await fn({});
-  return result.data as { key: string; expiresAt: number };
+  throw new Error('Live transcription is unavailable; use batch transcription.');
 };
 
 export const getElevenLabsStreamKey = async (): Promise<{ key: string; expiresAt: number }> => {

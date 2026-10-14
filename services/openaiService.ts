@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { Patient, Unit } from "../types";
 import { callOpenAIProxy } from './aiProxyClient';
+import { calculatePatientSurveillance } from './operationsIntelligenceService';
 
 // ============================================================================
 // OPENAI API CONFIGURATION - GPT-5.2
@@ -239,26 +240,23 @@ Output format:
 };
 
 export const predictRisk = async (patient: Patient): Promise<{ riskLevel: 'Low' | 'Medium' | 'High'; justification: string }> => {
-  const cacheKey = `risk-${patient.id}-${patient.diagnosis}-${patient.outcome}`;
+  const latestNote = patient.progressNotes?.[patient.progressNotes.length - 1];
+  const cacheKey = `risk-${patient.id}-${patient.diagnosis}-${patient.outcome}-${latestNote?.date || 'none'}`;
   const cached = getCachedResult(cacheKey);
   if (cached) return cached;
 
-  const prompt = `Evaluate the clinical risk level for this patient based on the diagnosis and age.
-Patient: ${patient.age} ${patient.ageUnit}, Diagnosis: ${patient.diagnosis}, Unit: ${patient.unit}.
-
-Output strictly in JSON format:
-{ "riskLevel": "Low" | "Medium" | "High", "justification": "One sentence explanation" }`;
-
-  try {
-    const response = await callOpenAI(prompt, MEDICAL_SYSTEM_PROMPT, { jsonMode: true });
-    const text = response.replace(/```json|```/g, '').trim();
-    const result = JSON.parse(text);
-    setCachedResult(cacheKey, result);
-    return result;
-  } catch (error) {
-    console.error("OpenAI Error:", error);
-    return { riskLevel: 'Medium', justification: "AI risk assessment unavailable." };
-  }
+  const surveillance = calculatePatientSurveillance(patient);
+  const riskLevel = surveillance.level === 'Urgent review'
+    ? 'High'
+    : surveillance.level === 'Priority review' || surveillance.level === 'Data gap'
+      ? 'Medium'
+      : 'Low';
+  const justification = surveillance.signals.length > 0
+    ? surveillance.signals.slice(0, 2).map((signal) => signal.detail).join(' ')
+    : 'No structured warning signal was detected in the recorded observations; verify the bedside assessment and local policy.';
+  const result = { riskLevel, justification };
+  setCachedResult(cacheKey, result);
+  return result;
 };
 
 // ============================================================================
@@ -409,34 +407,11 @@ If weight-based dosing, show the calculation.`;
 // ============================================================================
 
 export const detectClinicalDeterioration = async (patient: Patient): Promise<string> => {
-  const notes = patient.progressNotes
-    .slice(-5)
-    .map(n => `${new Date(n.date).toLocaleString()}: ${n.note}`)
-    .join('\n');
-
-  const prompt = `You are an expert in pediatric early warning systems.
-Analyze the following patient's recent clinical trajectory:
-
-Patient: ${patient.age} ${patient.ageUnit}, ${patient.unit}
-Diagnosis: ${patient.diagnosis}
-Recent Progress Notes:
-${notes}
-
-Assess for signs of clinical deterioration:
-1. Calculate an estimated Early Warning Score (0-10 scale)
-2. Identify concerning trends
-3. Recommend immediate actions if deterioration detected
-4. Suggest intensified monitoring parameters
-
-Format: Score, Assessment, Recommendations`;
-
-  try {
-    const result = await callOpenAI(prompt, MEDICAL_SYSTEM_PROMPT);
-    return result + AI_DISCLAIMER;
-  } catch (error) {
-    console.error("Error detecting deterioration:", error);
-    return "Unable to assess clinical deterioration at this time.";
-  }
+  const surveillance = calculatePatientSurveillance(patient);
+  const signals = surveillance.signals.length > 0
+    ? surveillance.signals.map((signal) => `- ${signal.title}: ${signal.detail}`).join('\n')
+    : '- No structured warning signal detected in the recorded observations.';
+  return `Structured screening level: ${surveillance.level}\nData completeness: ${surveillance.completeness}%\n${signals}\n\nThis is not a validated PEWS/PRISM score or a diagnosis. Verify the current patient at bedside and follow local escalation policy.`;
 };
 
 export const predictLengthOfStay = async (patient: Patient): Promise<string> => {
@@ -550,31 +525,11 @@ Provide immediate actionable guidance if high risk detected.`;
 };
 
 export const generateEarlyWarningScore = async (patient: Patient): Promise<string> => {
-  const recentNote = patient.progressNotes[patient.progressNotes.length - 1];
-
-  const prompt = `You are an expert in Pediatric Early Warning Scores (PEWS).
-Calculate an estimated PEWS for:
-
-Patient: ${patient.age} ${patient.ageUnit}
-Unit: ${patient.unit}
-Diagnosis: ${patient.diagnosis}
-Most Recent Note: ${recentNote ? recentNote.note : 'No recent notes'}
-
-Provide:
-1. Estimated PEWS score (0-9+ scale)
-2. Score breakdown by category (Behavior, Cardiovascular, Respiratory)
-3. Interpretation and risk level
-4. Recommended actions based on score
-
-Note: This is an estimation based on documentation. Actual PEWS requires vital signs.`;
-
-  try {
-    const result = await callOpenAI(prompt, MEDICAL_SYSTEM_PROMPT);
-    return result + AI_DISCLAIMER;
-  } catch (error) {
-    console.error("Error generating early warning score:", error);
-    return "Unable to generate early warning score at this time.";
-  }
+  const surveillance = calculatePatientSurveillance(patient);
+  const signals = surveillance.signals.length > 0
+    ? surveillance.signals.map((signal) => signal.title).join('; ')
+    : 'No structured warning signal detected';
+  return `No validated early-warning score was calculated. Structured screening level: ${surveillance.level}. Signals: ${signals}. Verify age-specific observations and use the institution-approved PEWS tool and escalation pathway.`;
 };
 
 // ============================================================================

@@ -64,7 +64,7 @@ const AIInsightsCard: React.FC<AIInsightsCardProps> = ({
   return (
     <AnalyticsCard
       title="AI Insights"
-      subtitle="Powered by Gemini AI"
+      subtitle="NeoLink Clinical AI"
       headerGradient="from-sky-500 to-cyan-600"
       icon={
         <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">

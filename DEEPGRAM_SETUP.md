@@ -30,14 +30,13 @@ The application now uses **Deepgram** for medical speech-to-text transcription i
 
 ### Step 3: Add API Key to Environment
 
-1. Open your `.env` file in the project root
-2. Add your Deepgram API key:
+1. Configure the server-only Functions secret:
 
 ```bash
-VITE_DEEPGRAM_API_KEY=your_deepgram_api_key_here
+DEEPGRAM_API_KEY=your_deepgram_api_key_here
 ```
 
-3. Save the file
+3. Save the secret configuration
 
 ### Step 4: Restart Development Server
 
@@ -114,7 +113,7 @@ This will be accurately transcribed with all medical terms preserved!
 
 ### Error: "Deepgram not configured"
 
-**Solution**: Make sure you've added `VITE_DEEPGRAM_API_KEY` to your `.env` file and restarted the server.
+**Solution**: Make sure `DEEPGRAM_API_KEY` is configured for Cloud Functions and redeploy Functions.
 
 ### Error: "Authentication failed"
 

@@ -220,7 +220,7 @@ export function getGestationalAgeCategoryColor(category: string): {
     case 'Late Term':
       return { bg: 'bg-purple-100', text: 'text-purple-800', border: 'border-purple-400' };
     case 'Post Term':
-      return { bg: 'bg-pink-100', text: 'text-pink-800', border: 'border-pink-400' };
+      return { bg: 'bg-sky-100', text: 'text-sky-800', border: 'border-sky-400' };
     default:
       return { bg: 'bg-gray-100', text: 'text-gray-800', border: 'border-gray-400' };
   }

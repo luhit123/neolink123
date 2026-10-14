@@ -16,7 +16,7 @@ export default {
                 'medical-green': '#16A34A',
                 'medical-red': '#B91C1C',
                 'medical-orange': '#C2410C',
-                'hospital-bg': '#E0F2FE',
+                'hospital-bg': '#F0F9FF',
                 'hospital-card': '#FFFFFF',
 
                 // Material Design 3 Color Roles

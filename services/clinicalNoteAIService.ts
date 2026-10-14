@@ -4,9 +4,9 @@
  * Provider can be configured by super admin (no automatic fallback)
  */
 
-import { GoogleGenAI } from '@google/genai';
 import { db } from '../firebaseConfig';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
+import { callFastClinicalNote, callGeminiProxy, callOpenAIProxy } from './aiProxyClient';
 
 // AI Provider types
 export type ClinicalNoteAIProvider = 'gemini' | 'gpt4o';
@@ -27,21 +27,6 @@ const DEFAULT_CONFIG: ClinicalNoteAIConfig = {
 // Cached configuration
 let cachedConfig: ClinicalNoteAIConfig = { ...DEFAULT_CONFIG };
 let configListenerUnsubscribe: (() => void) | null = null;
-
-// API Keys
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
-const OPENAI_API_KEY = import.meta.env.VITE_OPENAI_API_KEY;
-
-// API key validation (only warn if missing, don't spam logs)
-if (!OPENAI_API_KEY && !GEMINI_API_KEY) {
-  console.warn('⚠️ Clinical Note AI: No API keys configured. AI features will be unavailable.');
-}
-
-// Gemini instance
-let geminiAI: GoogleGenAI | null = null;
-if (GEMINI_API_KEY) {
-  geminiAI = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
-}
 
 /**
  * Initialize the config listener
@@ -138,25 +123,26 @@ export const generateClinicalNote = async (prompt: string): Promise<string> => {
 };
 
 /**
+ * Generate the primary voice-round note through the dedicated server endpoint.
+ * Patient authorization, clinical prompt policy, model selection, and the
+ * OpenAI credential remain on the backend.
+ */
+export const generateFastClinicalNote = async (
+  patientId: string,
+  transcript: string,
+  clinicianName?: string,
+): Promise<string> => {
+  const result = await callFastClinicalNote({ patientId, transcript, clinicianName });
+  const note = result.note?.trim();
+  if (!note) throw new Error('Clinical note generation returned no content');
+  return note;
+};
+
+/**
  * Generate clinical note using OpenAI GPT-5.2
  */
 const generateWithGPT4o = async (prompt: string): Promise<string> => {
-  console.log('🟢 GPT-5.2: Starting generation...');
-  console.log('🟢 GPT-5.2: API Key exists:', !!OPENAI_API_KEY);
-
-  if (!OPENAI_API_KEY) {
-    console.error('🔴 GPT-5.2: API key not configured!');
-    throw new Error('OpenAI API key not configured');
-  }
-
-  console.log('🟢 GPT-5.2: Making API request to OpenAI...');
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${OPENAI_API_KEY}`
-    },
-    body: JSON.stringify({
+  const response = await callOpenAIProxy({
       model: 'gpt-5.2',
       messages: [
         {
@@ -169,23 +155,9 @@ const generateWithGPT4o = async (prompt: string): Promise<string> => {
         }
       ],
       temperature: 0.3,
-      max_completion_tokens: 4000
-    })
+      maxTokens: 4000
   });
-
-  console.log('🟢 GPT-5.2: Response status:', response.status);
-
-  if (!response.ok) {
-    const error = await response.json();
-    console.error('🔴 GPT-5.2 API error:', error);
-    throw new Error(error.error?.message || 'GPT-5.2 API request failed');
-  }
-
-  const data = await response.json();
-  console.log('🟢 GPT-5.2: Response received, model used:', data.model);
-  console.log('🟢 GPT-5.2: Tokens used:', data.usage);
-
-  const noteText = data.choices?.[0]?.message?.content?.trim();
+  const noteText = response.text?.trim();
 
   if (!noteText) {
     throw new Error('Empty response from GPT-5.2');
@@ -199,15 +171,11 @@ const generateWithGPT4o = async (prompt: string): Promise<string> => {
  * Generate clinical note using Google Gemini
  */
 const generateWithGemini = async (prompt: string): Promise<string> => {
-  if (!geminiAI) {
-    throw new Error('Gemini AI not initialized - API key missing');
-  }
-
-  const response = await geminiAI.models.generateContent({
+  const response = await callGeminiProxy({
     model: 'gemini-2.0-flash',
-    contents: prompt,
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
   });
-  const noteText = response.text?.trim();
+  const noteText = response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim();
 
   if (!noteText) {
     throw new Error('Empty response from Gemini');
@@ -222,8 +190,8 @@ const generateWithGemini = async (prompt: string): Promise<string> => {
  */
 export const checkAIProviderAvailability = (): { gemini: boolean; gpt4o: boolean } => {
   return {
-    gemini: !!GEMINI_API_KEY,
-    gpt4o: !!OPENAI_API_KEY
+    gemini: true,
+    gpt4o: true
   };
 };
 
@@ -236,5 +204,6 @@ export default {
   updateConfig: updateClinicalNoteAIConfig,
   getCurrentProvider,
   generateNote: generateClinicalNote,
+  generateFastNote: generateFastClinicalNote,
   checkAvailability: checkAIProviderAvailability
 };

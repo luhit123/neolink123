@@ -51,3 +51,6 @@ databaseInit.ts
 
 # Stale/duplicate git worktrees created by agent sessions
 .claude/worktrees/
+
+# Cloud Functions build output; deploy runs the TypeScript predeploy build.
+functions/lib/

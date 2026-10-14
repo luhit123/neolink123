@@ -79,7 +79,7 @@ RULES:
 
   try {
     onProgress?.('Initializing transcription...');
-    console.log('🎤 Sending audio to Gemini for medical transcription...');
+    console.log('Starting server-backed medical transcription');
 
     onProgress?.('Processing audio...');
 
@@ -96,14 +96,14 @@ RULES:
 
     const transcription = response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
 
-    console.log('✅ Transcription complete:', transcription);
+    console.log('Medical transcription completed');
     onProgress?.('Transcription complete');
 
     return transcription;
 
-  } catch (error: any) {
-    console.error('❌ Transcription error:', error);
-    throw new Error(`Transcription failed: ${error.message}`);
+  } catch (error) {
+    console.error('Medical transcription failed');
+    throw new Error('Transcription failed. Please try again.');
   }
 };
 

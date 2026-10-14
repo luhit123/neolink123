@@ -82,83 +82,83 @@ const REPORT_TYPES: ReportTypeInfo[] = [
   {
     id: 'dailyUpdate',
     title: 'Daily Update',
-    subtitle: 'Quick copyable summary for WhatsApp/SMS',
-    icon: <IconSun size={28} />,
-    color: 'text-amber-400',
-    bgColor: 'bg-gradient-to-br from-amber-500/20 to-orange-500/20',
-    borderColor: 'border-amber-500/50'
+    subtitle: 'Shift summary ready to copy for WhatsApp or handover',
+    icon: <IconSun size={26} />,
+    color: 'text-amber-600',
+    bgColor: 'bg-amber-50',
+    borderColor: 'border-amber-200'
   },
   {
     id: 'comprehensive',
     title: 'Comprehensive Report',
-    subtitle: 'Complete overview with all metrics',
-    icon: <IconFileAnalytics size={28} />,
-    color: 'text-indigo-400',
-    bgColor: 'bg-indigo-500/10',
-    borderColor: 'border-indigo-500/30'
+    subtitle: 'Full unit overview with outcomes and rates',
+    icon: <IconFileAnalytics size={26} />,
+    color: 'text-sky-600',
+    bgColor: 'bg-sky-50',
+    borderColor: 'border-sky-200'
   },
   {
     id: 'admissions',
     title: 'Admissions Report',
-    subtitle: 'Detailed admission statistics & trends',
-    icon: <IconUserPlus size={28} />,
-    color: 'text-blue-400',
-    bgColor: 'bg-blue-500/10',
-    borderColor: 'border-blue-500/30'
+    subtitle: 'Admission volume, timing, and case mix',
+    icon: <IconUserPlus size={26} />,
+    color: 'text-cyan-700',
+    bgColor: 'bg-cyan-50',
+    borderColor: 'border-cyan-200'
   },
   {
     id: 'deaths',
     title: 'Death Analysis Report',
-    subtitle: 'Mortality patterns & cause analysis',
-    icon: <IconSkull size={28} />,
-    color: 'text-red-400',
-    bgColor: 'bg-red-500/10',
-    borderColor: 'border-red-500/30'
+    subtitle: 'Mortality patterns for clinical review',
+    icon: <IconSkull size={26} />,
+    color: 'text-red-600',
+    bgColor: 'bg-red-50',
+    borderColor: 'border-red-200'
   },
   {
     id: 'referred',
     title: 'Referral Report',
-    subtitle: 'Patient referrals & transfer analysis',
-    icon: <IconTransfer size={28} />,
-    color: 'text-amber-400',
-    bgColor: 'bg-amber-500/10',
-    borderColor: 'border-amber-500/30'
+    subtitle: 'Outbound referrals and transfer trends',
+    icon: <IconTransfer size={26} />,
+    color: 'text-orange-600',
+    bgColor: 'bg-orange-50',
+    borderColor: 'border-orange-200'
   },
   {
     id: 'stepdown',
     title: 'Step Down Report',
     subtitle: 'ICU to ward step-down tracking',
-    icon: <IconArrowDown size={28} />,
-    color: 'text-teal-400',
-    bgColor: 'bg-teal-500/10',
-    borderColor: 'border-teal-500/30'
+    icon: <IconArrowDown size={26} />,
+    color: 'text-teal-700',
+    bgColor: 'bg-teal-50',
+    borderColor: 'border-teal-200'
   },
   {
     id: 'mortality',
     title: 'Mortality Analysis',
-    subtitle: 'In-depth mortality metrics & benchmarks',
-    icon: <IconReportMedical size={28} />,
-    color: 'text-rose-400',
-    bgColor: 'bg-rose-500/10',
-    borderColor: 'border-rose-500/30'
+    subtitle: 'Benchmark-ready mortality metrics',
+    icon: <IconReportMedical size={26} />,
+    color: 'text-rose-700',
+    bgColor: 'bg-rose-50',
+    borderColor: 'border-rose-200'
   },
   {
     id: 'gender',
     title: 'Gender Analysis Report',
-    subtitle: 'Gender-wise statistics & outcomes',
-    icon: <IconUsers size={28} />,
-    color: 'text-purple-400',
-    bgColor: 'bg-purple-500/10',
-    borderColor: 'border-purple-500/30'
+    subtitle: 'Gender-wise outcomes and distribution',
+    icon: <IconUsers size={26} />,
+    color: 'text-sky-700',
+    bgColor: 'bg-sky-50',
+    borderColor: 'border-sky-200'
   },
   {
     id: 'discharge',
     title: 'Discharge Report',
-    subtitle: 'Discharge outcomes & statistics',
-    icon: <IconCheck size={28} />,
-    color: 'text-green-400',
-    bgColor: 'bg-green-500/10',
-    borderColor: 'border-green-500/30'
+    subtitle: 'Discharge outcomes and volume',
+    icon: <IconCheck size={26} />,
+    color: 'text-emerald-700',
+    bgColor: 'bg-emerald-50',
+    borderColor: 'border-emerald-200'
   }
 ];
 
@@ -245,6 +245,50 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
   const [dailyUpdateType, setDailyUpdateType] = useState<'inborn' | 'outborn' | 'all'>('all');
   const [dailyUpdateShift, setDailyUpdateShift] = useState<'morning' | 'afternoon' | 'night' | 'current' | 'full24'>('current');
   const [showPatientDetails, setShowPatientDetails] = useState<boolean>(false); // Toggle for patient-level details in reports - default OFF
+
+  const handleWizardBack = () => {
+    if (selectedReportType === 'dailyUpdate' && step === 'preview') {
+      if (dailyUpdateStep === 'report') {
+        setDailyUpdateStep('shift');
+        return;
+      }
+      if (dailyUpdateStep === 'shift') {
+        setDailyUpdateStep('type');
+        return;
+      }
+      setStep('select');
+      setDailyUpdateStep('type');
+      return;
+    }
+    if (step === 'preview') {
+      setStep('configure');
+      return;
+    }
+    if (step === 'configure') {
+      setStep('select');
+      return;
+    }
+    onBack();
+  };
+
+  // Hardware/browser back moves through wizard steps before leaving the page
+  useEffect(() => {
+    const onPopState = () => {
+      // While inside the wizard (not on the first select screen), consume back
+      if (step === 'select') return;
+
+      (window as any).__aiReportsBackHandled = true;
+      handleWizardBack();
+      window.history.pushState({ page: 'aiReports', step, dailyUpdateStep }, '', window.location.pathname);
+      window.setTimeout(() => {
+        (window as any).__aiReportsBackHandled = false;
+      }, 50);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, dailyUpdateStep, selectedReportType]);
 
   // Shift time configurations (can be customized by admin in future)
   const SHIFT_OPTIONS = [
@@ -1266,36 +1310,39 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
   // Render report type selector
   const renderReportTypeSelector = () => (
     <div className="space-y-6">
-      <div className="text-center mb-8">
-        <h2 className="text-2xl font-bold text-white mb-2">Select Report Type</h2>
-        <p className="text-slate-400">Choose the type of report you want to generate</p>
+      <div className="rounded-2xl border border-sky-100 bg-white p-5 sm:p-6 shadow-[0_12px_40px_-16px_rgba(14,165,233,0.14)]">
+        <p className="text-xs font-bold uppercase tracking-[0.14em] text-sky-600">Step 1 of 3</p>
+        <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950">Choose a report</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+          Pick the report that matches your need. You will set the period and units next, then preview and export.
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
         {REPORT_TYPES.map(report => (
           <button
             key={report.id}
             onClick={async () => {
               setSelectedReportType(report.id);
               if (report.id === 'dailyUpdate') {
-                // For daily update, show the multi-step selection flow
                 setDailyUpdateStep('type');
                 setDailyUpdateType('all');
                 setDailyUpdateShift('current');
                 setSelectedUnits(enabledFacilities);
-                setStep('preview'); // Go to preview which will show the multi-step UI
+                setStep('preview');
               } else {
                 setStep('configure');
               }
             }}
-            className={`p-5 rounded-2xl border-2 transition-all duration-300 hover:scale-[1.02] text-left group ${report.bgColor} ${report.borderColor} hover:border-opacity-60`}
+            className={`group rounded-2xl border bg-white p-5 text-left shadow-sm transition hover:shadow-md hover:border-sky-300 ${report.borderColor}`}
           >
-            <div className={`${report.color} mb-3`}>{report.icon}</div>
-            <h3 className="text-white font-bold text-lg mb-1">{report.title}</h3>
-            <p className="text-slate-400 text-sm">{report.subtitle}</p>
-            <div className="mt-4 flex items-center gap-1 text-slate-500 group-hover:text-white transition-colors">
-              <span className="text-xs">Generate</span>
-              <IconChevronRight size={14} />
+            <div className={`mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl ${report.bgColor} ${report.color}`}>
+              {report.icon}
+            </div>
+            <h3 className="text-base font-bold text-slate-900">{report.title}</h3>
+            <p className="mt-1 text-sm leading-5 text-slate-500">{report.subtitle}</p>
+            <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-sky-600 group-hover:text-sky-700">
+              Continue <IconChevronRight size={14} />
             </div>
           </button>
         ))}
@@ -1305,108 +1352,154 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
 
   // Render configuration step
   const renderConfiguration = () => (
-    <div className="space-y-6">
-      {/* Selected Report Type Badge */}
-      <div className={`p-4 rounded-xl ${currentReportInfo.bgColor} border ${currentReportInfo.borderColor} flex items-center gap-3`}>
-        <div className={currentReportInfo.color}>{currentReportInfo.icon}</div>
-        <div>
-          <h3 className="text-white font-bold">{currentReportInfo.title}</h3>
-          <p className="text-slate-400 text-sm">{currentReportInfo.subtitle}</p>
+    <div className="space-y-5">
+      <div className={`rounded-2xl border bg-white p-4 sm:p-5 shadow-sm flex flex-col gap-3 sm:flex-row sm:items-center ${currentReportInfo.borderColor}`}>
+        <div className={`inline-flex h-11 w-11 items-center justify-center rounded-xl ${currentReportInfo.bgColor} ${currentReportInfo.color}`}>
+          {currentReportInfo.icon}
         </div>
-        <button onClick={() => setStep('select')} className="ml-auto text-slate-400 hover:text-white text-sm">
-          Change Report Type
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-sky-600">Step 2 of 3 · Configure</p>
+          <h3 className="font-bold text-slate-900">{currentReportInfo.title}</h3>
+          <p className="text-sm text-slate-500">{currentReportInfo.subtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setStep('select')}
+          className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 transition hover:bg-sky-100"
+        >
+          Change report
         </button>
       </div>
 
-      {/* Report Period Selection */}
-      <div className="bg-slate-800 rounded-2xl p-6 border border-slate-700">
-        <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-white">
-          <IconCalendar size={20} className="text-blue-400" />
-          Report Period
+      <div className="rounded-2xl border border-sky-100 bg-white p-5 sm:p-6 shadow-sm">
+        <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <IconCalendar size={18} className="text-sky-600" />
+          Report period
         </h3>
+        <p className="mt-1 text-sm text-slate-500">Choose the time window for this export.</p>
 
-        <div className="flex flex-wrap gap-2 mb-6">
+        <div className="mt-4 flex flex-wrap gap-2">
           {(['monthly', 'quarterly', 'yearly', 'custom'] as const).map(type => (
             <button
               key={type}
+              type="button"
               onClick={() => setReportPeriod(type)}
-              className={`px-5 py-3 rounded-xl text-sm font-semibold transition-all ${reportPeriod === type ? 'bg-indigo-600 text-white shadow-lg' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                }`}
+              className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                reportPeriod === type
+                  ? 'bg-sky-500 text-white shadow-md shadow-sky-500/25'
+                  : 'bg-sky-50 text-slate-600 border border-sky-100 hover:bg-sky-100'
+              }`}
             >
               {type.charAt(0).toUpperCase() + type.slice(1)}
             </button>
           ))}
         </div>
 
-        {reportPeriod === 'monthly' && (
-          <select value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}
-            className="w-full md:w-72 px-4 py-3 bg-slate-700 border border-slate-600 rounded-xl text-white">
-            {monthOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-          </select>
-        )}
+        <div className="mt-4">
+          {reportPeriod === 'monthly' && (
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="w-full md:w-80 rounded-xl border border-sky-200 bg-sky-50/40 px-4 py-3 text-slate-900 outline-none focus:border-sky-400 focus:bg-white"
+            >
+              {monthOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+          )}
 
-        {reportPeriod === 'quarterly' && (
-          <select value={selectedQuarter} onChange={(e) => setSelectedQuarter(e.target.value)}
-            className="w-full md:w-72 px-4 py-3 bg-slate-700 border border-slate-600 rounded-xl text-white">
-            {quarterOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-          </select>
-        )}
+          {reportPeriod === 'quarterly' && (
+            <select
+              value={selectedQuarter}
+              onChange={(e) => setSelectedQuarter(e.target.value)}
+              className="w-full md:w-80 rounded-xl border border-sky-200 bg-sky-50/40 px-4 py-3 text-slate-900 outline-none focus:border-sky-400 focus:bg-white"
+            >
+              {quarterOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+          )}
 
-        {reportPeriod === 'yearly' && (
-          <select value={selectedYear} onChange={(e) => setSelectedYear(parseInt(e.target.value))}
-            className="w-full md:w-72 px-4 py-3 bg-slate-700 border border-slate-600 rounded-xl text-white">
-            {yearOptions.map(year => <option key={year} value={year}>{year}</option>)}
-          </select>
-        )}
+          {reportPeriod === 'yearly' && (
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(parseInt(e.target.value))}
+              className="w-full md:w-80 rounded-xl border border-sky-200 bg-sky-50/40 px-4 py-3 text-slate-900 outline-none focus:border-sky-400 focus:bg-white"
+            >
+              {yearOptions.map(year => <option key={year} value={year}>{year}</option>)}
+            </select>
+          )}
 
-        {reportPeriod === 'custom' && (
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1">
-              <label className="text-sm text-slate-400 block mb-2">Start Date</label>
-              <input type="date" value={customStartDate} onChange={(e) => setCustomStartDate(e.target.value)}
-                className="w-full px-4 py-3 bg-slate-700 border border-slate-600 rounded-xl text-white" />
+          {reportPeriod === 'custom' && (
+            <div className="flex flex-col md:flex-row gap-4">
+              <div className="flex-1">
+                <label className="mb-2 block text-sm font-medium text-slate-600">Start date</label>
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="w-full rounded-xl border border-sky-200 bg-sky-50/40 px-4 py-3 text-slate-900 outline-none focus:border-sky-400 focus:bg-white"
+                />
+              </div>
+              <div className="flex-1">
+                <label className="mb-2 block text-sm font-medium text-slate-600">End date</label>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="w-full rounded-xl border border-sky-200 bg-sky-50/40 px-4 py-3 text-slate-900 outline-none focus:border-sky-400 focus:bg-white"
+                />
+              </div>
             </div>
-            <div className="flex-1">
-              <label className="text-sm text-slate-400 block mb-2">End Date</label>
-              <input type="date" value={customEndDate} onChange={(e) => setCustomEndDate(e.target.value)}
-                className="w-full px-4 py-3 bg-slate-700 border border-slate-600 rounded-xl text-white" />
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Unit Selection */}
-      <div className="bg-slate-800 rounded-2xl p-6 border border-slate-700">
-        <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-white">
-          <IconBed size={20} className="text-pink-400" />
-          Select Units
+      <div className="rounded-2xl border border-sky-100 bg-white p-5 sm:p-6 shadow-sm">
+        <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <IconBed size={18} className="text-sky-600" />
+          Units included
         </h3>
-        <div className="flex flex-wrap gap-3">
+        <p className="mt-1 text-sm text-slate-500">Select one or more clinical units for this report.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
           {enabledFacilities.map(unit => (
-            <button key={unit} onClick={() => toggleUnit(unit)}
-              className={`px-5 py-3 rounded-xl text-sm font-semibold transition-all ${selectedUnits.includes(unit) ? 'bg-green-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                }`}>
+            <button
+              key={unit}
+              type="button"
+              onClick={() => toggleUnit(unit)}
+              className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                selectedUnits.includes(unit)
+                  ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
+                  : 'bg-sky-50 text-slate-600 border border-sky-100 hover:bg-sky-100'
+              }`}
+            >
               {unit}
             </button>
           ))}
-          <button onClick={() => setSelectedUnits(enabledFacilities)}
-            className="px-5 py-3 rounded-xl text-sm font-medium bg-slate-600 text-slate-300 hover:bg-slate-500">
-            Select All
+          <button
+            type="button"
+            onClick={() => setSelectedUnits(enabledFacilities)}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            Select all
           </button>
         </div>
 
         {showNicuFilter && (
-          <div className="mt-6 pt-4 border-t border-slate-600">
-            <label className="text-sm font-medium text-slate-300 mb-3 block flex items-center gap-2">
-              <IconHeartbeat size={18} className="text-pink-400" />
-              Admission Type Filter (NICU/SNCU)
+          <div className="mt-5 border-t border-sky-50 pt-4">
+            <label className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <IconHeartbeat size={16} className="text-sky-600" />
+              Admission type (NICU / SNCU)
             </label>
             <div className="flex flex-wrap gap-2">
               {(['all', 'inborn', 'outborn'] as const).map(value => (
-                <button key={value} onClick={() => setNicuFilter(value)}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${nicuFilter === value ? 'bg-pink-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-                    }`}>
-                  {value === 'all' ? 'All Patients' : value === 'inborn' ? 'Inborn Only' : 'Outborn Only'}
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setNicuFilter(value)}
+                  className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                    nicuFilter === value
+                      ? 'bg-cyan-600 text-white'
+                      : 'bg-cyan-50 text-cyan-800 border border-cyan-100 hover:bg-cyan-100'
+                  }`}
+                >
+                  {value === 'all' ? 'All patients' : value === 'inborn' ? 'Inborn only' : 'Outborn only'}
                 </button>
               ))}
             </div>
@@ -1414,31 +1507,30 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
         )}
       </div>
 
-      {/* Report Options */}
-      <div className="bg-slate-800 rounded-2xl p-6 border border-slate-700">
-        <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-white">
-          <IconClipboardList size={20} className="text-cyan-400" />
-          Report Options
+      <div className="rounded-2xl border border-sky-100 bg-white p-5 sm:p-6 shadow-sm">
+        <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <IconClipboardList size={18} className="text-sky-600" />
+          Report options
         </h3>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <IconUsers size={18} className="text-slate-400" />
+        <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-sky-50 bg-sky-50/50 p-4">
+          <div className="flex items-start gap-3">
+            <IconUsers size={18} className="mt-0.5 text-sky-600" />
             <div>
-              <p className="text-white font-medium">Show Patient Details</p>
-              <p className="text-slate-400 text-sm">Enable patient-level tables and detailed CSV export</p>
+              <p className="font-semibold text-slate-900">Include patient details</p>
+              <p className="text-sm text-slate-500">Adds patient-level tables and a detailed CSV export.</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setShowPatientDetails(prev => !prev)}
-            className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-              showPatientDetails ? 'bg-green-500' : 'bg-slate-600'
+            className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+              showPatientDetails ? 'bg-sky-500' : 'bg-slate-300'
             }`}
             aria-pressed={showPatientDetails}
             role="switch"
           >
             <span
-              className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+              className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition ${
                 showPatientDetails ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
@@ -1446,15 +1538,21 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
         </div>
       </div>
 
-      {/* Generate Button */}
-      <button onClick={generateReport} disabled={generating || selectedUnits.length === 0}
-        className="w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 rounded-2xl text-lg font-bold flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed shadow-xl text-white">
+      <button
+        type="button"
+        onClick={generateReport}
+        disabled={generating || selectedUnits.length === 0}
+        className="w-full rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-600 py-4 text-lg font-bold text-white shadow-lg shadow-sky-500/25 transition hover:from-sky-600 hover:to-cyan-700 disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-3"
+      >
         {generating ? (
-          <><IconLoader2 size={24} className="animate-spin" /> Generating Report...</>
+          <><IconLoader2 size={22} className="animate-spin" /> Generating report…</>
         ) : (
-          <><IconChartBar size={24} /> Generate {currentReportInfo.title}</>
+          <><IconChartBar size={22} /> Generate {currentReportInfo.title}</>
         )}
       </button>
+      {selectedUnits.length === 0 && (
+        <p className="text-center text-sm text-amber-700">Select at least one unit to continue.</p>
+      )}
     </div>
   );
 
@@ -1748,34 +1846,34 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
     // STEP 1: Select Patient Type (Inborn/Outborn/All)
     if (dailyUpdateStep === 'type') {
       return (
-        <div className="min-h-[50vh] flex flex-col p-4">
+        <div className="min-h-[50vh] flex flex-col">
           <div className="w-full max-w-2xl mx-auto">
-            {/* Header */}
-            <div className="mb-6">
-              <h2 className="text-xl md:text-2xl font-bold text-white mb-1">Daily Update Report</h2>
-              <p className="text-slate-400 text-sm">Step 1 of 2 — Select patient category</p>
+            <div className="mb-6 rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-[0.12em] text-sky-600">Step 1 of 2</p>
+              <h2 className="mt-2 text-xl md:text-2xl font-bold text-slate-900">Daily update report</h2>
+              <p className="mt-1 text-sm text-slate-500">Select the patient category for this shift summary.</p>
             </div>
 
-            {/* Options */}
             <div className="space-y-3">
               {[
                 { id: 'inborn', label: 'Inborn', desc: 'Babies born in this hospital' },
                 { id: 'outborn', label: 'Outborn', desc: 'Babies referred from outside' },
-                { id: 'all', label: 'All Patients', desc: 'Combined report for all patients' },
+                { id: 'all', label: 'All patients', desc: 'Combined report for all patients' },
               ].map((option) => (
                 <button
                   key={option.id}
+                  type="button"
                   onClick={() => {
                     setDailyUpdateType(option.id as 'inborn' | 'outborn' | 'all');
                     setDailyUpdateStep('shift');
                   }}
-                  className="w-full flex items-center justify-between p-4 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors"
+                  className="w-full flex items-center justify-between rounded-2xl border border-sky-100 bg-white p-4 text-left shadow-sm transition hover:border-sky-300 hover:bg-sky-50"
                 >
-                  <div className="text-left">
-                    <div className="text-base font-semibold text-white">{option.label}</div>
-                    <div className="text-slate-400 text-sm">{option.desc}</div>
+                  <div>
+                    <div className="text-base font-semibold text-slate-900">{option.label}</div>
+                    <div className="text-sm text-slate-500">{option.desc}</div>
                   </div>
-                  <IconChevronRight size={20} className="text-slate-500" />
+                  <IconChevronRight size={20} className="text-sky-500" />
                 </button>
               ))}
             </div>
@@ -1793,13 +1891,13 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
             <div className="mb-6">
               <button
                 onClick={() => setDailyUpdateStep('type')}
-                className="inline-flex items-center gap-1 text-slate-400 hover:text-white text-sm mb-3 transition-colors"
+                className="inline-flex items-center gap-1 text-sky-700 hover:text-sky-800 text-sm font-semibold mb-3 transition-colors"
               >
                 <IconArrowLeft size={16} />
                 <span>Back</span>
               </button>
-              <h2 className="text-xl md:text-2xl font-bold text-white mb-1">Select Time Period</h2>
-              <p className="text-slate-400 text-sm">
+              <h2 className="text-xl md:text-2xl font-bold text-slate-900 mb-1">Select time period</h2>
+              <p className="text-slate-500 text-sm">
                 Step 2 of 2 — {dailyUpdateType === 'inborn' ? 'Inborn' : dailyUpdateType === 'outborn' ? 'Outborn' : 'All Patients'}
               </p>
             </div>
@@ -1814,16 +1912,16 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
                     loadDataAndShowReport();
                   }}
                   disabled={generating}
-                  className="w-full flex items-center justify-between p-4 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors disabled:opacity-50"
+                  className="w-full flex items-center justify-between p-4 bg-white hover:bg-sky-50 border border-sky-100 rounded-2xl shadow-sm transition-colors disabled:opacity-50"
                 >
                   <div className="text-left">
-                    <div className="text-base font-semibold text-white">{shift.label}</div>
-                    <div className="text-slate-400 text-sm">{shift.time}</div>
+                    <div className="text-base font-semibold text-slate-900">{shift.label}</div>
+                    <div className="text-slate-500 text-sm">{shift.time}</div>
                   </div>
                   {generating && dailyUpdateShift === shift.id ? (
-                    <IconLoader2 size={20} className="text-slate-400 animate-spin" />
+                    <IconLoader2 size={20} className="text-sky-500 animate-spin" />
                   ) : (
-                    <IconChevronRight size={20} className="text-slate-500" />
+                    <IconChevronRight size={20} className="text-sky-500" />
                   )}
                 </button>
               ))}
@@ -1840,52 +1938,52 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
         <div className="flex items-center gap-3 mb-4">
           <button
             onClick={() => setDailyUpdateStep('shift')}
-            className="p-2 hover:bg-slate-700 rounded-lg transition-colors"
+            className="p-2 hover:bg-sky-50 rounded-lg transition-colors border border-sky-100"
           >
-            <IconArrowLeft size={20} className="text-slate-400" />
+            <IconArrowLeft size={20} className="text-sky-600" />
           </button>
           <div className="flex-1">
-            <h2 className="text-lg md:text-xl font-bold text-white">Daily Update Report</h2>
-            <p className="text-slate-400 text-sm">{typeLabel} • {shiftLabel}</p>
+            <h2 className="text-lg md:text-xl font-bold text-slate-900">Daily update report</h2>
+            <p className="text-slate-500 text-sm">{typeLabel} • {shiftLabel}</p>
           </div>
         </div>
 
         {/* Report Meta */}
-        <div className="bg-slate-800 rounded-lg border border-slate-700 p-4">
+        <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-sm">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
             <div>
-              <div className="text-slate-400">Institution</div>
-              <div className="font-medium text-white">{institutionName || 'Hospital'}</div>
+              <div className="text-slate-500">Institution</div>
+              <div className="font-medium text-slate-900">{institutionName || 'Hospital'}</div>
             </div>
             <div>
-              <div className="text-slate-400">Units</div>
-              <div className="font-medium text-white">{selectedUnits.join('/')}</div>
+              <div className="text-slate-500">Units</div>
+              <div className="font-medium text-slate-900">{selectedUnits.join('/')}</div>
             </div>
             <div>
-              <div className="text-slate-400">Patient Type</div>
-              <div className="font-medium text-white">{typeLabel}</div>
+              <div className="text-slate-500">Patient type</div>
+              <div className="font-medium text-slate-900">{typeLabel}</div>
             </div>
             <div>
-              <div className="text-slate-400">Period</div>
-              <div className="font-medium text-white">{shiftLabel}</div>
+              <div className="text-slate-500">Period</div>
+              <div className="font-medium text-slate-900">{shiftLabel}</div>
             </div>
             <div>
-              <div className="text-slate-400">Generated</div>
-              <div className="font-medium text-white">{formattedDateTime}</div>
+              <div className="text-slate-500">Generated</div>
+              <div className="font-medium text-slate-900">{formattedDateTime}</div>
             </div>
           </div>
         </div>
 
         {/* Summary Section */}
-        <div className="bg-slate-800 rounded-lg border border-slate-700 p-4">
-          <h3 className="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wide">Summary</h3>
-          <div className="divide-y divide-slate-700 rounded-lg border border-slate-700 bg-slate-900">
+        <div className="bg-white rounded-2xl border border-sky-100 p-4 shadow-sm">
+          <h3 className="text-sm font-semibold text-slate-700 mb-3 uppercase tracking-wide">Summary</h3>
+          <div className="divide-y divide-sky-50 rounded-xl border border-sky-100 bg-sky-50/40">
             {summaryRows.map((row) => (
               <div key={row.label} className="flex items-center justify-between px-4 py-3">
-                <span className="text-sm text-slate-300">{row.label}</span>
-                <span className="text-right text-lg font-semibold text-white">
+                <span className="text-sm text-slate-600">{row.label}</span>
+                <span className="text-right text-lg font-semibold text-slate-900">
                   {row.value}
-                  {row.suffix ? <span className="text-sm font-medium text-slate-400">{row.suffix}</span> : null}
+                  {row.suffix ? <span className="text-sm font-medium text-slate-500">{row.suffix}</span> : null}
                 </span>
               </div>
             ))}
@@ -1895,7 +1993,7 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
         {/* Copy Button */}
         <button
           onClick={copyToClipboard}
-          className="w-full flex items-center justify-center gap-2 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold text-white transition-colors"
+          className="w-full flex items-center justify-center gap-2 py-3 bg-sky-500 hover:bg-sky-600 rounded-xl font-semibold text-white shadow-md shadow-sky-500/20 transition-colors"
         >
           <IconCopy size={20} />
           <span>Copy Report for WhatsApp</span>
@@ -1907,12 +2005,12 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
         )}
 
         {/* Preview */}
-        <details className="bg-slate-800 rounded-lg border border-slate-700">
-          <summary className="p-3 cursor-pointer text-slate-400 text-sm font-medium hover:text-white transition-colors">
-            View Report Preview
+        <details className="rounded-2xl border border-sky-100 bg-white shadow-sm">
+          <summary className="p-3 cursor-pointer text-slate-600 text-sm font-semibold hover:text-sky-700 transition-colors">
+            View report preview
           </summary>
           <div className="px-3 pb-3">
-            <div className="bg-slate-900 rounded-lg p-3 text-slate-300 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto">
+            <div className="rounded-xl border border-sky-50 bg-sky-50/50 p-3 text-slate-700 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto">
               {reportText}
             </div>
           </div>
@@ -1978,10 +2076,10 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
               <div className="text-xs text-slate-600">Male ({stats.total > 0 ? ((stats.males / stats.total) * 100).toFixed(1) : 0}%)</div>
             </div>
           </div>
-          <div className="bg-pink-50 rounded-xl p-4 flex items-center gap-3">
-            <IconGenderFemale size={32} className="text-pink-500" />
+          <div className="bg-sky-50 rounded-xl p-4 flex items-center gap-3">
+            <IconGenderFemale size={32} className="text-sky-500" />
             <div>
-              <div className="text-2xl font-bold text-pink-600">{stats.females}</div>
+              <div className="text-2xl font-bold text-sky-600">{stats.females}</div>
               <div className="text-xs text-slate-600">Female ({stats.total > 0 ? ((stats.females / stats.total) * 100).toFixed(1) : 0}%)</div>
             </div>
           </div>
@@ -2472,8 +2570,8 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
 
       {/* Gender-wise Mortality */}
       <section>
-        <h3 className="text-xl font-bold text-slate-800 mb-4 pb-2 border-b-2 border-pink-500 flex items-center gap-2">
-          <IconUsers size={22} className="text-pink-600" /> Gender-wise Mortality
+        <h3 className="text-xl font-bold text-slate-800 mb-4 pb-2 border-b-2 border-sky-500 flex items-center gap-2">
+          <IconUsers size={22} className="text-sky-600" /> Gender-wise Mortality
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="bg-blue-50 rounded-xl p-5 flex items-center gap-4">
@@ -2486,10 +2584,10 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
               </div>
             </div>
           </div>
-          <div className="bg-pink-50 rounded-xl p-5 flex items-center gap-4">
-            <IconGenderFemale size={40} className="text-pink-500" />
+          <div className="bg-sky-50 rounded-xl p-5 flex items-center gap-4">
+            <IconGenderFemale size={40} className="text-sky-500" />
             <div>
-              <div className="text-3xl font-bold text-pink-600">{stats.femaleDeceased}</div>
+              <div className="text-3xl font-bold text-sky-600">{stats.femaleDeceased}</div>
               <div className="text-sm text-slate-600">Female Deaths</div>
               <div className="text-xs text-slate-500">
                 Mortality: {stats.females > 0 ? ((stats.femaleDeceased / stats.females) * 100).toFixed(1) : 0}%
@@ -2622,12 +2720,12 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
               </div>
             </div>
           </div>
-          <div className="bg-pink-50 rounded-xl p-6 flex items-center gap-4">
-            <IconGenderFemale size={48} className="text-pink-500" />
+          <div className="bg-sky-50 rounded-xl p-6 flex items-center gap-4">
+            <IconGenderFemale size={48} className="text-sky-500" />
             <div>
-              <div className="text-4xl font-bold text-pink-600">{stats.females}</div>
+              <div className="text-4xl font-bold text-sky-600">{stats.females}</div>
               <div className="text-sm text-slate-600">Female Patients</div>
-              <div className="text-lg font-semibold text-pink-500">
+              <div className="text-lg font-semibold text-sky-500">
                 {stats.total > 0 ? ((stats.females / stats.total) * 100).toFixed(1) : 0}%
               </div>
             </div>
@@ -2661,7 +2759,7 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
               {stats.males}
             </div>
             <div
-              className="bg-pink-500 flex items-center justify-center text-white text-xs font-bold"
+              className="bg-sky-500 flex items-center justify-center text-white text-xs font-bold"
               style={{ width: `${stats.total > 0 ? (stats.females / stats.total) * 100 : 0}%` }}
             >
               {stats.females}
@@ -2711,7 +2809,7 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
                 <tr key={row.outcome} className="border-b border-slate-200">
                   <td className="p-3 font-medium">{row.outcome}</td>
                   <td className="p-3 text-center text-blue-600">{row.male}</td>
-                  <td className="p-3 text-center text-pink-600">{row.female}</td>
+                  <td className="p-3 text-center text-sky-600">{row.female}</td>
                   <td className="p-3 text-center font-bold">{row.male + row.female}</td>
                 </tr>
               ))}
@@ -2738,10 +2836,10 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
               {stats.maleDeceased} deaths out of {stats.males} male admissions
             </div>
           </div>
-          <div className="bg-pink-50 rounded-xl p-5 border-2 border-pink-200">
+          <div className="bg-sky-50 rounded-xl p-5 border-2 border-sky-200">
             <div className="flex items-center gap-3 mb-3">
-              <IconGenderFemale size={28} className="text-pink-500" />
-              <h4 className="font-bold text-pink-800">Female Mortality</h4>
+              <IconGenderFemale size={28} className="text-sky-500" />
+              <h4 className="font-bold text-sky-800">Female Mortality</h4>
             </div>
             <div className="text-3xl font-bold text-red-600 mb-2">
               {stats.females > 0 ? ((stats.femaleDeceased / stats.females) * 100).toFixed(2) : 0}%
@@ -3005,8 +3103,8 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
 
       {/* Inborn vs Outborn Comprehensive Analysis */}
       <section>
-        <h3 className="text-xl font-bold text-slate-800 mb-4 pb-2 border-b-2 border-pink-500 flex items-center gap-2">
-          <IconHeartbeat size={22} className="text-pink-600" /> Inborn vs Outborn Analysis
+        <h3 className="text-xl font-bold text-slate-800 mb-4 pb-2 border-b-2 border-sky-500 flex items-center gap-2">
+          <IconHeartbeat size={22} className="text-sky-600" /> Inborn vs Outborn Analysis
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Inborn Card */}
@@ -3242,58 +3340,63 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
   // Render preview
   const renderPreview = () => (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <button onClick={() => setStep('configure')}
-          className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium flex items-center gap-2 text-white">
-          <IconArrowLeft size={18} /> Back to Settings
-        </button>
-        <div className="flex gap-2">
-          <button onClick={exportToCSV} className="px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg text-sm font-medium flex items-center gap-2 text-white">
-            <IconFileSpreadsheet size={18} /> Export CSV
+      <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-sm flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-sky-600">Step 3 of 3 · Preview & export</p>
+          <p className="mt-1 text-sm text-slate-500">{dateRangeLabel}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setStep('configure')}
+            className="rounded-xl border border-sky-100 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-700 transition hover:bg-sky-100 inline-flex items-center gap-2"
+          >
+            <IconArrowLeft size={16} /> Settings
           </button>
-          <button onClick={() => window.print()} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium flex items-center gap-2 text-white">
-            <IconPrinter size={18} /> Print
+          <button type="button" onClick={exportToCSV} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-sm font-semibold text-white inline-flex items-center gap-2">
+            <IconFileSpreadsheet size={16} /> CSV
           </button>
-          <button onClick={downloadPDF} disabled={generating} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 rounded-lg text-sm font-medium flex items-center gap-2 text-white disabled:opacity-50">
-            {generating ? <IconLoader2 size={18} className="animate-spin" /> : <IconDownload size={18} />}
-            Download PDF
+          <button type="button" onClick={() => window.print()} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2">
+            <IconPrinter size={16} /> Print
+          </button>
+          <button type="button" onClick={downloadPDF} disabled={generating} className="rounded-xl bg-sky-500 hover:bg-sky-600 px-4 py-2 text-sm font-semibold text-white inline-flex items-center gap-2 disabled:opacity-50">
+            {generating ? <IconLoader2 size={16} className="animate-spin" /> : <IconDownload size={16} />}
+            PDF
           </button>
         </div>
       </div>
 
-      <div ref={reportRef} className="bg-white text-slate-900 rounded-2xl shadow-2xl overflow-hidden print:shadow-none">
+      <div ref={reportRef} className="bg-white text-slate-900 rounded-2xl border border-sky-100 shadow-[0_16px_48px_-16px_rgba(14,165,233,0.18)] overflow-hidden print:shadow-none print:border-0">
         {/* Report Header */}
         <div className={`${selectedReportType === 'deaths' || selectedReportType === 'mortality' ? 'bg-gradient-to-r from-red-700 to-rose-700' :
-          selectedReportType === 'admissions' ? 'bg-gradient-to-r from-blue-700 to-cyan-700' :
+          selectedReportType === 'admissions' ? 'bg-gradient-to-r from-sky-600 to-cyan-600' :
             selectedReportType === 'referred' ? 'bg-gradient-to-r from-amber-600 to-orange-600' :
               selectedReportType === 'stepdown' ? 'bg-gradient-to-r from-teal-600 to-cyan-600' :
-                selectedReportType === 'gender' ? 'bg-gradient-to-r from-purple-600 to-pink-600' :
-                  selectedReportType === 'discharge' ? 'bg-gradient-to-r from-green-600 to-emerald-600' :
-                    'bg-gradient-to-r from-blue-700 to-indigo-700'
-          } text-white p-8`}>
-          <div className="flex justify-between items-start">
+                selectedReportType === 'gender' ? 'bg-gradient-to-r from-sky-600 to-blue-600' :
+                  selectedReportType === 'discharge' ? 'bg-gradient-to-r from-emerald-600 to-teal-600' :
+                    'bg-gradient-to-r from-sky-600 to-cyan-700'
+          } text-white p-6 sm:p-8`}>
+          <div className="flex justify-between items-start gap-4">
             <div>
-              <h1 className="text-2xl font-bold">{PDF_INSTITUTION_LABEL}</h1>
-              <p className="text-white/90 text-sm mt-1 font-medium">{PDF_UNIT_LABEL}</p>
-              <h2 className="text-xl mt-1 opacity-90">{currentReportInfo.title}</h2>
-              <p className="text-white/80 mt-2">{dateRangeLabel}</p>
-              <p className="text-white/70 text-sm mt-1">Units: {selectedUnits.join(', ')}</p>
-              <p className="text-white/70 text-sm">Admission Type Scope: {admissionTypeScopeLabel}</p>
+              <h1 className="text-2xl font-bold">{institutionName || PDF_INSTITUTION_LABEL}</h1>
+              <p className="text-white/90 text-sm mt-1 font-medium">{selectedUnits.join(' · ') || PDF_UNIT_LABEL}</p>
+              <h2 className="text-xl mt-2 opacity-95">{currentReportInfo.title}</h2>
+              <p className="text-white/85 mt-2">{dateRangeLabel}</p>
+              <p className="text-white/75 text-sm mt-1">Admission type: {admissionTypeScopeLabel}</p>
             </div>
-            <div className="text-right text-sm text-white/70">
+            <div className="text-right text-sm text-white/75 shrink-0">
               <p>Generated: {new Date().toLocaleDateString('en-IN')}</p>
               <p>{new Date().toLocaleTimeString('en-IN')}</p>
             </div>
           </div>
         </div>
 
-        <div className="p-8">
+        <div className="p-5 sm:p-8">
           {renderReportContent()}
 
-          {/* Footer */}
           <div className="mt-8 pt-6 border-t-2 border-slate-200 text-center text-sm text-slate-500">
             <p className="font-medium">Report generated on {new Date().toLocaleString('en-IN')}</p>
-            <p className="mt-1">Powered by NeoLink Advanced Healthcare Analytics</p>
+            <p className="mt-1">Powered by NeoLink Clinical Analytics</p>
             <p className="text-xs mt-2 italic">
               Data based on Vermont Oxford Network (VON) and National Neonatology Forum (NNF) India standards
             </p>
@@ -3306,23 +3409,20 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
   // Special render for Daily Update - clean, simple UI
   if (selectedReportType === 'dailyUpdate' && step === 'preview') {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white">
-        {/* Simple Header */}
-        <div className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-700">
+      <div className="min-h-screen neolink-app text-slate-900">
+        <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-sky-100 shadow-[0_8px_28px_-12px_rgba(14,165,233,0.12)]">
           <div className="max-w-7xl mx-auto px-4 py-4">
             <div className="flex items-center gap-3">
               <button
-                onClick={() => {
-                  setStep('select');
-                  setDailyUpdateStep('type');
-                }}
-                className="p-2 hover:bg-slate-700 rounded-xl transition-colors"
+                type="button"
+                onClick={handleWizardBack}
+                className="rounded-xl border border-sky-100 bg-sky-50 p-2 text-sky-700 transition hover:bg-sky-100"
               >
                 <IconArrowLeft size={22} />
               </button>
               <div>
-                <h1 className="text-xl font-bold">Daily Update</h1>
-                <p className="text-xs text-slate-400">{institutionName}</p>
+                <h1 className="text-xl font-bold text-slate-900">Daily Update</h1>
+                <p className="text-xs text-slate-500">{institutionName}</p>
               </div>
             </div>
           </div>
@@ -3336,33 +3436,40 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white">
-      {/* Header */}
-      <div className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-700">
+    <div className="min-h-screen neolink-app text-slate-900">
+      <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-sky-100 shadow-[0_8px_28px_-12px_rgba(14,165,233,0.12)]">
         <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <button onClick={onBack} className="p-2 hover:bg-slate-700 rounded-xl transition-colors">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={handleWizardBack}
+                className="rounded-xl border border-sky-100 bg-sky-50 p-2 text-sky-700 transition hover:bg-sky-100"
+              >
                 <IconArrowLeft size={22} />
               </button>
-              <div>
-                <h1 className="text-xl font-bold flex items-center gap-2">
-                  <IconFileAnalytics size={24} className="text-indigo-400" />
-                  Report Generator
+              <div className="min-w-0">
+                <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                  <IconFileAnalytics size={22} className="text-sky-600" />
+                  Detailed report builder
                 </h1>
-                <p className="text-xs text-slate-400">{institutionName} - Advanced Healthcare Analytics</p>
+                <p className="text-xs text-slate-500 truncate">{institutionName} · Clinical analytics export</p>
               </div>
             </div>
             {step !== 'select' && (
-              <div className="text-sm text-slate-400">
-                Step {step === 'configure' ? '2' : '3'} of 3: {step === 'configure' ? 'Configure Report' : 'Preview & Export'}
+              <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <span className={`rounded-full px-2.5 py-1 ${step === 'configure' || step === 'preview' ? 'bg-sky-100 text-sky-700' : 'bg-slate-100'}`}>1 Select</span>
+                <span className="text-slate-300">/</span>
+                <span className={`rounded-full px-2.5 py-1 ${step === 'configure' || step === 'preview' ? 'bg-sky-100 text-sky-700' : 'bg-slate-100'}`}>2 Configure</span>
+                <span className="text-slate-300">/</span>
+                <span className={`rounded-full px-2.5 py-1 ${step === 'preview' ? 'bg-sky-500 text-white' : 'bg-slate-100'}`}>3 Export</span>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 py-6">
+      <div className="max-w-7xl mx-auto px-4 py-6 pb-24">
         {step === 'select' && renderReportTypeSelector()}
         {step === 'configure' && renderConfiguration()}
         {step === 'preview' && renderPreview()}

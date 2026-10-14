@@ -1,7 +1,7 @@
-import { GoogleGenAI } from '@google/genai';
 import { audioRecorder } from '../utils/audioRecorder';
 import { ProgressNote, VitalSigns, ClinicalExamination, Medication } from '../types';
 import { PatientContext } from '../types/medgemma';
+import { callGeminiProxy } from './aiProxyClient';
 
 /**
  * Structured clinical data extracted from voice
@@ -82,18 +82,12 @@ const NORMAL_EXAMINATION = {
  * - "Baby stable" → Appropriate normal documentation
  */
 export class VoiceScribeService {
-  private ai: GoogleGenAI;
   private patientContext?: PatientContext;
   private isRecording: boolean = false;
   private onUpdateCallback?: (data: Partial<ProgressNote> & { rawTranscript?: string }) => void;
   private onErrorCallback?: (error: string) => void;
 
   constructor() {
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured');
-    }
-    this.ai = new GoogleGenAI({ apiKey });
   }
 
   isSupported(): boolean {
@@ -140,7 +134,7 @@ export class VoiceScribeService {
     this.isRecording = false;
 
     this.onUpdateCallback?.({
-      rawTranscript: '⏳ Processing with Gemini AI...',
+      rawTranscript: '⏳ Processing clinical audio...',
       note: ''
     });
 
@@ -259,7 +253,7 @@ Example 4: "Baby irritable, temperature 38, heart rate 170, examination shows bu
 
 IMPORTANT: Return ONLY the JSON object. No markdown, no explanations.`;
 
-      const response = await this.ai.models.generateContent({
+      const response = await callGeminiProxy({
         model: 'gemini-2.0-flash',
         contents: [
           {
@@ -277,8 +271,7 @@ IMPORTANT: Return ONLY the JSON object. No markdown, no explanations.`;
         ]
       });
 
-      let responseText = response.text.trim();
-      console.log('📝 Gemini response:', responseText);
+      let responseText = response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
 
       // Clean response
       responseText = responseText.replace(/^```json?\n?/i, '').replace(/\n?```$/i, '');
@@ -288,11 +281,6 @@ IMPORTANT: Return ONLY the JSON object. No markdown, no explanations.`;
       }
 
       const structured: StructuredClinicalData & { interpretation?: string } = JSON.parse(responseText);
-
-      // Log interpretation for debugging
-      if ((structured as any).interpretation) {
-        console.log('🧠 AI Interpretation:', (structured as any).interpretation);
-      }
 
       const progressNote: Partial<ProgressNote> & { rawTranscript?: string; confidence?: number } = {
         vitals: structured.vitals && Object.values(structured.vitals).some(v => v)

@@ -13,17 +13,16 @@ exports.enforceUserRateLimit = void 0;
  * medical tool outranks perfect rate-limit enforcement.
  */
 const functions = require("firebase-functions");
-const firestore_1 = require("firebase-admin/firestore");
-const db = (0, firestore_1.getFirestore)('neolink');
+const firebaseAdmin_1 = require("./firebaseAdmin");
 /**
  * Throws functions.https.HttpsError('resource-exhausted') when the caller has exceeded
  * `max` calls for `action` within `windowMs`. No-op (allows) on any internal error.
  */
 const enforceUserRateLimit = async (uid, { action, max, windowMs }) => {
     try {
-        const ref = db.collection('rateLimits').doc(`${action}_${uid}`);
+        const ref = firebaseAdmin_1.db.collection('rateLimits').doc(`${action}_${uid}`);
         const now = Date.now();
-        await db.runTransaction(async (tx) => {
+        await firebaseAdmin_1.db.runTransaction(async (tx) => {
             const snap = await tx.get(ref);
             const data = snap.exists ? snap.data() : null;
             if (!data || !data.windowStart || now - data.windowStart > windowMs) {

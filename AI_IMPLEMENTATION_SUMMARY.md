@@ -10,8 +10,8 @@ Successfully transformed the NICU/PICU Medical Records System into a comprehensi
 ### 1. **Core AI Service Infrastructure** (`services/geminiService.ts`)
 
 #### API Configuration
-- ✅ Added Gemini API key: `AIzaSyBDwaDSongySYgUAHWUxcghaTyhKX7ISl4`
-- ✅ Environment variable fallback support (`VITE_GEMINI_API_KEY`)
+- ✅ Gemini calls are routed through the server-side AI proxy
+- ✅ Provider credentials are kept out of the browser bundle
 - ✅ Built-in caching system (5-minute TTL)
 - ✅ Medical disclaimer integration
 

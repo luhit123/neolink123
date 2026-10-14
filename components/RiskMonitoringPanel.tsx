@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Patient } from '../types';
 import { predictRisk } from '../services/openaiService';
+import { getCanonicalOutcome } from '../utils/analytics';
 
 interface RiskMonitoringPanelProps {
   patients: Patient[];
@@ -19,7 +20,7 @@ const RiskMonitoringPanel: React.FC<RiskMonitoringPanelProps> = ({ patients, uni
   const [filter, setFilter] = useState<'All' | 'High' | 'Medium' | 'Low'>('All');
   const [autoRefresh, setAutoRefresh] = useState(true);
 
-  const activePatients = patients.filter(p => p.outcome === 'In Progress');
+  const activePatients = patients.filter(p => getCanonicalOutcome(p) === 'In Progress');
 
   useEffect(() => {
     assessAllPatients();
@@ -121,10 +122,10 @@ const RiskMonitoringPanel: React.FC<RiskMonitoringPanelProps> = ({ patients, uni
         <div>
           <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <span className="text-2xl">🎯</span>
-            AI Risk Monitoring - {unit}
+            Structured Risk Screening - {unit}
           </h3>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Real-time risk assessment for {activePatients.length} active patients
+            Auditable observation screening for {activePatients.length} active patients
           </p>
         </div>
         <div className="flex items-center gap-2 w-full sm:w-auto">

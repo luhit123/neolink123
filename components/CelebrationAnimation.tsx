@@ -253,7 +253,7 @@ const CelebrationAnimation: React.FC<CelebrationAnimationProps> = ({
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: 0.2 }}
-                      className="text-2xl font-bold bg-gradient-to-r from-purple-600 via-pink-500 to-orange-500 bg-clip-text text-transparent mb-2"
+                      className="text-2xl font-bold bg-gradient-to-r from-purple-600 via-sky-500 to-orange-500 bg-clip-text text-transparent mb-2"
                     >
                       {messageData.title}
                     </motion.h2>
@@ -304,7 +304,7 @@ const CelebrationAnimation: React.FC<CelebrationAnimationProps> = ({
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                       onClick={onComplete}
-                      className="px-6 py-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-shadow"
+                      className="px-6 py-2 bg-gradient-to-r from-purple-500 to-sky-500 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-shadow"
                     >
                       Continue 🚀
                     </motion.button>

@@ -156,6 +156,13 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
   const [nhmCDRFormCompleted, setNhmCDRFormCompleted] = useState(false);
   const [deathNotifiedToASHA, setDeathNotifiedToASHA] = useState(false);
 
+  // Mortality learning loop (not part of the legal certificate)
+  const [qualityImprovementAction, setQualityImprovementAction] = useState('');
+  const [modifiableFactorsText, setModifiableFactorsText] = useState('');
+  const [reviewStatus, setReviewStatus] = useState<DeathCertificate['reviewStatus']>('Not started');
+  const [reviewOwner, setReviewOwner] = useState('');
+  const [reviewDueDate, setReviewDueDate] = useState('');
+
   // Certifying Physician (manually entered each time)
   const [certifyingPhysicianName, setCertifyingPhysicianName] = useState('');
   const [certifyingPhysicianDesignation, setCertifyingPhysicianDesignation] = useState('');
@@ -261,6 +268,11 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
     if (cert.nhmCDRFormCompleted) setNhmCDRFormCompleted(cert.nhmCDRFormCompleted);
     if (cert.deathNotifiedToASHA) setDeathNotifiedToASHA(cert.deathNotifiedToASHA);
     if (cert.deathNotifiedToCMO) setDeathNotifiedToCMO(cert.deathNotifiedToCMO);
+    if (cert.qualityImprovementAction) setQualityImprovementAction(cert.qualityImprovementAction);
+    if (cert.modifiableFactors) setModifiableFactorsText(cert.modifiableFactors.join('\n'));
+    if (cert.reviewStatus) setReviewStatus(cert.reviewStatus);
+    if (cert.reviewOwner) setReviewOwner(cert.reviewOwner);
+    if (cert.reviewDueDate) setReviewDueDate(cert.reviewDueDate);
 
     // Certifying Physician
     if (cert.certifiedBy) setCertifyingPhysicianName(cert.certifiedBy);
@@ -438,7 +450,16 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
       relationToDeceased,
       nhmCDRFormCompleted,
       deathNotifiedToASHA,
-      deathNotifiedToCMO
+      deathNotifiedToCMO,
+      qualityImprovementAction: qualityImprovementAction.trim() || undefined,
+      modifiableFactors: modifiableFactorsText
+        .split(/\n|,/)
+        .map((factor) => factor.trim())
+        .filter(Boolean),
+      reviewStatus,
+      reviewOwner: reviewOwner.trim() || undefined,
+      reviewDueDate: reviewDueDate || undefined,
+      reviewCompletedAt: reviewStatus === 'Closed' ? new Date().toISOString() : undefined,
     });
   };
 
@@ -1317,6 +1338,67 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
                       />
                       <span className="text-sm text-amber-800">Death Notified to CMO</span>
                     </label>
+                  </div>
+                </div>
+
+                <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-200">
+                  <h4 className="text-sm font-bold text-indigo-900 mb-1">Mortality review and improvement action</h4>
+                  <p className="text-xs leading-5 text-indigo-800 mb-3">
+                    This is separate from the legal certificate. Record what the team learned, who owns the response, and whether the action is closed.
+                  </p>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-indigo-800 mb-1">Review status</label>
+                      <select
+                        value={reviewStatus || 'Not started'}
+                        onChange={(e) => setReviewStatus(e.target.value as DeathCertificate['reviewStatus'])}
+                        className="w-full px-3 py-2.5 border border-indigo-200 rounded-xl text-sm bg-white"
+                      >
+                        <option>Not started</option>
+                        <option>In review</option>
+                        <option>Action assigned</option>
+                        <option>Closed</option>
+                      </select>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-indigo-800 mb-1">Action owner</label>
+                        <input
+                          type="text"
+                          value={reviewOwner}
+                          onChange={(e) => setReviewOwner(e.target.value)}
+                          placeholder="Named person or team"
+                          className="w-full px-3 py-2.5 border border-indigo-200 rounded-xl text-sm bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-indigo-800 mb-1">Due date</label>
+                        <input
+                          type="date"
+                          value={reviewDueDate}
+                          onChange={(e) => setReviewDueDate(e.target.value)}
+                          className="w-full px-3 py-2.5 border border-indigo-200 rounded-xl text-sm bg-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-indigo-800 mb-1">Verified improvement action</label>
+                      <textarea
+                        value={qualityImprovementAction}
+                        onChange={(e) => setQualityImprovementAction(e.target.value)}
+                        placeholder="What will change in the service, and how will the team verify it?"
+                        className="w-full h-20 p-3 border border-indigo-200 rounded-xl text-sm resize-none bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-indigo-800 mb-1">Modifiable factors</label>
+                      <textarea
+                        value={modifiableFactorsText}
+                        onChange={(e) => setModifiableFactorsText(e.target.value)}
+                        placeholder="One factor per line: delay, referral barrier, documentation gap, equipment, staffing, etc."
+                        className="w-full h-20 p-3 border border-indigo-200 rounded-xl text-sm resize-none bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

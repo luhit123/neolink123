@@ -4,8 +4,7 @@ import { test, expect } from '@playwright/test';
  * Authentication End-to-End Tests
  *
  * These tests verify the authentication flows work correctly:
- * - Login with UserID/Password
- * - Google Sign-In (mocked in E2E)
+ * - Login with email/password
  * - Logout
  * - Session persistence
  * - Account lockout
@@ -32,11 +31,11 @@ test.describe('Authentication', () => {
     await page.goto('/login');
 
     // Fill in invalid credentials
-    const userIdInput = page.locator('[name="userId"], [name="userID"], input[type="text"]').first();
+    const emailInput = page.locator('input[type="email"]').first();
     const passwordInput = page.locator('[name="password"], input[type="password"]').first();
 
-    if (await userIdInput.isVisible()) {
-      await userIdInput.fill('invalid-user');
+    if (await emailInput.isVisible()) {
+      await emailInput.fill('invalid@example.com');
       await passwordInput.fill('wrong-password');
 
       // Click login button
@@ -47,15 +46,12 @@ test.describe('Authentication', () => {
     }
   });
 
-  test('should have Google Sign-In button', async ({ page }) => {
+  test('should use email/password login', async ({ page }) => {
     await page.goto('/login');
 
-    // Check for Google sign-in option
-    const googleButton = page.locator('button, a').filter({
-      hasText: /google|sign in with google|continue with google/i
-    });
-
-    await expect(googleButton).toBeVisible();
+    await expect(page.locator('input[type="email"]')).toBeVisible();
+    await expect(page.locator('input[type="password"]')).toBeVisible();
+    await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
   });
 
   test('should redirect to login when not authenticated', async ({ page }) => {

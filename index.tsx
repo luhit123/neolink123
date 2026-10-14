@@ -39,17 +39,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
-// Add to home screen prompt handling (Android)
-let deferredPrompt: BeforeInstallPromptEvent | null = null;
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredPrompt = e as BeforeInstallPromptEvent;
-});
-
-window.addEventListener('appinstalled', () => {
-  deferredPrompt = null;
-});
-
 // Make database initialization available globally for manual use
 // Database initialization module is specific to local environment and not included in production build
 // import('./databaseInit').then(({ initializeDatabase }) => {

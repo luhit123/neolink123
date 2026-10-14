@@ -179,7 +179,7 @@ const AIClinicalAssistant: React.FC<AIClinicalAssistantProps> = ({ patient, onCl
             </div>
             <div>
               <h2 className="text-lg sm:text-xl font-bold text-white">AI Clinical Assistant</h2>
-              <p className="text-xs text-teal-200 hidden sm:block">Powered by Gemini 2.5 Flash</p>
+              <p className="text-xs text-teal-200 hidden sm:block">NeoLink Clinical AI</p>
               <p className="text-xs text-teal-200 sm:hidden">Patient: {patient.name}</p>
             </div>
           </div>

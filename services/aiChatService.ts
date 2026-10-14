@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import { Patient, Unit } from '../types';
 import { AppContext, ChatMessage } from '../types/chat';
 import {
@@ -10,17 +9,7 @@ import {
   getContextSummary,
 } from './chatDataAggregator';
 import { answerClinicalQuestion } from './openaiService';
-
-const getApiKey = () => {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  if (!apiKey) {
-    console.error('Missing VITE_GEMINI_API_KEY environment variable.');
-    throw new Error('Gemini API key is not configured.');
-  }
-  return apiKey;
-};
-
-const ai = new GoogleGenAI({ apiKey: getApiKey() });
+import { callGeminiProxy } from './aiProxyClient';
 
 /**
  * Main router for handling complex queries
@@ -216,11 +205,11 @@ Provide a clear, concise answer with specific numbers from the database.`;
       patientDataPreview: patientData ? patientData.substring(0, 200) + '...' : 'none',
     });
 
-    const response = await ai.models.generateContent({
+    const response = await callGeminiProxy({
       model: 'gemini-2.5-flash',
-      contents: prompt,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
     });
-    return response.text;
+    return response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
   } catch (error) {
     console.error('Error querying analytics:', error);
     throw error;
@@ -250,11 +239,11 @@ User Question: ${question}
 
 Provide a clear, organized answer. If listing patients, group them by relevant characteristics.`;
 
-    const response = await ai.models.generateContent({
+    const response = await callGeminiProxy({
       model: 'gemini-2.5-flash',
-      contents: prompt,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
     });
-    return response.text;
+    return response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
   } catch (error) {
     console.error('Error querying patient data:', error);
     throw error;
@@ -289,11 +278,11 @@ Generate a well-structured, professional report. Include:
 
 Format the report professionally with clear sections.`;
 
-    const response = await ai.models.generateContent({
+    const response = await callGeminiProxy({
       model: 'gemini-2.5-flash',
-      contents: prompt,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
     });
-    return response.text;
+    return response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
   } catch (error) {
     console.error('Error generating custom report:', error);
     throw error;

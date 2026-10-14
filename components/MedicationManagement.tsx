@@ -25,7 +25,7 @@ const MEDICATION_CATEGORIES: Record<string, { color: string; bgColor: string; bo
     'IV Fluid': { color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-300', icon: '💧' },
     'TPN': { color: 'text-amber-700', bgColor: 'bg-amber-50', borderColor: 'border-amber-300', icon: '🥛' },
     'Nutrition': { color: 'text-green-700', bgColor: 'bg-green-50', borderColor: 'border-green-300', icon: '🍼' },
-    'Analgesic': { color: 'text-pink-700', bgColor: 'bg-pink-50', borderColor: 'border-pink-300', icon: '💉' },
+    'Analgesic': { color: 'text-sky-700', bgColor: 'bg-sky-50', borderColor: 'border-sky-300', icon: '💉' },
     'Sedative': { color: 'text-indigo-700', bgColor: 'bg-indigo-50', borderColor: 'border-indigo-300', icon: '😴' },
     'Anticonvulsant': { color: 'text-violet-700', bgColor: 'bg-violet-50', borderColor: 'border-violet-300', icon: '⚡' },
     'Respiratory': { color: 'text-cyan-700', bgColor: 'bg-cyan-50', borderColor: 'border-cyan-300', icon: '🫁' },

@@ -200,14 +200,14 @@ const KeyMetricsDashboard: React.FC<KeyMetricsDashboardProps> = ({
           title="Avg Time to Death"
           value={formatDuration(metrics.avgTimeToDeath)}
           subtitle="from admission"
-          gradient="from-blue-500 to-indigo-600"
+          gradient="from-blue-500 to-cyan-600"
           icon={<span className="text-white text-lg">⏱️</span>}
         />
         <MetricCard
           title="Early Deaths"
           value={`${metrics.earlyDeathRate.toFixed(0)}%`}
           subtitle={`${metrics.earlyDeaths} within 24h`}
-          gradient="from-purple-500 to-violet-600"
+          gradient="from-sky-500 to-violet-600"
           icon={<span className="text-white text-lg">⚠️</span>}
         />
       </div>
@@ -260,8 +260,8 @@ const KeyMetricsDashboard: React.FC<KeyMetricsDashboardProps> = ({
           <div className="text-lg font-bold text-blue-600">{formatAge(metrics.avgAge)}</div>
           <div className="text-[10px] text-slate-600">Avg Age</div>
         </div>
-        <div className="bg-purple-50 rounded-lg p-2 text-center border border-purple-200">
-          <div className="text-lg font-bold text-purple-600">
+        <div className="bg-sky-50 rounded-lg p-2 text-center border border-sky-200">
+          <div className="text-lg font-bold text-sky-600">
             {metrics.maleDeaths}/{metrics.femaleDeaths}
           </div>
           <div className="text-[10px] text-slate-600">M/F Ratio</div>
@@ -313,7 +313,7 @@ const KeyMetricsDashboard: React.FC<KeyMetricsDashboardProps> = ({
           <span className="text-xs text-slate-600">Male: {metrics.maleDeaths}</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-pink-500"></div>
+          <div className="w-3 h-3 rounded-full bg-sky-500"></div>
           <span className="text-xs text-slate-600">Female: {metrics.femaleDeaths}</span>
         </div>
       </div>

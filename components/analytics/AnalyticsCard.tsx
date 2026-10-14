@@ -16,36 +16,28 @@ const AnalyticsCard: React.FC<AnalyticsCardProps> = ({
   subtitle,
   icon,
   className = '',
-  headerGradient = 'from-blue-600 to-blue-700'
 }) => {
   return (
     <motion.div
-      className={`w-full h-full flex flex-col bg-white rounded-3xl shadow-2xl overflow-hidden ${className}`}
-      initial={{ opacity: 0, scale: 0.95 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.3 }}
+      className={`flex h-full w-full flex-col overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm ${className}`}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25 }}
     >
-      {/* Header */}
-      <div className={`bg-gradient-to-r ${headerGradient} px-6 py-5`}>
-        <div className="flex items-center gap-4">
+      <div className="border-b border-sky-100 bg-sky-50/70 px-5 py-4">
+        <div className="flex items-center gap-3">
           {icon && (
-            <div className="w-12 h-12 bg-white/20 backdrop-blur-xl rounded-xl flex items-center justify-center">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-100 bg-white text-sky-600">
               {icon}
             </div>
           )}
-          <div className="flex-1">
-            <h2 className="text-xl font-bold text-white">{title}</h2>
-            {subtitle && (
-              <p className="text-blue-100 text-sm mt-0.5">{subtitle}</p>
-            )}
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-lg font-bold text-slate-900">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
           </div>
         </div>
       </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto p-5">
-        {children}
-      </div>
+      <div className="flex-1 overflow-y-auto p-5">{children}</div>
     </motion.div>
   );
 };

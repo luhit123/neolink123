@@ -156,7 +156,7 @@ const MedicationAutocomplete: React.FC<MedicationAutocompleteProps> = ({
       'Anticonvulsant': 'bg-yellow-100 text-yellow-700',
       'Sedative / Analgesic': 'bg-indigo-100 text-indigo-700',
       'Diuretic': 'bg-cyan-100 text-cyan-700',
-      'Steroid / Corticosteroid': 'bg-pink-100 text-pink-700',
+      'Steroid / Corticosteroid': 'bg-sky-100 text-sky-700',
       'Surfactant': 'bg-teal-100 text-teal-700',
       'IV Fluid / Electrolyte': 'bg-sky-100 text-sky-700',
       'Vitamin / Supplement': 'bg-lime-100 text-lime-700',

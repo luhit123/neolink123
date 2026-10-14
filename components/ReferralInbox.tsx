@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { collection, onSnapshot, query, where, orderBy, doc, updateDoc } from 'firebase/firestore';
+import { collection, onSnapshot, query, where, orderBy } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { Referral, UserRole } from '../types';
 import ReferralStatusUpdate from './ReferralStatusUpdate';
+import {
+  acceptReferral,
+  markReferralRead,
+  rejectReferral,
+  updateReferralDate,
+} from '../services/referralService';
 
 interface ReferralInboxProps {
   institutionId: string;
@@ -46,27 +52,34 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
       orderBy('createdAt', 'desc')
     );
 
-    const unsubscribeIncoming = onSnapshot(incomingQuery, (snapshot) => {
-      const incomingReferrals: Referral[] = [];
-      snapshot.forEach((doc) => {
-        incomingReferrals.push({ id: doc.id, ...doc.data() } as Referral);
+    const byId = new Map<string, Referral>();
+    let incomingLoaded = false;
+    let outgoingLoaded = false;
+    const publish = (side: 'incoming' | 'outgoing', snapshot: any) => {
+      snapshot.forEach((snapshotDoc: any) => {
+        byId.set(snapshotDoc.id, { id: snapshotDoc.id, ...snapshotDoc.data() } as Referral);
       });
+      if (side === 'incoming') incomingLoaded = true;
+      if (side === 'outgoing') outgoingLoaded = true;
+      setReferrals(Array.from(byId.values()).sort((a, b) =>
+        new Date(b.createdAt || b.referralDate).getTime() - new Date(a.createdAt || a.referralDate).getTime()
+      ));
+      setLoading(!(incomingLoaded && outgoingLoaded));
+    };
 
-      const unsubscribeOutgoing = onSnapshot(outgoingQuery, (snapshot) => {
-        const outgoingReferrals: Referral[] = [];
-        snapshot.forEach((doc) => {
-          outgoingReferrals.push({ id: doc.id, ...doc.data() } as Referral);
-        });
-
-        // Combine and store
-        setReferrals([...incomingReferrals, ...outgoingReferrals]);
-        setLoading(false);
-      });
-
-      return () => unsubscribeOutgoing();
+    const unsubscribeIncoming = onSnapshot(incomingQuery, (snapshot) => publish('incoming', snapshot), (error) => {
+      console.error('Unable to load incoming referrals:', error);
+      setLoading(false);
+    });
+    const unsubscribeOutgoing = onSnapshot(outgoingQuery, (snapshot) => publish('outgoing', snapshot), (error) => {
+      console.error('Unable to load outgoing referrals:', error);
+      setLoading(false);
     });
 
-    return () => unsubscribeIncoming();
+    return () => {
+      unsubscribeIncoming();
+      unsubscribeOutgoing();
+    };
   }, [institutionId]);
 
   // Filter referrals by tab
@@ -91,9 +104,7 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
     // Mark as read if incoming and unread
     if (referral.toInstitutionId === institutionId && !referral.isRead) {
       try {
-        await updateDoc(doc(db, 'referrals', referral.id), {
-          isRead: true
-        });
+        await markReferralRead(referral.id, { userEmail, userName, userRole });
       } catch (error) {
         console.error('Error marking referral as read:', error);
       }
@@ -104,24 +115,7 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
     if (!confirm('Accept this referral? The patient will be marked for admission.')) return;
 
     try {
-      await updateDoc(doc(db, 'referrals', referral.id), {
-        status: 'Accepted',
-        acceptedBy: userName,
-        acceptedByEmail: userEmail,
-        acceptedAt: new Date().toISOString(),
-        lastUpdatedAt: new Date().toISOString(),
-        statusUpdates: [
-          ...referral.statusUpdates,
-          {
-            timestamp: new Date().toISOString(),
-            updatedBy: userName,
-            updatedByEmail: userEmail,
-            updatedByRole: userRole,
-            status: 'Accepted',
-            notes: 'Referral accepted. Patient awaiting admission.'
-          }
-        ]
-      });
+      await acceptReferral(referral.id, { userEmail, userName, userRole });
 
       alert('Referral accepted successfully!');
       setSelectedReferral(null);
@@ -133,25 +127,10 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
 
   const handleRejectReferral = async (referral: Referral) => {
     const reason = prompt('Please provide a reason for rejecting this referral:');
-    if (!reason) return;
+    if (!reason?.trim()) return;
 
     try {
-      await updateDoc(doc(db, 'referrals', referral.id), {
-        status: 'Rejected',
-        responseNotes: reason,
-        lastUpdatedAt: new Date().toISOString(),
-        statusUpdates: [
-          ...referral.statusUpdates,
-          {
-            timestamp: new Date().toISOString(),
-            updatedBy: userName,
-            updatedByEmail: userEmail,
-            updatedByRole: userRole,
-            status: 'Rejected',
-            notes: reason
-          }
-        ]
-      });
+      await rejectReferral(referral.id, reason, { userEmail, userName, userRole });
 
       alert('Referral rejected.');
       setSelectedReferral(null);
@@ -225,47 +204,9 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
     }
 
     const newReferralDate = parsedDate.toISOString();
-    const now = new Date().toISOString();
-    const previousReferralDate = selectedReferral.referralDate;
-    const dateUpdateStatus = {
-      timestamp: now,
-      updatedBy: userName,
-      updatedByEmail: userEmail,
-      updatedByRole: userRole,
-      status: 'Referral Date Updated',
-      notes: `Referral date changed from ${new Date(previousReferralDate).toLocaleString()} to ${new Date(newReferralDate).toLocaleString()}`
-    };
-
     setUpdatingReferralDate(true);
     try {
-      await updateDoc(doc(db, 'referrals', selectedReferral.id), {
-        referralDate: newReferralDate,
-        lastUpdatedAt: now,
-        statusUpdates: [...(selectedReferral.statusUpdates || []), dateUpdateStatus]
-      });
-
-      try {
-        await updateDoc(doc(db, 'patients', selectedReferral.patientId), {
-          releaseDate: newReferralDate,
-          lastEditedAt: now,
-          lastUpdatedBy: userRole,
-          lastUpdatedByEmail: userEmail,
-          'metadata.lastUpdatedBy': userEmail || userRole || 'unknown',
-          'metadata.lastUpdatedAt': now
-        });
-      } catch (patientSyncError) {
-        console.warn('Unable to sync patient release date after referral date update:', patientSyncError);
-      }
-
-      setSelectedReferral((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          referralDate: newReferralDate,
-          lastUpdatedAt: now,
-          statusUpdates: [...(prev.statusUpdates || []), dateUpdateStatus]
-        };
-      });
+      await updateReferralDate(selectedReferral.id, newReferralDate, { userEmail, userName, userRole });
 
       alert('Referral date updated successfully.');
     } catch (error) {
@@ -381,7 +322,7 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
               <div
                 key={referral.id}
                 className={`bg-white rounded-xl shadow-md border p-6 hover:shadow-xl transition-all duration-200 ${
-                  !referral.isRead && referral.toHospitalId === institutionId
+                  !referral.isRead && referral.toInstitutionId === institutionId
                     ? 'border-sky-400 ring-2 ring-sky-200'
                     : 'border-sky-200'
                 }`}
@@ -390,7 +331,7 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       <h3 className="text-xl font-bold text-sky-900">{referral.patientName}</h3>
-                      {!referral.isRead && referral.toHospitalId === institutionId && (
+                      {!referral.isRead && referral.toInstitutionId === institutionId && (
                         <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full font-semibold">
                           NEW
                         </span>
@@ -493,7 +434,7 @@ const ReferralInbox: React.FC<ReferralInboxProps> = ({
               <div className="bg-white rounded-xl border border-sky-200 p-6">
                 <h3 className="font-bold text-sky-900 mb-4">Status History</h3>
                 <div className="space-y-3">
-                  {selectedReferral.statusUpdates.map((update, index) => (
+                  {(selectedReferral.statusUpdates || []).map((update, index) => (
                     <div key={index} className="flex gap-3 pb-3 border-b border-sky-100 last:border-0">
                       <div className="flex-shrink-0 w-2 h-2 bg-sky-500 rounded-full mt-2"></div>
                       <div className="flex-1">

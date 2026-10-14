@@ -213,7 +213,7 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
   if (showAnalyticsPage && selectedInstitution) {
     return (
       <Suspense fallback={
-        <div className="min-h-screen bg-slate-100 dark:bg-slate-900 flex items-center justify-center">
+        <div className="min-h-screen neolink-app flex items-center justify-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500"></div>
         </div>
       }>
@@ -232,7 +232,7 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
   // If viewing a specific institution's dashboard
   if (viewingDashboard && selectedInstitution) {
     return (
-      <div className="min-h-screen bg-slate-100 dark:bg-slate-900">
+      <div className="min-h-screen neolink-app">
         {/* Header */}
         <div className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-4 shadow-lg">
           <div className="max-w-7xl mx-auto flex items-center justify-between">
@@ -437,7 +437,7 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
 
   // Main Official Dashboard
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-900">
+    <div className="min-h-screen neolink-app">
       {/* Header */}
       <header className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg">
         <div className="max-w-7xl mx-auto px-4 py-6">

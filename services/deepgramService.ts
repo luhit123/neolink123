@@ -619,24 +619,14 @@ export const transcribeWithDeepgram = async (
       throw new Error('No transcription returned from Deepgram');
     }
 
-    console.log('✅ Deepgram transcription complete:', transcript);
+    console.log('Deepgram transcription completed');
     onProgress?.('Transcription complete');
 
     return transcript.trim();
 
-  } catch (error: any) {
-    console.error('❌ Deepgram transcription error:', error);
-
-    // Provide helpful error messages
-    if (error.message.includes('401')) {
-      throw new Error('Deepgram authentication failed. Please check your API key.');
-    } else if (error.message.includes('429')) {
-      throw new Error('Deepgram rate limit exceeded. Please wait and try again.');
-    } else if (error.message.includes('network')) {
-      throw new Error('Network error. Please check your internet connection.');
-    }
-
-    throw new Error(`Deepgram transcription failed: ${error.message}`);
+  } catch (error) {
+    console.error('Deepgram transcription failed');
+    throw new Error('Transcription failed. Please try again.');
   }
 };
 

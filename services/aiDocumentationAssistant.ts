@@ -1,7 +1,7 @@
 // @ts-nocheck
-import { GoogleGenAI } from '@google/genai';
 import { VitalSigns, ClinicalExamination, Medication } from '../types';
 import { calculateMedicationDosage } from './openaiService';
+import { callGeminiProxy } from './aiProxyClient';
 
 /**
  * AI Suggestion Types
@@ -52,16 +52,10 @@ export interface DosageRecommendation {
  * });
  */
 export class AIDocumentationAssistant {
-  private ai: GoogleGenAI;
   private cache: Map<string, { data: any; timestamp: number }>;
   private readonly CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
   constructor() {
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured');
-    }
-    this.ai = new GoogleGenAI({ apiKey });
     this.cache = new Map();
   }
 
@@ -155,12 +149,12 @@ GUIDELINES:
 - Confidence score: how confident the suggestion applies (0-1)
       `;
 
-      const response = await this.ai.models.generateContent({
+      const response = await callGeminiProxy({
         model: 'gemini-2.5-flash',
-        contents: prompt,
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
       });
 
-      let responseText = response.text.trim();
+      let responseText = response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
       responseText = responseText.replace(/^```json?\n?/i, '').replace(/\n?```$/i, '');
 
       const suggestions: AISuggestion[] = JSON.parse(responseText);
@@ -382,12 +376,12 @@ Return ONLY valid JSON array:
 Rank by probability (High/Medium/Low) based on clinical presentation.
       `;
 
-      const response = await this.ai.models.generateContent({
+      const response = await callGeminiProxy({
         model: 'gemini-2.5-flash',
-        contents: prompt,
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
       });
 
-      let responseText = response.text.trim();
+      let responseText = response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
       responseText = responseText.replace(/^```json?\n?/i, '').replace(/\n?```$/i, '');
 
       const ddx = JSON.parse(responseText);
@@ -424,12 +418,12 @@ Context: NICU/PICU clinical documentation
 Make suggestions specific, clinically accurate, and commonly used.
       `;
 
-      const response = await this.ai.models.generateContent({
+      const response = await callGeminiProxy({
         model: 'gemini-2.5-flash',
-        contents: prompt,
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
       });
 
-      let responseText = response.text.trim();
+      let responseText = response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
       responseText = responseText.replace(/^```json?\n?/i, '').replace(/\n?```$/i, '');
 
       const completions: string[] = JSON.parse(responseText);

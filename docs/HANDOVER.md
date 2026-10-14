@@ -1,0 +1,200 @@
+# NeoLink Handover Guide
+
+Status: local hardening and verification completed on 2026-08-10. Production
+deployment has not been performed by this handover.
+
+## What the system is
+
+NeoLink is a React/Vite/TypeScript clinical-records application backed by:
+
+- Firebase Authentication for identity.
+- Firestore database `neolink` for clinical and referral records.
+- Firebase Storage for generated reports and temporary audio.
+- Cloud Functions in `asia-southeast1` for privileged integrations and AI/STT.
+- Firebase Hosting for the web build.
+
+The browser Firebase configuration is intentionally public. Authorization and
+tenant isolation are enforced by Authentication, Firestore Rules, Storage
+Rules, and server-side callable functions.
+
+## Account model
+
+There are exactly three active login classes, all using email and password:
+
+- `SuperAdmin`: creates institutions, shared Institution Admin accounts, and
+  Official accounts; manages global configuration and oversight.
+- `Admin`: one shared account for each institution. This is the only
+  institution login and is responsible for the institution workspace.
+- `Official`: read/oversight access according to the assigned institution
+  scope.
+
+Department staff are metadata records used in clinical forms and reports. They
+do not receive accounts, passwords, OTPs, UserIDs, or separate departmental
+logins. The Institution Admin manages those records. Do not reintroduce
+individual Doctor, Nurse, or departmental authentication without redesigning
+the authorization model and rules.
+
+Passwords are verified and stored only by Firebase Authentication. Account
+metadata contains no password or password hash. The login screen supports
+email/password sign-in and Firebase's generic password-reset email; it does
+not support Google, OTP, UserID, browser credential lookup, or custom
+password-reset approval flows.
+
+## Referral workflow
+
+The supported referral path is:
+
+1. The signed-in shared Institution Admin opens `ReferralForm` for a patient
+   belonging to the current institution.
+2. The destination is selected from active, verified institution records.
+   Arbitrary/custom destination IDs are rejected.
+3. `services/referralService.ts` creates the referral and marks the source
+   patient `Referred` in one Firestore transaction. The transaction rechecks
+   the patient tenant and destination institution, preventing stale-screen and
+   duplicate-routing races.
+4. The receiving institution sees the referral in
+   `ReferralManagementPage`/`ReferralInbox` and may mark it read, accept it,
+   or reject it with a reason.
+5. The receiving team can progress an accepted referral to `Patient Admitted`,
+   then to `Patient Discharged` or `Patient Deceased`.
+6. Every mutation appends a bounded, actor-stamped status history entry.
+
+The allowed lifecycle is:
+
+```text
+Pending -> Accepted -> Patient Admitted -> Patient Discharged
+       \-> Rejected                  \-> Patient Deceased
+```
+
+Referral UI code must use the shared service. Do not add direct `addDoc`,
+`updateDoc`, or patient side-effect writes to referral components. The rules
+are the final authorization boundary even if a malicious client bypasses the
+UI.
+
+## Repository map
+
+- `components/ReferralForm.tsx`: source-institution referral creation UI.
+- `components/ReferralManagementPage.tsx`: current management/inbox UI.
+- `components/ReferralInbox.tsx`: legacy-compatible inbox UI using the same
+  service and rules.
+- `components/ReferralStatusUpdate.tsx`: lifecycle update UI.
+- `services/referralService.ts`: transactional referral write boundary.
+- `firestore.rules`: tenant, role, schema, and lifecycle authorization.
+- `storage.rules`: institution-scoped report access and user-scoped temporary
+  audio access.
+- `functions/src/aiProxy.ts`: server-side Gemini/OpenAI proxy.
+- `functions/src/sttProxy.ts`: server-side Deepgram/ElevenLabs batch proxy.
+- `functions/src/medGemmaProxy.ts`: server-side MedGemma proxy.
+- `test/rules/firestore.rules.test.ts`: emulator-backed rules tests.
+- `components/ClinicalCommandCenter.tsx`: focused operational landing view for
+  structured review signals, bed pressure, admissions rhythm, quality gaps,
+  and aggregate shift briefs.
+- `components/ReportsWorkspace.tsx`: clean safety, quality, capacity, and
+  mortality report surface. The detailed report builder remains available for
+  formal/custom reports.
+- `services/operationsIntelligenceService.ts`: deterministic, auditable
+  surveillance and operations metrics. It is not a validated PEWS/PRISM or
+  mortality model.
+- `services/deathReviewService.ts`: separates certificate completion from
+  mortality-review completion and action closure.
+- `docs/AI_CLINICAL_OPERATIONS_ROADMAP.md`: KPI definitions, AI safety
+  boundaries, death-review loop, validation gates, and evidence links.
+
+## Local setup
+
+```bash
+npm install
+npm --prefix functions install
+cp .env.example .env
+npm run dev
+```
+
+The root `.env` may contain browser Firebase/Supabase configuration and client
+feature flags only. Configure provider credentials as server-only Functions
+secrets/environment variables. Existing ignored `.env` files are not safe to
+share automatically: inspect them before handover and remove/rotate any old
+`VITE_*` provider key values.
+
+## Verification
+
+Run before handover or deployment:
+
+```bash
+npm run build
+npm run test:run
+npm run test:rules
+npm --prefix functions run build
+git diff --check
+```
+
+`npm run test:rules` starts a local Firestore emulator and uses the explicit
+`127.0.0.1:8080` emulator host. It must be allowed to bind a local port.
+
+## Deployment checklist
+
+Deployment is a separate action from a local build. Before deploying:
+
+1. Confirm the target Firebase project and Firestore database.
+2. Rotate any provider key that was ever placed in a browser bundle or shared
+   `.env` file.
+3. Configure server-only Functions secrets, including AI/STT/MedGemma values.
+4. Review Firestore indexes and run the rules suite against the target rules.
+5. Deploy deliberately, for example:
+
+   ```bash
+   firebase deploy --only firestore:rules,storage,functions,hosting
+   ```
+
+6. If the target project still has retired legacy functions from an earlier
+   release, delete them deliberately after confirming they are unused:
+   `authenticateUser`, `migrateAllUsersToLookup`, `onOfficialWrite`,
+   `onApprovedUserWrite`, `onInstitutionWrite`, `onDistrictAdminWrite`,
+   `onSuperAdminWrite`, and `verifyAuthMode`.
+7. Verify the exact Firebase deploy output, live callable functions, Hosting
+   HTTP response, Firestore rules, Storage rules, and client referral flow.
+8. Record the deployed function revision and Hosting URL for the next owner.
+
+No production deployment, key rotation, or live-data migration is implied by
+this local handover.
+
+## Required data cleanup before enabling the tightened rules
+
+- Institution documents used by the referral selector must be active and must
+  not contain `password`, `passwordHash`, `adminPassword`, or
+  `initialPassword` fields. Move credentials out of institution documents.
+- Legacy referral documents should be migrated to the current status spelling,
+  actor UID fields, bounded `statusUpdates`, and required referral fields
+  before users attempt to update them.
+- Review existing Storage download-token URLs. A URL containing a download
+  token can bypass an SDK rules check; revoke/reissue exposed report URLs.
+- Live Deepgram/ElevenLabs WebSocket transcription is intentionally disabled
+  until an ephemeral-token or server-side relay design is implemented. Batch
+  transcription remains available through authenticated callables.
+
+## Operating principles
+
+- Never log patient names, transcripts, clinical prompts, AI responses, or raw
+  provider error payloads.
+- Never trust institution IDs, roles, email addresses, status, or audit fields
+  supplied by the browser; rules and callable code must derive or validate
+  them.
+- Treat a successful deterministic Firestore write as the primary operation.
+  Non-critical integrations must not turn a saved clinical record into a
+  false failure.
+- Keep the generated `functions/lib` directory out of source control; the
+  Functions predeploy hook builds it from `functions/src`.
+
+## Clinical AI and mortality-review operating note
+
+The default Analytics landing surface is the Clinical Command Center. It uses
+structured patient observations and recorded operational data first; the
+optional AI brief receives aggregate metrics without patient identifiers. The
+brief is an operational aid and cannot diagnose, prescribe, calculate a
+validated early-warning score, authorize escalation, or close a death review.
+
+Current observation thresholds are provisional screening heuristics and must
+be validated against local age-specific targets and an approved clinical
+escalation pathway before interruptive alerts or outcome claims are enabled.
+For every death, the certificate and the mortality learning loop are separate:
+chronology, cause sequence, resuscitation detail, notification, modifiable
+factors, owner, due date, action, and closure should be completed and verified.

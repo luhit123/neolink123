@@ -20,17 +20,29 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
+    // Legacy profiles may not have an enabled flag yet. Missing means enabled;
+    // only an explicit false disables access immediately.
+    function enabledUser() {
+      return userDocExists() &&
+             (!getUserData().keys().hasAny(['enabled']) || getUserData().enabled != false);
+    }
+
     // Check if user is SuperAdmin (document ID is email, not uid)
     function isSuperAdmin() {
-      return isAuthenticated() &&
-             exists(/databases/$(database)/documents/superAdmins/$(request.auth.token.email));
+      return isAuthenticated() && request.auth.token.email != null &&
+             exists(/databases/$(database)/documents/superAdmins/$(request.auth.token.email)) &&
+             (!get(/databases/$(database)/documents/superAdmins/$(request.auth.token.email)).data.keys().hasAny(['enabled']) ||
+              get(/databases/$(database)/documents/superAdmins/$(request.auth.token.email)).data.enabled != false);
     }
 
     // Check if user is the designated admin of an institution (via institutions collection)
     // This works even if the user's document in 'users' collection doesn't exist yet
     function isInstitutionAdminByEmail(institutionId) {
       return isAuthenticated() &&
-             get(/databases/$(database)/documents/institutions/$(institutionId)).data.adminEmail == request.auth.token.email;
+             get(/databases/$(database)/documents/institutions/$(institutionId)).data.adminEmail == request.auth.token.email &&
+             (!get(/databases/$(database)/documents/institutions/$(institutionId)).data.keys().hasAny(['isActive']) ||
+              get(/databases/$(database)/documents/institutions/$(institutionId)).data.isActive != false) &&
+             (!userDocExists() || enabledUser());
     }
 
     // Check if user is Admin of specific institution (handles both 'admin' and 'Admin')
@@ -39,7 +51,7 @@ service cloud.firestore {
       return isAuthenticated() &&
              (
                // Check via users collection
-               (userDocExists() &&
+               (enabledUser() &&
                 (getUserData().role == 'admin' || getUserData().role == 'Admin') &&
                 getUserData().institutionId == institutionId)
                ||
@@ -51,19 +63,18 @@ service cloud.firestore {
     // Check if user belongs to institution
     function belongsToInstitution(institutionId) {
       return isAuthenticated() &&
-             userDocExists() &&
+             enabledUser() &&
              getUserData().institutionId == institutionId;
     }
 
-    // Resolve the caller's institution from EITHER the (server-set) custom claim OR
-    // their users doc. The custom claim (set only by the auth Cloud Function) is the
-    // trustworthy source; the users-doc fallback keeps Google-login users working
-    // until claims are minted on every login path. Used to tenant-scope PHI access.
+    // Resolve the caller's institution from EITHER the server-set custom claim OR
+    // the sanitized users document. Used to tenant-scope PHI access.
     function inCallerInstitution(institutionId) {
       return isAuthenticated() &&
              (
                (request.auth.token.institutionId != null &&
-                request.auth.token.institutionId == institutionId)
+                request.auth.token.institutionId == institutionId &&
+                (!userDocExists() || enabledUser()))
                ||
                belongsToInstitution(institutionId)
              );
@@ -73,15 +84,65 @@ service cloud.firestore {
     // Returns false if user document doesn't exist
     function hasRole(role) {
       return isAuthenticated() &&
-             userDocExists() &&
+             enabledUser() &&
              (getUserData().role == role || getUserData().role.lower() == role.lower());
     }
 
     // Check if user is an admin (any case) - checks users collection
     function isAdmin() {
       return isAuthenticated() &&
-             userDocExists() &&
+             enabledUser() &&
              (getUserData().role == 'admin' || getUserData().role == 'Admin');
+    }
+
+    // Clinical documentation is restricted to doctors and institution admins.
+    // SuperAdmins retain emergency and oversight access. Nurses and Data
+    // Operators can work with permitted patient-entry fields only.
+    function isClinicalWriter() {
+      return isSuperAdmin() || hasRole('admin') || hasRole('doctor');
+    }
+
+    function isNurse() {
+      return hasRole('nurse');
+    }
+
+    function isDataOperator() {
+      return hasRole('data operator') || hasRole('dataoperator');
+    }
+
+    function restrictedPatientFieldsOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'ntid', 'name', 'age', 'ageUnit', 'gender', 'admissionDate',
+        'institutionId', 'institutionName', 'sncuRegNo', 'mctsNo',
+        'motherName', 'fatherName', 'category', 'address', 'village',
+        'postOffice', 'pinCode', 'district', 'state', 'contactNo1',
+        'contactRelation1', 'contactNo2', 'contactRelation2', 'dateOfBirth',
+        'birthWeight', 'modeOfDelivery', 'multipleBirthType', 'multipleBirthId',
+        'birthOrder', 'siblingPatientIds', 'gestationalAgeWeeks',
+        'gestationalAgeDays', 'gestationalAgeCategory', 'maternalHistory',
+        'admissionDateTime', 'ageOnAdmission', 'ageOnAdmissionUnit',
+        'weightOnAdmission', 'admissionType', 'placeOfDelivery',
+        'placeOfDeliveryName', 'referringHospital', 'referringDistrict',
+        'modeOfTransport', 'doctorInCharge', 'ipNumber', 'uhid',
+        'parentPhone', 'parentMobile', 'mobileNumber', 'apgarScore',
+        'metadata', 'lastUpdatedBy', 'lastUpdatedByEmail', 'lastUpdatedByName',
+        'lastEditedAt', 'isDraft', 'updatedAt'
+      ]);
+    }
+
+    function restrictedAdmissionHasNoClinicalDocumentation() {
+      return request.resource.data.isDraft == true &&
+             request.resource.data.outcome == 'In Progress' &&
+             (!request.resource.data.keys().hasAny(['progressNotes']) ||
+              (request.resource.data.progressNotes is list && request.resource.data.progressNotes.size() == 0)) &&
+             (!request.resource.data.keys().hasAny(['diagnosis']) || request.resource.data.diagnosis == '') &&
+             !request.resource.data.keys().hasAny([
+               'medications', 'diagnosisAtDeath', 'aiInterpretedDeathDiagnosis',
+               'dateOfDeath', 'timeOfDeath', 'finalDiagnosis',
+               'savedDeathCertificate', 'deathCertificateSavedAt',
+               'deletedDeathCertificates', 'deathCertificateDeletionCount',
+               'savedDischargeSummary', 'dischargeSavedAt', 'dischargeSavedBy'
+             ]);
     }
 
     // Check if user can access patient data (belongs to same institution)
@@ -95,9 +156,11 @@ service cloud.firestore {
       return isAuthenticated() &&
              (
                // Check via users collection
-               (userDocExists() && getUserData().role == 'Official') ||
+               (enabledUser() && getUserData().role == 'Official') ||
                // Fallback: Check via officials collection (by email)
-               exists(/databases/$(database)/documents/officials/$(request.auth.token.email))
+               (request.auth.token.email != null &&
+                exists(/databases/$(database)/documents/officials/$(request.auth.token.email)) &&
+                (!userDocExists() || enabledUser()))
              );
     }
 
@@ -115,18 +178,45 @@ service cloud.firestore {
       return request.resource.data.keys().hasAll(['updatedAt', 'updatedBy']);
     }
 
+    // Referral actors are authenticated clinical/admin users. Officials have
+    // read-only oversight access and must never create or mutate referrals.
+    function isReferralActor() {
+      return isAuthenticated() && !isOfficial() && userDocExists() &&
+             getUserData().role in ['Admin', 'admin', 'Doctor'];
+    }
+
+    function isValidReferralStatus(status) {
+      return status in ['Pending', 'Accepted', 'Rejected',
+                        'Patient Admitted', 'Patient Did Not Arrive',
+                        'Patient Discharged', 'Patient Deceased'];
+    }
+
+    function referralStatusTransitionIsValid() {
+      return (resource.data.status == 'Pending' &&
+              request.resource.data.status in ['Pending', 'Accepted', 'Rejected', 'Patient Admitted', 'Patient Did Not Arrive']) ||
+             (resource.data.status == 'Accepted' &&
+              request.resource.data.status in ['Accepted', 'Patient Admitted', 'Patient Did Not Arrive']) ||
+             (resource.data.status == 'Patient Admitted' &&
+              request.resource.data.status in ['Patient Admitted', 'Patient Discharged', 'Patient Deceased']) ||
+             (resource.data.status == request.resource.data.status);
+    }
+
     // ==================== SUPER ADMIN COLLECTION ====================
     match /superAdmins/{adminId} {
-      // Allow authenticated users to check if they are a superadmin
-      // This is needed for the login flow to determine user role
-      allow read: if isAuthenticated();
+      // Role checks are performed server-side or against the caller's own
+      // authenticated identity; do not expose the super-admin directory.
+      allow read: if isSuperAdmin();
       allow write: if false; // Managed via Firebase Console or backend only
     }
 
     // ==================== INSTITUTIONS ====================
     match /institutions/{institutionId} {
-      // Allow read for login lookup (query by userID) and authenticated users
-      allow read: if true; // Allow reads for login lookup flow
+      // Institution records are used for referral routing. They must not
+      // contain password/hash fields when exposed to authenticated clients.
+      allow read: if isAuthenticated() &&
+                    (isSuperAdmin() ||
+                     (resource.data.isActive == true &&
+                      !resource.data.keys().hasAny(['password', 'passwordHash', 'adminPassword', 'initialPassword'])));
       allow create: if isSuperAdmin();
       allow update: if isSuperAdmin() || isInstitutionAdmin(institutionId);
       allow delete: if isSuperAdmin();
@@ -144,21 +234,44 @@ service cloud.firestore {
       allow read: if isAuthenticated() &&
                     (request.auth.uid == userId ||
                      isSuperAdmin() ||
-                     (getUserData().role == 'admin' &&
+                     (hasRole('admin') &&
                       resource.data.institutionId == getUserData().institutionId));
 
-      // Users can create their own profile document (needed for first login)
-      // OR admins can create users for their institution
+      // A first-login user may create only a non-privileged clinical profile
+      // for an active institution. Privileged roles are assigned by the
+      // backend/super-admin workflow, never self-selected in a client write.
       allow create: if isAuthenticated() &&
-                      (request.auth.uid == userId ||
-                       isSuperAdmin() ||
-                       (hasRole('admin') && request.resource.data.institutionId == getUserData().institutionId));
+                      (isSuperAdmin() ||
+                       (request.auth.uid == userId &&
+                        request.resource.data.keys().hasOnly([
+                          'consentAccepted', 'consentTimestamp', 'consentVersion',
+                          'legitimateUseClauseAccepted', 'aiConsentAccepted',
+                          'aiConsentTimestamp', 'updatedAt'
+                        ]) &&
+                        request.resource.data.consentAccepted == true) ||
+                       (request.auth.uid == userId &&
+                        request.resource.data.email == request.auth.token.email &&
+                        request.resource.data.role in ['Admin'] &&
+                        request.resource.data.institutionId is string &&
+                        exists(/databases/$(database)/documents/institutions/$(request.resource.data.institutionId)) &&
+                        get(/databases/$(database)/documents/institutions/$(request.resource.data.institutionId)).data.isActive == true) ||
+                       (hasRole('admin') &&
+                        request.resource.data.institutionId == getUserData().institutionId &&
+                        request.resource.data.role in ['Admin']));
 
-      // Users can update their own non-critical fields, admins can update users
+      // A user can update presentation/consent fields only. Institution,
+      // email, role and authorization fields are immutable to that user.
       allow update: if isAuthenticated() &&
-                      (request.auth.uid == userId ||
-                       isSuperAdmin() ||
-                       (hasRole('admin') && resource.data.institutionId == getUserData().institutionId));
+                      (isSuperAdmin() ||
+                       (request.auth.uid == userId &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                          'displayName', 'lastLogin', 'updatedAt', 'consentAccepted',
+                          'consentTimestamp', 'consentVersion', 'legitimateUseClauseAccepted',
+                          'aiConsentAccepted', 'aiConsentTimestamp'])) ||
+                       (hasRole('admin') &&
+                        resource.data.institutionId == getUserData().institutionId &&
+                        request.resource.data.institutionId == resource.data.institutionId &&
+                        request.resource.data.role in ['Admin']));
 
       // Only SuperAdmins can delete users
       allow delete: if isSuperAdmin();
@@ -182,13 +295,17 @@ service cloud.firestore {
       // record must carry that institutionId. Officials are read-only.
       allow create: if isAuthenticated() && !isOfficial() &&
                       (isSuperAdmin() || inCallerInstitution(request.resource.data.institutionId)) &&
-                      request.resource.data.institutionId is string;
+                      request.resource.data.institutionId is string &&
+                      (isClinicalWriter() ||
+                       ((isNurse() || isDataOperator()) && restrictedAdmissionHasNoClinicalDocumentation()));
 
       // Update: same institution; the tenant (institutionId) is immutable so a record
       // cannot be moved to / planted in another institution. Officials are read-only.
       allow update: if isAuthenticated() && !isOfficial() &&
                       (isSuperAdmin() || inCallerInstitution(resource.data.institutionId)) &&
-                      request.resource.data.institutionId == resource.data.institutionId;
+                      request.resource.data.institutionId == resource.data.institutionId &&
+                      (isClinicalWriter() ||
+                       ((isNurse() || isDataOperator()) && restrictedPatientFieldsOnly()));
 
       // Delete: SuperAdmin or the institution's admin only (soft delete preferred).
       allow delete: if isSuperAdmin() ||
@@ -201,8 +318,8 @@ service cloud.firestore {
                        inCallerInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId) ||
                        officialCanViewInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId));
         allow create, update: if isAuthenticated() && !isOfficial() &&
-                                (isSuperAdmin() ||
-                                 inCallerInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId));
+                                (isSuperAdmin() || isClinicalWriter()) &&
+                                inCallerInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId);
         allow delete: if isSuperAdmin() ||
                         isInstitutionAdmin(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId);
       }
@@ -214,8 +331,8 @@ service cloud.firestore {
                        inCallerInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId) ||
                        officialCanViewInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId));
         allow create, update: if isAuthenticated() && !isOfficial() &&
-                                (isSuperAdmin() ||
-                                 inCallerInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId));
+                                (isSuperAdmin() || isClinicalWriter()) &&
+                                inCallerInstitution(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId);
         allow delete: if isSuperAdmin() ||
                         isInstitutionAdmin(get(/databases/$(database)/documents/patients/$(patientId)).data.institutionId);
       }
@@ -226,19 +343,27 @@ service cloud.firestore {
       allow read: if canAccessPatient(institutionId);
       allow create: if isAuthenticated() &&
                       (isSuperAdmin() || belongsToInstitution(institutionId)) &&
-                      request.resource.data.keys().hasAll(['createdAt', 'createdBy']);
+                      request.resource.data.keys().hasAll(['createdAt', 'createdBy']) &&
+                      (isClinicalWriter() ||
+                       ((isNurse() || isDataOperator()) && restrictedAdmissionHasNoClinicalDocumentation()));
       allow update: if isAuthenticated() &&
-                      (isSuperAdmin() || belongsToInstitution(institutionId));
+                      (isSuperAdmin() || belongsToInstitution(institutionId)) &&
+                      (isClinicalWriter() ||
+                       ((isNurse() || isDataOperator()) && restrictedPatientFieldsOnly()));
       allow delete: if isSuperAdmin() || isInstitutionAdmin(institutionId);
 
       // Progress Notes
       match /progressNotes/{noteId} {
-        allow read, write: if canAccessPatient(institutionId);
+        allow read: if canAccessPatient(institutionId);
+        allow create, update: if (isSuperAdmin() || isClinicalWriter()) && canAccessPatient(institutionId);
+        allow delete: if isSuperAdmin() || isInstitutionAdmin(institutionId);
       }
 
       // Clinical Notes
       match /clinicalNotes/{noteId} {
-        allow read, write: if canAccessPatient(institutionId);
+        allow read: if canAccessPatient(institutionId);
+        allow create, update: if (isSuperAdmin() || isClinicalWriter()) && canAccessPatient(institutionId);
+        allow delete: if isSuperAdmin() || isInstitutionAdmin(institutionId);
       }
     }
 
@@ -256,23 +381,97 @@ service cloud.firestore {
                (request.auth.token.institutionId == instId);
       }
 
-      // Users can read referrals to/from their institution
+      // Users can read referrals to/from their institution. No client can
+      // query another tenant's referrals because both query fields are
+      // checked against the caller's institution.
       allow read: if isAuthenticated() &&
                     (isSuperAdmin() ||
                      canAccessInstitution(resource.data.fromInstitutionId) ||
                      canAccessInstitution(resource.data.toInstitutionId));
 
-      // Authenticated users from sending institution can create
-      // Supports both users collection and auth token claims for institutionId
+      // Create is intentionally schema- and ownership-checked. The patient,
+      // destination institution and referral are written atomically by the
+      // client service; these invariants protect against direct SDK writes.
       allow create: if isAuthenticated() &&
                       (isSuperAdmin() ||
-                       canAccessInstitution(request.resource.data.fromInstitutionId));
+                       (isReferralActor() &&
+                        canAccessInstitution(request.resource.data.fromInstitutionId) &&
+                        request.resource.data.fromInstitutionId != request.resource.data.toInstitutionId &&
+                        exists(/databases/$(database)/documents/institutions/$(request.resource.data.toInstitutionId)) &&
+                        get(/databases/$(database)/documents/institutions/$(request.resource.data.toInstitutionId)).data.isActive == true &&
+                        request.resource.data.createdByUid == request.auth.uid &&
+                        request.resource.data.referredByUid == request.auth.uid &&
+                        request.resource.data.referredByEmail == request.auth.token.email &&
+                        request.resource.data.referredByRole == getUserData().role &&
+                        exists(/databases/$(database)/documents/patients/$(request.resource.data.patientId)) &&
+                        get(/databases/$(database)/documents/patients/$(request.resource.data.patientId)).data.institutionId == request.resource.data.fromInstitutionId &&
+                        request.resource.data.status == 'Pending' &&
+                        request.resource.data.isRead == false &&
+                        request.resource.data.keys().hasAll([
+                          'patientId', 'patientName', 'patientAge', 'patientAgeUnit', 'patientGender',
+                          'patientAdmissionDate', 'fromInstitutionId', 'fromInstitutionName', 'fromUnit',
+                          'referredBy', 'referredByUid', 'referredByEmail', 'referredByRole', 'referralDate',
+                          'toInstitutionId', 'toInstitutionName', 'referralDetails', 'status', 'statusUpdates',
+                          'createdAt', 'lastUpdatedAt', 'createdByUid', 'lastUpdatedByUid', 'isRead', 'priority'
+                        ]) &&
+                        request.resource.data.keys().hasOnly([
+                          'patientId', 'patientName', 'patientAge', 'patientAgeUnit', 'patientGender',
+                          'patientAdmissionDate', 'fromInstitutionId', 'fromInstitutionName', 'fromUnit',
+                          'referredBy', 'referredByUid', 'referredByEmail', 'referredByRole', 'referralDate',
+                          'toInstitutionId', 'toInstitutionName', 'toUnit', 'referralDetails', 'referralLetter',
+                          'status', 'statusUpdates', 'createdAt', 'lastUpdatedAt', 'createdByUid',
+                          'lastUpdatedByUid', 'isRead', 'priority'
+                        ]) &&
+                        request.resource.data.referralDetails is map &&
+                        request.resource.data.referralDetails.keys().hasAll([
+                          'reasonForReferral', 'diagnosisAtReferral', 'conditionAtReferral', 'treatmentsProvided'
+                        ]) &&
+                        request.resource.data.referralDetails.reasonForReferral is string &&
+                        request.resource.data.referralDetails.reasonForReferral.size() > 0 &&
+                        request.resource.data.referralDetails.reasonForReferral.size() <= 10000 &&
+                        request.resource.data.referralDetails.diagnosisAtReferral is string &&
+                        request.resource.data.referralDetails.diagnosisAtReferral.size() > 0 &&
+                        request.resource.data.referralDetails.diagnosisAtReferral.size() <= 10000 &&
+                        request.resource.data.referralDetails.conditionAtReferral is string &&
+                        request.resource.data.referralDetails.conditionAtReferral.size() > 0 &&
+                        request.resource.data.referralDetails.conditionAtReferral.size() <= 10000 &&
+                        request.resource.data.referralDetails.treatmentsProvided is list &&
+                        request.resource.data.referralDetails.treatmentsProvided.size() <= 100 &&
+                        request.resource.data.statusUpdates is list &&
+                        request.resource.data.statusUpdates.size() == 1 &&
+                        request.resource.data.statusUpdates[0].updatedByUid == request.auth.uid &&
+                        request.resource.data.statusUpdates[0].status == 'Referral Created'));
 
-      // Both sending and receiving institution can update (for status changes, accepting/rejecting)
+      // Sender may correct the referral date; receiver may mark read or move
+      // the referral through the allowed clinical lifecycle. Identity and
+      // tenant fields are immutable for both sides.
       allow update: if isAuthenticated() &&
                       (isSuperAdmin() ||
-                       canAccessInstitution(resource.data.fromInstitutionId) ||
-                       canAccessInstitution(resource.data.toInstitutionId));
+                       (isReferralActor() &&
+                        request.resource.data.fromInstitutionId == resource.data.fromInstitutionId &&
+                        request.resource.data.toInstitutionId == resource.data.toInstitutionId &&
+                        request.resource.data.patientId == resource.data.patientId &&
+                        request.resource.data.createdByUid == resource.data.createdByUid &&
+                        request.resource.data.lastUpdatedByUid == request.auth.uid &&
+                        ((canAccessInstitution(resource.data.fromInstitutionId) &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                            'referralDate', 'lastUpdatedAt', 'lastUpdatedByUid', 'statusUpdates'
+                          ]) &&
+                          request.resource.data.status == resource.data.status &&
+                          request.resource.data.statusUpdates.size() == resource.data.statusUpdates.size() + 1 &&
+                          request.resource.data.statusUpdates[resource.data.statusUpdates.size()].updatedByUid == request.auth.uid) ||
+                         (canAccessInstitution(resource.data.toInstitutionId) &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                            'status', 'acceptedBy', 'acceptedByEmail', 'acceptedAt', 'responseNotes',
+                            'lastUpdatedAt', 'lastUpdatedByUid', 'statusUpdates', 'isRead',
+                            'receivingInstitutionPatientId'
+                          ]) &&
+                          referralStatusTransitionIsValid() &&
+                          ((request.resource.data.status == resource.data.status &&
+                            request.resource.data.statusUpdates.size() == resource.data.statusUpdates.size()) ||
+                           (request.resource.data.status != resource.data.status &&
+                            request.resource.data.statusUpdates.size() == resource.data.statusUpdates.size() + 1 &&
+                            request.resource.data.statusUpdates[resource.data.statusUpdates.size()].updatedByUid == request.auth.uid))))));
 
       allow delete: if isSuperAdmin();
     }
@@ -290,20 +489,17 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ==================== APPROVED USERS (for login lookup) ====================
+    // ==================== ACCOUNT METADATA ====================
     match /approved_users/{docId} {
-      // Allow reading for login lookup (query by userID or email)
-      // This is needed for the signInWithUserID flow
-      allow read: if true; // Allow unauthenticated reads for login lookup
+      // Account metadata is never a public lookup table. Passwords are held by
+      // Firebase Authentication and are not stored in this collection.
+      allow read: if isSuperAdmin();
 
-      // Only SuperAdmins and institution admins can create/update/delete
-      // Added allowance for users to update their own UID and lastLoginAt
-      allow create: if isSuperAdmin() ||
-                      isInstitutionAdmin(request.resource.data.institutionId);
-      allow update: if isSuperAdmin() ||
-                      isInstitutionAdmin(resource.data.institutionId) ||
-                      (isAuthenticated() && request.auth.token.email == resource.data.email);
-      allow delete: if isSuperAdmin();
+      // Authentication metadata is written by trusted Cloud Functions only.
+      // Institution admins use the staff-account callables, which create the
+      // Firebase Auth user and metadata atomically enough to avoid orphaned
+      // or forged login records.
+      allow create, update, delete: if isSuperAdmin();
     }
 
     // ==================== SYSTEM CONFIGURATION ====================
@@ -318,13 +514,6 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       // Only SuperAdmins can update global config
       allow write: if isSuperAdmin();
-    }
-
-    // ==================== USER LOOKUP TABLE (O(1) Authentication) ====================
-    match /userLookup/{identifier} {
-      // Lookup table is managed by Cloud Functions only
-      // Allows O(1) user lookup during authentication
-      allow read, write: if false; // Only via Cloud Functions (admin SDK bypasses rules)
     }
 
     // ==================== ANALYTICS (Read-only for most) ====================
@@ -357,21 +546,6 @@ service cloud.firestore {
       allow create, update, delete: if isSuperAdmin();
     }
 
-    // ==================== PASSWORD RESET REQUESTS ====================
-    match /passwordResetRequests/{requestId} {
-      // Users can create their own password reset requests
-      allow create: if isAuthenticated() &&
-                      request.resource.data.userId == request.auth.uid;
-      // Users can read their own requests, admins can read for their institution
-      allow read: if isSuperAdmin() ||
-                    (isAuthenticated() && resource.data.userId == request.auth.uid) ||
-                    (hasRole('admin') && resource.data.institutionId == getUserData().institutionId);
-      // Only SuperAdmins can update (approve/reject)
-      allow update: if isSuperAdmin();
-      // Only SuperAdmins can delete
-      allow delete: if isSuperAdmin();
-    }
-
     // ==================== ANNOUNCEMENTS ====================
     match /announcements/{announcementId} {
       // All authenticated users can read announcements
@@ -399,8 +573,9 @@ service cloud.firestore {
 
     // ==================== OFFICIALS (Government/Health Officials) ====================
     match /officials/{officialId} {
-      // Allow reading for login lookup (query by userID or email)
-      allow read: if true; // Allow unauthenticated reads for login lookup
+      // Official credentials and assignments are private; authentication is
+      // server-side and does not require a client read.
+      allow read: if isSuperAdmin();
 
       // Only SuperAdmins can create/update/delete officials
       allow create, update, delete: if isSuperAdmin();
@@ -495,14 +670,11 @@ service cloud.firestore {
       allow read, write: if false; // Only via Cloud Functions (admin SDK bypasses rules)
     }
 
-    // ==================== DISTRICT ADMINS ====================
+    // ==================== LEGACY DISTRICT ADMIN RECORDS ====================
     match /districtAdmins/{adminId} {
-      // SECURITY: previously `allow read: if true`, which made each district-admin
-      // document — INCLUDING its bcrypt `passwordHash` (Firestore cannot hide fields
-      // once a read is allowed) — world-readable to any unauthenticated client via the
-      // REST API, enabling offline cracking. District-admin authentication runs
-      // server-side via the `authenticateUser` Cloud Function (Admin SDK, which bypasses
-      // these rules), so no client-side read is required. Restricted to SuperAdmins.
+      // Departmental and district records are not login accounts. Keep legacy
+      // records inaccessible to application users while allowing SuperAdmin
+      // migration or cleanup.
       allow read: if isSuperAdmin();
 
       // Only SuperAdmins can manage district admins

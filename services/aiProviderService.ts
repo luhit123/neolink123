@@ -112,12 +112,12 @@ export const getAvailableModels = async (): Promise<ModelInfo[]> => {
     });
   }
 
-  // Gemini is always available if API key exists
+  // Gemini is server-proxied; provider credentials are not exposed to the client.
   models.push({
     name: 'Gemini 2.5 Flash',
     version: 'flash',
     provider: 'gemini',
-    isAvailable: !!import.meta.env.VITE_GEMINI_API_KEY,
+    isAvailable: true,
     lastChecked: new Date().toISOString()
   });
 

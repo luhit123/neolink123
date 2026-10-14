@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, browserLocalPersistence, setPersistence, getRedirectResult, UserCredential } from 'firebase/auth';
+import { getAuth, browserLocalPersistence, setPersistence } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 
@@ -49,9 +49,7 @@ const db = initializeFirestore(app, {
   })
 }, 'neolink');
 
-// CRITICAL FIX: Set persistence FIRST, then check redirect result
-// The order matters - persistence must be configured before getRedirectResult
-// so Firebase can properly retrieve the stored auth state from the redirect
+// Configure persistence before the auth-state listener starts.
 export const authReady: Promise<void> = (async () => {
   try {
     await setPersistence(auth, browserLocalPersistence);
@@ -61,21 +59,6 @@ export const authReady: Promise<void> = (async () => {
     // Continue anyway - Firebase will use default persistence
   }
 })();
-
-// Check for redirect result AFTER persistence is ready
-export const pendingRedirectResult: Promise<UserCredential | null> = authReady
-  .then(() => getRedirectResult(auth))
-  .then((result) => {
-    if (import.meta.env.DEV) {
-      if (result?.user) console.log('✅ Redirect result found:', result.user.email);
-      else console.log('ℹ️ No pending redirect result');
-    }
-    return result;
-  })
-  .catch((error: Error & { code?: string }) => {
-    console.error('❌ Error getting redirect result:', (error as { code?: string }).code, error.message);
-    throw error;
-  });
 
 // Analytics loaded lazily only if needed
 import type { Analytics } from 'firebase/analytics';
@@ -87,17 +70,6 @@ export const getAnalyticsInstance = async (): Promise<Analytics | null> => {
   }
   return analytics;
 };
-
-// Initialize Google Auth Provider
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({
-  prompt: 'select_account'
-});
-
-// Ensure redirect works for both browser and PWA mode
-// Firebase handles redirect URIs automatically, but you should verify
-// in Firebase Console > Authentication > Settings > Authorized domains
-// that your domain (including localhost for testing) is listed
 
 // Initialize Firebase Functions
 // Functions are deployed to asia-southeast1 (Singapore) to match database region

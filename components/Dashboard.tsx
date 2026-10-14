@@ -234,6 +234,27 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [showReferralInbox, setShowReferralInbox] = useState(false);
   const [showAdvancedAnalytics, setShowAdvancedAnalytics] = useState(true); // Enable by default for world-class UX
   const [unreadReferrals, setUnreadReferrals] = useState(0);
+  const [referralSoundEnabled, setReferralSoundEnabled] = useState(() =>
+    typeof window !== 'undefined' && window.localStorage.getItem('neolink.referralSound') === 'enabled'
+  );
+  const referralAudioContextRef = useRef<AudioContext | null>(null);
+
+  const toggleReferralSound = () => {
+    if (referralSoundEnabled) {
+      setReferralSoundEnabled(false);
+      window.localStorage.removeItem('neolink.referralSound');
+      return;
+    }
+
+    const AudioContextConstructor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioContextConstructor) {
+      const audioContext = referralAudioContextRef.current || new AudioContextConstructor();
+      referralAudioContextRef.current = audioContext;
+      void audioContext.resume();
+    }
+    setReferralSoundEnabled(true);
+    window.localStorage.setItem('neolink.referralSound', 'enabled');
+  };
 
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
 
@@ -610,12 +631,41 @@ const Dashboard: React.FC<DashboardProps> = ({
       where('status', '==', 'Pending')
     );
 
+    let initialSnapshot = true;
     const unsubscribe = onSnapshot(q, (snapshot) => {
+      const hasNewReferral = snapshot.docChanges().some((change) => change.type === 'added');
       setUnreadReferrals(snapshot.size);
+
+      // Do not sound on the initial snapshot after login. Sound only for a
+      // referral that arrives after the dashboard is already open.
+      if (!initialSnapshot && hasNewReferral && referralSoundEnabled) {
+        const AudioContextConstructor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioContextConstructor) {
+          const audioContext = referralAudioContextRef.current || new AudioContextConstructor();
+          referralAudioContextRef.current = audioContext;
+          void audioContext.resume().then(() => {
+            const start = audioContext.currentTime;
+            [0, 0.24, 0.48].forEach((offset, index) => {
+              const oscillator = audioContext.createOscillator();
+              const gain = audioContext.createGain();
+              oscillator.type = 'sine';
+              oscillator.frequency.setValueAtTime(index === 1 ? 660 : 880, start + offset);
+              gain.gain.setValueAtTime(0.0001, start + offset);
+              gain.gain.exponentialRampToValueAtTime(0.55, start + offset + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.18);
+              oscillator.connect(gain);
+              gain.connect(audioContext.destination);
+              oscillator.start(start + offset);
+              oscillator.stop(start + offset + 0.2);
+            });
+          });
+        }
+      }
+      initialSnapshot = false;
     });
 
     return () => unsubscribe();
-  }, [institutionId]);
+  }, [institutionId, referralSoundEnabled]);
 
   // Update chat context when dashboard state changes
   useEffect(() => {
@@ -1150,7 +1200,8 @@ const Dashboard: React.FC<DashboardProps> = ({
           }, 300);
         }}
         onEdit={handleEditPatient}
-        canEdit={hasRole(UserRole.Doctor) || hasRole(UserRole.Nurse) || hasRole(UserRole.Admin) || hasRole(UserRole.SuperAdmin)}
+        canEdit={hasRole(UserRole.Doctor) || hasRole(UserRole.Nurse) || hasRole(UserRole.DataOperator) || hasRole(UserRole.Admin) || hasRole(UserRole.SuperAdmin)}
+        canWriteClinicalNotes={hasRole(UserRole.Doctor) || hasRole(UserRole.Admin) || hasRole(UserRole.SuperAdmin)}
         userEmail={userEmail || ''}
         userName={displayName || userEmail?.split('@')[0] || 'User'}
         userRole={userRole}
@@ -1258,7 +1309,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   return (
     <>
       <div className="container mx-auto px-0 sm:px-6 py-2 sm:py-6 space-y-4 sm:space-y-6 pb-24 md:pb-6">
-        <div className="backdrop-blur-xl bg-white/65 dark:bg-slate-900/55 px-4 sm:px-6 py-4 sm:py-5 border border-white/30 dark:border-white/10 shadow-[0_20px_70px_-10px_rgba(236,72,153,0.18)] rounded-3xl transition-all duration-200 mb-4">
+        <div className="backdrop-blur-xl bg-white/95 px-4 sm:px-6 py-4 sm:py-5 border border-sky-100 shadow-[0_16px_48px_-12px_rgba(14,165,233,0.14)] rounded-2xl transition-all duration-200 mb-4">
 
           {/* Clean Header */}
           <div className="flex items-center justify-between mb-4">
@@ -1270,12 +1321,14 @@ const Dashboard: React.FC<DashboardProps> = ({
                 {institutionName || 'Healthcare Management'}
               </p>
             </div>
-            {displayName && (
-              <div className="text-right">
+            <div className="flex items-center gap-3">
+              {displayName && (
+                <div className="text-right">
                 <p className="text-xs text-slate-500 dark:text-slate-400">Welcome back,</p>
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">{displayName}</p>
-              </div>
-            )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Row 1: Unit Selection & Date Display Badge (Mobile) */}
@@ -1362,7 +1415,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     haptics.tap();
                     setShowSmartHandoff(true);
                   }}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-500 to-purple-600 text-white rounded-lg hover:from-purple-600 hover:to-purple-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-sky-500 to-sky-600 text-white rounded-lg hover:from-sky-600 hover:to-sky-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
@@ -1371,20 +1424,32 @@ const Dashboard: React.FC<DashboardProps> = ({
                 </button>
               )}
 
-              {/* AI Reports - For Admin, Doctor, and Nurse roles */}
-              {(userRole === UserRole.Admin || userRole === UserRole.Doctor || userRole === UserRole.Nurse) && onShowAIReports && (
+              {/* AI Reports - For Admin and Doctor roles */}
+              {(userRole === UserRole.Admin || userRole === UserRole.Doctor) && onShowAIReports && (
                 <button
                   onClick={() => {
                     haptics.tap();
                     onShowAIReports();
                   }}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-lg hover:from-indigo-600 hover:to-purple-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-sky-500 to-cyan-600 text-white rounded-lg hover:from-sky-600 hover:to-cyan-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
                 >
                   <IconChartBar size={18} />
-                  AI Reports
+                  Detailed report builder
                 </button>
               )}
 
+              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && (
+              <button
+                onClick={toggleReferralSound}
+                title="Play a short alarm when a new referral arrives"
+                className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg transition-all duration-200 shadow-sm font-semibold text-sm ${referralSoundEnabled ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'}`}
+              >
+                <span aria-hidden="true">{referralSoundEnabled ? '🔔' : '🔕'}</span>
+                {referralSoundEnabled ? 'Referral alarm on' : 'Enable referral alarm'}
+              </button>
+              )}
+
+              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && (
               <button
                 onClick={() => {
                   haptics.tap();
@@ -1404,6 +1469,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                   </span>
                 )}
               </button>
+              )}
 
               <button
                 onClick={() => {
@@ -1467,7 +1533,7 @@ const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           {/* New Admissions - Shows based on selected date filter */}
-          <div className="bg-gradient-to-br from-indigo-500 to-indigo-600 rounded-2xl p-4 text-white shadow-lg shadow-indigo-500/25">
+          <div className="bg-gradient-to-br from-sky-500 to-sky-600 rounded-2xl p-4 text-white shadow-lg shadow-sky-500/25">
             <div className="flex items-center justify-between mb-2">
               <PlusIcon className="w-6 h-6 opacity-80" />
               <span className="text-xs font-medium bg-white/20 px-2 py-0.5 rounded-full">
@@ -1482,7 +1548,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               </span>
             </div>
             <p className="text-3xl font-bold">{stats.admissionsCount}</p>
-            <p className="text-xs text-indigo-100 mt-1">New Admissions</p>
+            <p className="text-xs text-sky-100 mt-1">New Admissions</p>
           </div>
 
           {/* Discharged */}
@@ -1537,7 +1603,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               haptics.tap();
               onShowAnalytics();
             }}
-            className="w-full bg-gradient-to-r from-violet-500 to-purple-600 rounded-2xl p-4 text-white shadow-lg shadow-purple-500/25 flex items-center justify-between hover:from-violet-600 hover:to-purple-700 transition-all"
+            className="w-full bg-gradient-to-r from-sky-500 to-cyan-600 rounded-2xl p-4 text-white shadow-lg shadow-sky-500/25 flex items-center justify-between hover:from-sky-600 hover:to-cyan-700 transition-all"
           >
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center">
@@ -1545,7 +1611,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               </div>
               <div className="text-left">
                 <p className="font-bold text-lg">Analytics Dashboard</p>
-                <p className="text-sm text-purple-100">Trends, charts & insights</p>
+                <p className="text-sm text-sky-100">Trends, mortality & quality reports</p>
               </div>
             </div>
             <svg className="w-6 h-6 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1592,7 +1658,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-700/50 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-sky-600 flex items-center justify-center text-white font-bold text-sm">
                         {patient.name.charAt(0).toUpperCase()}
                       </div>
                       <div>
@@ -1826,7 +1892,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 setShowQuickActions(false);
                 onShowAnalytics();
               }}
-              className="w-full bg-gradient-to-r from-violet-500 to-purple-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-violet-600 hover:to-purple-700 transition-all"
+              className="w-full bg-gradient-to-r from-sky-500 to-cyan-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-sky-600 hover:to-cyan-700 transition-all"
             >
               <ChartBarIcon className="w-5 h-5" />
               Analytics Dashboard
@@ -1862,18 +1928,18 @@ const Dashboard: React.FC<DashboardProps> = ({
             </button>
           )}
 
-          {/* AI Reports - For Admin, Doctor, and Nurse roles */}
-          {(userRole === UserRole.Admin || userRole === UserRole.Doctor || userRole === UserRole.Nurse) && onShowAIReports && (
+          {/* AI Reports - For Admin and Doctor roles */}
+          {(userRole === UserRole.Admin || userRole === UserRole.Doctor) && onShowAIReports && (
             <button
               onClick={() => {
                 onShowAIReports();
                 setShowQuickActions(false);
                 haptics.tap();
               }}
-              className="w-full bg-gradient-to-r from-indigo-500 to-purple-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-indigo-600 hover:to-purple-700 transition-all"
+              className="w-full bg-gradient-to-r from-sky-500 to-cyan-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-sky-600 hover:to-cyan-700 transition-all"
             >
               <IconChartBar size={20} />
-              AI Reports
+              Detailed report builder
             </button>
           )}
 
@@ -1917,7 +1983,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               setShowQuickActions(false);
               haptics.tap();
             }}
-            className="w-full bg-purple-500 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-purple-600 transition-all"
+            className="w-full bg-sky-500 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-sky-600 transition-all"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
@@ -1931,6 +1997,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       {userRole !== UserRole.Official && (
         hasRole(UserRole.Doctor) ||
         hasRole(UserRole.Nurse) ||
+        hasRole(UserRole.DataOperator) ||
         hasRole(UserRole.Admin) ||
         hasRole(UserRole.SuperAdmin) ||
         hasRole(UserRole.DistrictAdmin)

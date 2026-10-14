@@ -51,18 +51,14 @@ A world-class patient referral system with AI-powered referral letter generation
 ### Step 1: Configure Gemini API Key
 
 1. **Get your Gemini API key**:
-   - Visit [Google AI Studio](https://makersuite.google.com/app/apikey)
-   - Sign in with your Google account
-   - Click "Get API Key" or "Create API Key"
-   - Copy the generated API key
+   - Create or rotate the provider key in Google AI Studio
 
-2. **Add to your .env file**:
+2. **Configure the server-only Functions secret**:
    ```bash
-   # Add this line to your .env file
-   VITE_GEMINI_API_KEY=your_gemini_api_key_here
+   GEMINI_API_KEY=your_gemini_api_key_here
    ```
 
-3. **Restart your development server** after adding the API key
+3. **Redeploy Functions** after changing the secret
 
 ### Step 2: Initialize Firestore Collections
 
@@ -242,7 +238,7 @@ The Hospital Management is already integrated into the SuperAdmin Dashboard unde
 ### Gemini API Errors
 
 **Error**: "Gemini API key is not configured"
-- **Solution**: Make sure you added `VITE_GEMINI_API_KEY` to your `.env` file and restarted the dev server
+- **Solution**: Configure the server-only `GEMINI_API_KEY` Functions secret and redeploy Functions.
 
 **Error**: "Gemini API request failed: 429"
 - **Solution**: You've hit the API rate limit. Wait a few moments or upgrade your Gemini API quota
@@ -289,7 +285,7 @@ types.ts                           # Hospital, Referral interfaces
 
 ## Next Steps
 
-1. ✅ Add `VITE_GEMINI_API_KEY` to your `.env` file
+1. ✅ Configure the server-side AI proxy
 2. ✅ Update Firestore security rules
 3. ✅ Integrate referral components into your Dashboard
 4. ✅ Test the complete workflow

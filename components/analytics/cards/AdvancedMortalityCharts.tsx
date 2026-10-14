@@ -507,8 +507,8 @@ const AdvancedMortalityCharts: React.FC<AdvancedMortalityChartsProps> = ({
                   </div>
                   <div className="text-[10px] text-slate-600">Admissions</div>
                 </div>
-                <div className="bg-purple-50 rounded-lg p-2 text-center">
-                  <div className="text-lg font-bold text-purple-600">
+                <div className="bg-sky-50 rounded-lg p-2 text-center">
+                  <div className="text-lg font-bold text-sky-600">
                     {comparisonData.length > 0
                       ? (comparisonData.reduce((sum, d) => sum + parseFloat(d.mortalityRate), 0) / comparisonData.length).toFixed(1)
                       : '0'}%
@@ -529,9 +529,9 @@ const AdvancedMortalityCharts: React.FC<AdvancedMortalityChartsProps> = ({
             <div className="text-[10px] text-blue-600 font-medium">Peak Hour</div>
             <div className="text-sm font-bold text-blue-800">{insights.peakHour.label}</div>
           </div>
-          <div className="bg-purple-50 rounded-lg p-2">
-            <div className="text-[10px] text-purple-600 font-medium">Peak Day</div>
-            <div className="text-sm font-bold text-purple-800">{insights.peakDay.name}</div>
+          <div className="bg-sky-50 rounded-lg p-2">
+            <div className="text-[10px] text-sky-600 font-medium">Peak Day</div>
+            <div className="text-sm font-bold text-sky-800">{insights.peakDay.name}</div>
           </div>
         </div>
       </div>

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { doc, updateDoc } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
 import { Referral, UserRole, VitalSigns } from '../types';
+import { updateReferralStatus } from '../services/referralService';
 
 interface ReferralStatusUpdateProps {
   referral: Referral;
@@ -60,34 +59,20 @@ const ReferralStatusUpdate: React.FC<ReferralStatusUpdateProps> = ({
 
     setLoading(true);
     try {
-      const newStatusUpdate = {
-        timestamp: new Date().toISOString(),
-        updatedBy: userName,
-        updatedByEmail: userEmail,
-        updatedByRole: userRole,
-        status,
-        condition: condition.trim(),
-        notes: notes.trim() || undefined,
-        vitalSigns: Object.values(vitalSigns).some((v) => v)
-          ? vitalSigns
-          : undefined
-      };
-
-      await updateDoc(doc(db, 'referrals', referral.id), {
-        status,
-        lastUpdatedAt: new Date().toISOString(),
-        statusUpdates: [...referral.statusUpdates, newStatusUpdate]
-      });
+      await updateReferralStatus(
+        referral.id,
+        status as Referral['status'],
+        condition,
+        notes,
+        vitalSigns,
+        { userEmail, userName, userRole },
+      );
 
       alert('Status updated successfully! The referring hospital has been notified.');
       onSuccess();
     } catch (error) {
       console.error('Error updating status:', error);
-      alert(
-        `Failed to update status: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`
-      );
+      alert('Unable to update the referral status. It may have changed already; refresh and try again.');
     } finally {
       setLoading(false);
     }

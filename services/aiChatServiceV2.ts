@@ -1,19 +1,9 @@
-import { GoogleGenAI } from '@google/genai';
 import { Patient } from '../types';
 import { AppContext, ChatMessage } from '../types/chat';
 import { analyzeQueryIntent, retrieveRelevantData } from './smartDataRetrieval';
 import { answerClinicalQuestion } from './openaiService';
 import { getContextSummary } from './chatDataAggregator';
-
-const getApiKey = () => {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('Gemini API key is not configured.');
-  }
-  return apiKey;
-};
-
-const ai = new GoogleGenAI({ apiKey: getApiKey() });
+import { callGeminiProxy } from './aiProxyClient';
 
 /**
  * IMPROVED: Smart query handler that retrieves only relevant data
@@ -123,13 +113,13 @@ INSTRUCTIONS:
 
 Provide a clear, data-driven answer.`;
 
-    const response = await ai.models.generateContent({
+    const response = await callGeminiProxy({
       model: 'gemini-2.5-flash',
-      contents: prompt,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
     });
 
     console.log('✅ Query completed successfully');
-    return response.text;
+    return response.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('').trim() || '';
   } catch (error) {
     console.error('Error in smart database query:', error);
     throw error;

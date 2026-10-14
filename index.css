@@ -23,7 +23,7 @@ body {
   min-height: 100%;
 }
 
-/* Custom theme configuration */
+/* Custom theme configuration — medical sky / white */
 @theme {
   --color-medical-teal: #0EA5E9;
   --color-medical-teal-light: #38BDF8;
@@ -32,7 +32,7 @@ body {
   --color-medical-green: #16A34A;
   --color-medical-red: #B91C1C;
   --color-medical-orange: #C2410C;
-  --color-hospital-bg: #E0F2FE;
+  --color-hospital-bg: #F0F9FF;
   --color-hospital-card: #FFFFFF;
 }
 
@@ -40,7 +40,7 @@ body {
 .form-input {
   width: 100%;
   background-color: white;
-  border: 1px solid rgb(203 213 225);
+  border: 1px solid rgb(186 230 253); /* sky-200 */
   color: rgb(15 23 42);
   border-radius: 0.5rem;
   padding: 0.5rem 1rem;
@@ -49,8 +49,8 @@ body {
 
 .form-input:focus {
   outline: none;
-  border-color: #EC4899; /* pink-500 */
-  box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.18);
+  border-color: #0EA5E9; /* sky-500 */
+  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.18);
 }
 
 /* React Datepicker Custom Styles */
@@ -61,9 +61,9 @@ body {
 .react-datepicker__input-container input {
   width: 100%;
   background-color: white;
-  border: 2px solid #F9A8D4; /* pink-300 */
+  border: 2px solid #BAE6FD; /* sky-200 */
   color: rgb(30 41 59); /* slate-800 */
-  border-radius: 0.5rem; /* rounded-lg */
+  border-radius: 0.5rem;
   padding: 0.5rem 0.75rem;
   font-size: 1rem;
   line-height: 1.5;
@@ -72,8 +72,8 @@ body {
 }
 
 .react-datepicker__input-container input:focus {
-  border-color: #EC4899; /* pink-500 */
-  box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.18);
+  border-color: #0EA5E9; /* sky-500 */
+  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.18);
 }
 
 .react-datepicker {
@@ -85,14 +85,14 @@ body {
 }
 
 .react-datepicker__header {
-  background-color: #FFF1F2; /* rose-50 */
+  background-color: #F0F9FF; /* sky-50 */
   border-bottom: 1px solid #E2E8F0;
   padding-top: 1rem;
 }
 
 .react-datepicker__current-month,
 .react-datepicker-time__header {
-  color: #701A75; /* fuchsia-900 */
+  color: #075985; /* sky-800 */
   font-weight: 700;
 }
 
@@ -106,18 +106,18 @@ body {
 }
 
 .react-datepicker__day:hover {
-  background-color: #FFE4E6; /* rose-100 */
+  background-color: #E0F2FE; /* sky-100 */
 }
 
 .react-datepicker__day--selected,
 .react-datepicker__day--keyboard-selected {
-  background-color: #DB2777 !important; /* pink-600 */
+  background-color: #0EA5E9 !important; /* sky-500 */
   color: white !important;
 }
 
 .react-datepicker__day--today {
   font-weight: bold;
-  color: #DB2777; /* pink-600 */
+  color: #0284C7; /* sky-600 */
 }
 
 .react-datepicker__time-container {
@@ -125,11 +125,11 @@ body {
 }
 
 .react-datepicker__time-list-item--selected {
-  background-color: #DB2777 !important; /* pink-600 */
+  background-color: #0EA5E9 !important;
 }
 
 .react-datepicker__close-icon::after {
-  background-color: #64748B; /* slate-500 */
+  background-color: #64748B;
 }
 
 .react-datepicker__portal {
@@ -198,7 +198,6 @@ body {
 
 /* Improve touch responsiveness */
 @media (hover: none) and (pointer: coarse) {
-  /* Mobile touch devices */
   button, a, [role="button"] {
     -webkit-tap-highlight-color: transparent;
   }
@@ -230,8 +229,8 @@ body {
 
 /* Loading spinner for inline use */
 .inline-spinner {
-  border: 2px solid rgba(236, 72, 153, 0.18);
-  border-top-color: #EC4899;
+  border: 2px solid rgba(14, 165, 233, 0.18);
+  border-top-color: #0EA5E9;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -242,23 +241,46 @@ body {
   }
 }
 
-/* App background (pink glassmorphism backdrop) */
+/* App background — clean medical sky / white */
 body {
-  background-color: #fff7fb;
+  background-color: #F0F9FF;
+  color: #0F172A;
 }
 
 .neolink-app {
   background:
-    radial-gradient(1200px 800px at 10% 0%, rgba(236, 72, 153, 0.22), transparent 60%),
-    radial-gradient(1000px 700px at 100% 20%, rgba(168, 85, 247, 0.18), transparent 55%),
-    radial-gradient(900px 700px at 50% 100%, rgba(59, 130, 246, 0.12), transparent 55%),
-    linear-gradient(180deg, #fff7fb 0%, #f7fbff 40%, #ffffff 100%);
+    radial-gradient(1100px 720px at 8% -5%, rgba(56, 189, 248, 0.18), transparent 58%),
+    radial-gradient(900px 640px at 100% 8%, rgba(14, 165, 233, 0.12), transparent 55%),
+    radial-gradient(800px 600px at 50% 100%, rgba(125, 211, 252, 0.14), transparent 55%),
+    linear-gradient(180deg, #F0F9FF 0%, #F8FBFF 42%, #FFFFFF 100%);
+  min-height: 100%;
 }
 
 .dark .neolink-app {
   background:
-    radial-gradient(1200px 800px at 10% 0%, rgba(236, 72, 153, 0.18), transparent 60%),
-    radial-gradient(1000px 700px at 100% 20%, rgba(168, 85, 247, 0.14), transparent 55%),
-    radial-gradient(900px 700px at 50% 100%, rgba(59, 130, 246, 0.10), transparent 55%),
-    linear-gradient(180deg, #070a13 0%, #0b1222 40%, #070a13 100%);
+    radial-gradient(1100px 720px at 8% -5%, rgba(14, 165, 233, 0.16), transparent 58%),
+    radial-gradient(900px 640px at 100% 8%, rgba(2, 132, 199, 0.12), transparent 55%),
+    radial-gradient(800px 600px at 50% 100%, rgba(56, 189, 248, 0.08), transparent 55%),
+    linear-gradient(180deg, #0B1220 0%, #0F172A 42%, #0B1220 100%);
+}
+
+/* Clinical surface helpers */
+.medical-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(186, 230, 253, 0.7);
+  border-radius: 1rem;
+  box-shadow: 0 8px 28px -12px rgba(14, 165, 233, 0.14);
+}
+
+.medical-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 9999px;
+  background: #F0F9FF;
+  border: 1px solid #BAE6FD;
+  color: #075985;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.25rem 0.65rem;
 }

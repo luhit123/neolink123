@@ -10,9 +10,7 @@
  * medical tool outranks perfect rate-limit enforcement.
  */
 import * as functions from 'firebase-functions';
-import { getFirestore } from 'firebase-admin/firestore';
-
-const db = getFirestore('neolink');
+import { db } from './firebaseAdmin';
 
 export interface RateLimitOptions {
   /** logical action name, e.g. 'geminiProxy' */

@@ -16,12 +16,11 @@ import {
   updateDoc,
   deleteDoc,
   setDoc,
-  writeBatch,
   onSnapshot,
   getCountFromServer
 } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
-import { Institution, Patient, UserRole, Unit } from '../types';
+import { Institution, Patient } from '../types';
 
 // ============================================
 // TYPES & INTERFACES
@@ -50,17 +49,6 @@ export interface InstitutionStats {
   totalUsers: number;
   bedOccupancy: number;
   avgLengthOfStay: number;
-}
-
-export interface UserActivity {
-  id: string;
-  email: string;
-  displayName: string;
-  role: UserRole;
-  institutionName: string;
-  lastLoginAt: string;
-  loginCount: number;
-  actionsToday: number;
 }
 
 export interface AuditLog {
@@ -282,114 +270,6 @@ export async function updateInstitutionBedCapacity(
     console.error('Error updating bed capacity:', error);
     throw error;
   }
-}
-
-// ============================================
-// USER MANAGEMENT
-// ============================================
-
-export async function getAllUsersWithActivity(): Promise<UserActivity[]> {
-  try {
-    const usersSnap = await getDocs(collection(db, 'approved_users'));
-
-    return usersSnap.docs.map(doc => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        email: data.email || '',
-        displayName: data.displayName || data.email || 'Unknown',
-        role: data.role as UserRole,
-        institutionName: data.institutionName || 'Unknown',
-        lastLoginAt: data.lastLoginAt || 'Never',
-        loginCount: data.loginCount || 0,
-        actionsToday: data.actionsToday || 0
-      };
-    });
-  } catch (error) {
-    console.error('Error getting users with activity:', error);
-    throw error;
-  }
-}
-
-export async function getUsersByInstitution(institutionId: string): Promise<any[]> {
-  try {
-    const q = query(
-      collection(db, 'approved_users'),
-      where('institutionId', '==', institutionId)
-    );
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
-  } catch (error) {
-    console.error('Error getting users by institution:', error);
-    throw error;
-  }
-}
-
-export async function toggleUserStatus(userId: string, enabled: boolean): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'approved_users', userId), { enabled });
-  } catch (error) {
-    console.error('Error toggling user status:', error);
-    throw error;
-  }
-}
-
-export async function updateUserRole(userId: string, role: UserRole): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'approved_users', userId), { role });
-  } catch (error) {
-    console.error('Error updating user role:', error);
-    throw error;
-  }
-}
-
-export async function updateUserDashboardAccess(userId: string, allowedDashboards: Unit[]): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'approved_users', userId), { allowedDashboards });
-  } catch (error) {
-    console.error('Error updating user dashboard access:', error);
-    throw error;
-  }
-}
-
-export async function bulkCreateUsers(
-  users: Array<{
-    email: string;
-    displayName: string;
-    role: UserRole;
-    institutionId: string;
-    institutionName: string;
-    userID: string;
-    password: string;
-  }>,
-  createdBy: string
-): Promise<{ success: number; failed: number; errors: string[] }> {
-  const batch = writeBatch(db);
-  const errors: string[] = [];
-  let success = 0;
-
-  for (const user of users) {
-    try {
-      const userRef = doc(collection(db, 'approved_users'));
-      batch.set(userRef, {
-        ...user,
-        enabled: true,
-        addedBy: createdBy,
-        addedAt: new Date().toISOString()
-      });
-      success++;
-    } catch (error: any) {
-      errors.push(`Failed to add ${user.email}: ${error.message}`);
-    }
-  }
-
-  try {
-    await batch.commit();
-  } catch (error: any) {
-    errors.push(`Batch commit failed: ${error.message}`);
-  }
-
-  return { success, failed: users.length - success, errors };
 }
 
 // ============================================
@@ -622,20 +502,6 @@ export async function exportAllPatients(institutionId?: string): Promise<any[]> 
     return patients;
   } catch (error) {
     console.error('Error exporting patients:', error);
-    throw error;
-  }
-}
-
-export async function exportAllUsers(): Promise<any[]> {
-  try {
-    const snapshot = await getDocs(collection(db, 'approved_users'));
-    return snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      password: '***' // Don't export passwords
-    }));
-  } catch (error) {
-    console.error('Error exporting users:', error);
     throw error;
   }
 }
@@ -984,19 +850,12 @@ export default {
   getAllInstitutionsWithStats,
   toggleInstitutionStatus,
   updateInstitutionBedCapacity,
-  getAllUsersWithActivity,
-  getUsersByInstitution,
-  toggleUserStatus,
-  updateUserRole,
-  updateUserDashboardAccess,
-  bulkCreateUsers,
   getPatientAnalytics,
   logAuditEvent,
   getAuditLogs,
   getSystemConfig,
   updateSystemConfig,
   exportAllPatients,
-  exportAllUsers,
   getReferralAnalytics,
   getMortalityAnalytics,
   createAnnouncement,

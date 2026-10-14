@@ -147,15 +147,15 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110] flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[110] flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className="bg-white rounded-xl sm:rounded-2xl shadow-2xl w-full max-w-lg sm:max-w-2xl my-2 sm:my-8"
+        className="bg-white rounded-xl sm:rounded-2xl shadow-[0_24px_60px_-20px_rgba(14,165,233,0.3)] border border-sky-100 w-full max-w-lg sm:max-w-2xl my-2 sm:my-8"
       >
         {/* Header */}
-        <div className="bg-gradient-to-r from-amber-600 to-orange-600 p-4 sm:p-6 text-white rounded-t-xl sm:rounded-t-2xl">
+        <div className="bg-sky-50 border-b border-sky-100 p-4 sm:p-6 text-slate-900 rounded-t-xl sm:rounded-t-2xl">
           <div className="flex items-center justify-between">
             <div className="min-w-0 flex-1">
               <h2 className="text-lg sm:text-2xl font-bold flex items-center gap-2">
@@ -165,11 +165,11 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                 </svg>
                 <span className="truncate">Add Observation</span>
               </h2>
-              <p className="text-amber-100 text-xs sm:text-sm mt-1">{selectedUnit} • Quick registration</p>
+              <p className="text-slate-500 text-xs sm:text-sm mt-1">{selectedUnit} • Quick registration</p>
             </div>
             <button
               onClick={onClose}
-              className="p-2 hover:bg-white/20 rounded-lg transition-colors flex-shrink-0 ml-2"
+              className="p-2 hover:bg-white rounded-xl border border-sky-100 text-sky-700 transition-colors flex-shrink-0 ml-2"
             >
               <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -182,14 +182,14 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 sm:space-y-5 max-h-[calc(100vh-120px)] overflow-y-auto">
           {/* Mother Name - First because it affects baby name */}
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               Mother's Name <span className="text-red-500">*</span>
             </label>
             <input
               type="text"
               value={motherName}
               onChange={(e) => setMotherName(e.target.value)}
-              className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none text-sm sm:text-base"
+              className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none text-sm sm:text-base"
               placeholder="Enter mother's name"
               required
             />
@@ -197,7 +197,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
 
           {/* Baby Name with "Baby of" checkbox */}
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               Baby Name <span className="text-red-500">*</span>
             </label>
             <div className="flex items-center gap-2 mb-2">
@@ -206,7 +206,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                 id="babyOf"
                 checked={isBabyOf}
                 onChange={(e) => setIsBabyOf(e.target.checked)}
-                className="w-4 h-4 text-amber-600 border-slate-300 rounded focus:ring-amber-500"
+                className="w-4 h-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500"
               />
               <label htmlFor="babyOf" className="text-xs sm:text-sm text-slate-600">
                 Auto-fill as "Baby of {motherName || '[Mother]'}"
@@ -217,7 +217,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
               value={babyName}
               onChange={(e) => setBabyName(e.target.value)}
               disabled={isBabyOf}
-              className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none disabled:bg-amber-50 disabled:text-amber-800 disabled:border-amber-200 text-sm sm:text-base"
+              className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none disabled:bg-sky-50 disabled:text-sky-800 disabled:border-sky-200 text-sm sm:text-base"
               placeholder={isBabyOf ? `Baby of ${motherName || '...'}` : "Enter baby's name"}
               required
             />
@@ -226,13 +226,13 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
           {/* Gender and Birth Weight */}
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Gender
               </label>
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value as any)}
-                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none text-sm sm:text-base bg-white"
+                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none text-sm sm:text-base bg-white"
               >
                 <option value="">Select</option>
                 <option value="Male">Male</option>
@@ -241,7 +241,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Birth Weight (g)
               </label>
               <input
@@ -250,7 +250,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                 onChange={(e) => setBirthWeight(e.target.value)}
                 min="0"
                 step="0.01"
-                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none text-sm sm:text-base"
+                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none text-sm sm:text-base"
                 placeholder="e.g., 2500"
               />
             </div>
@@ -259,7 +259,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
           {/* Date and Time of Birth */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Date of Birth <span className="text-red-500">*</span>
               </label>
               <input
@@ -267,19 +267,19 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                 value={dateOfBirth}
                 onChange={(e) => setDateOfBirth(e.target.value)}
                 max={new Date().toISOString().split('T')[0]}
-                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none text-sm sm:text-base"
+                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none text-sm sm:text-base"
                 required
               />
             </div>
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Time of Birth <span className="text-red-500">*</span>
               </label>
               <input
                 type="time"
                 value={timeOfBirth}
                 onChange={(e) => setTimeOfBirth(e.target.value)}
-                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none text-sm sm:text-base"
+                className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none text-sm sm:text-base"
                 required
               />
             </div>
@@ -288,16 +288,16 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
           {/* Admission Type (for NICU) */}
           {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && (
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Birth Type <span className="text-red-500">*</span>
               </label>
               <div className="grid grid-cols-2 gap-2 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setAdmissionType('Inborn')}
-                  className={`px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl font-semibold transition-all text-sm sm:text-base ${admissionType === 'Inborn'
-                      ? 'bg-amber-500 text-white border-2 border-amber-600 shadow-lg'
-                      : 'bg-white text-slate-700 border-2 border-slate-200 hover:border-amber-300'
+                  className={`px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl font-semibold transition-all text-sm sm:text-base ${admissionType === 'Inborn'
+                      ? 'bg-sky-500 text-white border border-sky-600 shadow-sm'
+                      : 'bg-white text-slate-700 border border-sky-200 hover:border-sky-300'
                     }`}
                 >
                   Inborn
@@ -305,9 +305,9 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                 <button
                   type="button"
                   onClick={() => setAdmissionType('Outborn')}
-                  className={`px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl font-semibold transition-all text-sm sm:text-base ${admissionType === 'Outborn'
-                      ? 'bg-amber-500 text-white border-2 border-amber-600 shadow-lg'
-                      : 'bg-white text-slate-700 border-2 border-slate-200 hover:border-amber-300'
+                  className={`px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl font-semibold transition-all text-sm sm:text-base ${admissionType === 'Outborn'
+                      ? 'bg-sky-500 text-white border border-sky-600 shadow-sm'
+                      : 'bg-white text-slate-700 border border-sky-200 hover:border-sky-300'
                     }`}
                 >
                   Outborn
@@ -318,23 +318,23 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
 
           {/* Reason for Observation - Multi-select */}
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
               Reason for Observation <span className="text-red-500">*</span>
             </label>
             {loadingIndications ? (
               <div className="flex items-center justify-center py-4">
-                <div className="w-5 h-5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
+                <div className="w-5 h-5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin"></div>
                 <span className="ml-2 text-sm text-slate-500">Loading indications...</span>
               </div>
             ) : availableIndications.length > 0 ? (
               <div className="space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-2 border-2 border-slate-200 rounded-lg bg-slate-50">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-2 border border-sky-200 rounded-lg bg-slate-50">
                   {availableIndications.map((indication) => (
                     <label
                       key={indication.id}
                       className={`flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-all text-sm ${selectedIndications.includes(indication.name)
-                          ? 'bg-amber-100 border border-amber-400'
-                          : 'bg-white border border-slate-200 hover:border-amber-300'
+                          ? 'bg-sky-50 border border-sky-400 ring-1 ring-sky-200'
+                          : 'bg-white border border-slate-200 hover:border-sky-300'
                         }`}
                     >
                       <input
@@ -347,7 +347,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                             setSelectedIndications(selectedIndications.filter(i => i !== indication.name));
                           }
                         }}
-                        className="w-4 h-4 text-amber-600 border-slate-300 rounded focus:ring-amber-500"
+                        className="w-4 h-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500"
                       />
                       <span className="text-slate-700">{indication.name}</span>
                     </label>
@@ -359,12 +359,12 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                     type="text"
                     value={otherReason}
                     onChange={(e) => setOtherReason(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none text-sm"
                     placeholder="Other reason (optional)"
                   />
                 </div>
                 {selectedIndications.length > 0 && (
-                  <div className="text-xs text-amber-700 bg-amber-50 p-2 rounded-lg">
+                  <div className="text-xs text-sky-700 bg-sky-50 p-2 rounded-lg">
                     Selected: {selectedIndications.join(', ')}
                   </div>
                 )}
@@ -378,7 +378,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
                   value={otherReason}
                   onChange={(e) => setOtherReason(e.target.value)}
                   rows={3}
-                  className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 transition-all outline-none resize-none text-sm sm:text-base"
+                  className="w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-sky-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all outline-none resize-none text-sm sm:text-base"
                   placeholder="Enter reason for observation..."
                   required={selectedIndications.length === 0}
                 />
@@ -387,12 +387,12 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
           </div>
 
           {/* Info Banner */}
-          <div className="bg-amber-50 border-2 border-amber-200 rounded-lg sm:rounded-xl p-3 sm:p-4">
+          <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 sm:p-4">
             <div className="flex items-start gap-2 sm:gap-3">
-              <svg className="w-4 h-4 sm:w-5 sm:h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 sm:w-5 sm:h-5 text-sky-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              <p className="text-xs sm:text-sm text-amber-800">
+              <p className="text-xs sm:text-sm text-sky-800">
                 Quick registration for observation. Convert to full admission or handover to mother later.
               </p>
             </div>
@@ -403,14 +403,14 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 sm:px-6 py-2.5 sm:py-3 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg sm:rounded-xl font-bold transition-colors text-sm sm:text-base"
+              className="flex-1 px-4 sm:px-6 py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold border border-slate-200 transition-colors text-sm sm:text-base"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 px-4 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-lg sm:rounded-xl font-bold transition-all shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 sm:gap-2 text-sm sm:text-base"
+              className="flex-1 px-4 sm:px-6 py-2.5 sm:py-3 bg-sky-500 hover:bg-sky-600 text-white rounded-xl font-semibold transition-colors shadow-md shadow-sky-500/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 sm:gap-2 text-sm sm:text-base"
             >
               {isSubmitting ? (
                 <>

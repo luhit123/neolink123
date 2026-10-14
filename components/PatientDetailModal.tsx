@@ -555,8 +555,8 @@ const PatientDetailModal: React.FC<PatientDetailModalProps> = ({
             </div>
 
             {/* AI Summary Card */}
-            <div className="bg-gradient-to-br from-violet-50 to-fuchsia-100 rounded-3xl shadow-lg border-2 border-violet-300 overflow-hidden mb-6">
-                <div className="bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 px-5 py-3">
+            <div className="bg-gradient-to-br from-violet-50 to-sky-100 rounded-3xl shadow-lg border-2 border-violet-300 overflow-hidden mb-6">
+                <div className="bg-gradient-to-r from-violet-600 via-purple-600 to-sky-600 px-5 py-3">
                     <h3 className="text-lg font-bold text-white flex items-center gap-2">
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />

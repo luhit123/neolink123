@@ -158,12 +158,12 @@ const QuickStatsCard: React.FC<QuickStatsCardProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.4 }}
-            className="bg-gradient-to-r from-purple-50 to-indigo-50 rounded-2xl p-4"
+            className="bg-gradient-to-r from-sky-50 to-cyan-50 rounded-2xl p-4"
           >
             <h3 className="text-sm font-semibold text-slate-700 mb-3">NICU Breakdown</h3>
             <div className="grid grid-cols-2 gap-3">
               <div className="text-center">
-                <div className="text-2xl font-bold text-purple-600">{stats.inbornDeaths}</div>
+                <div className="text-2xl font-bold text-sky-600">{stats.inbornDeaths}</div>
                 <div className="text-xs text-slate-600">Inborn</div>
               </div>
               <div className="text-center">

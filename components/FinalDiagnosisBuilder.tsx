@@ -457,7 +457,7 @@ const FinalDiagnosisBuilder: React.FC<FinalDiagnosisBuilderProps> = ({
       case 'primary': return 'bg-sky-100 text-sky-700 border-sky-300';
       case 'secondary': return 'bg-amber-100 text-amber-700 border-amber-300';
       case 'comorbidity': return 'bg-purple-100 text-purple-700 border-purple-300';
-      case 'maternal': return 'bg-pink-100 text-pink-700 border-pink-300';
+      case 'maternal': return 'bg-sky-100 text-sky-700 border-sky-300';
       default: return 'bg-slate-100 text-slate-700 border-slate-300';
     }
   };

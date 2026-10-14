@@ -76,7 +76,7 @@ const AddPatientFAB: React.FC<AddPatientFABProps> = ({ onClick, className = '' }
               {/* Tooltip background with glass effect */}
               <div className="px-4 py-2.5 bg-slate-900/95 backdrop-blur-xl rounded-xl shadow-2xl border border-white/10">
                 <span className="text-white font-semibold text-sm whitespace-nowrap flex items-center gap-2">
-                  <svg className="w-4 h-4 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
                   </svg>
                   Add Patient
@@ -95,17 +95,17 @@ const AddPatientFAB: React.FC<AddPatientFABProps> = ({ onClick, className = '' }
         animate={{
           boxShadow: isHovered
             ? [
-                '0 0 0 0 rgba(20, 184, 166, 0.4)',
-                '0 0 0 15px rgba(20, 184, 166, 0)',
+                '0 0 0 0 rgba(14, 165, 233, 0.4)',
+                '0 0 0 15px rgba(14, 165, 233, 0)',
               ]
-            : '0 0 0 0 rgba(20, 184, 166, 0)',
+            : '0 0 0 0 rgba(14, 165, 233, 0)',
         }}
         transition={{ duration: 1, repeat: isHovered ? Infinity : 0 }}
       />
 
       {/* Ambient glow */}
       <motion.div
-        className="absolute -inset-3 rounded-full bg-gradient-to-r from-teal-500/30 via-cyan-500/30 to-blue-500/30 blur-xl"
+        className="absolute -inset-3 rounded-full bg-gradient-to-r from-sky-500/30 via-cyan-500/30 to-blue-500/30 blur-xl"
         animate={{
           opacity: isHovered ? 0.8 : 0.4,
           scale: isHovered ? 1.2 : 1,
@@ -116,7 +116,7 @@ const AddPatientFAB: React.FC<AddPatientFABProps> = ({ onClick, className = '' }
       {/* Rotating gradient ring */}
       <motion.div
         className="absolute -inset-1 rounded-full bg-gradient-conic from-teal-500 via-cyan-500 via-blue-500 via-purple-500 to-teal-500 opacity-60"
-        style={{ background: 'conic-gradient(from 0deg, #14b8a6, #06b6d4, #3b82f6, #8b5cf6, #14b8a6)' }}
+        style={{ background: 'conic-gradient(from 0deg, #0EA5E9, #06b6d4, #38BDF8, #0284C7, #0EA5E9)' }}
         animate={{ rotate: 360 }}
         transition={{ duration: 3, repeat: Infinity, ease: 'linear' }}
       />
@@ -126,7 +126,7 @@ const AddPatientFAB: React.FC<AddPatientFABProps> = ({ onClick, className = '' }
         {showParticles && particles.map((particle) => (
           <motion.div
             key={particle.id}
-            className="absolute w-1.5 h-1.5 rounded-full bg-gradient-to-r from-teal-400 to-cyan-400"
+            className="absolute w-1.5 h-1.5 rounded-full bg-gradient-to-r from-sky-400 to-cyan-400"
             initial={{
               x: '50%',
               y: '50%',
@@ -165,7 +165,7 @@ const AddPatientFAB: React.FC<AddPatientFABProps> = ({ onClick, className = '' }
         onMouseUp={() => setIsPressed(false)}
         onTouchStart={() => { setIsPressed(true); haptics.selection(); }}
         onTouchEnd={() => setIsPressed(false)}
-        className="relative w-14 h-14 md:w-16 md:h-16 rounded-full overflow-hidden focus:outline-none focus:ring-4 focus:ring-teal-400/50"
+        className="relative w-14 h-14 md:w-16 md:h-16 rounded-full overflow-hidden focus:outline-none focus:ring-4 focus:ring-sky-400/50"
         whileHover={{ scale: 1.08 }}
         whileTap={{ scale: 0.92 }}
         initial={{ scale: 0, rotate: -180 }}
@@ -180,11 +180,11 @@ const AddPatientFAB: React.FC<AddPatientFABProps> = ({ onClick, className = '' }
       >
         {/* Button background gradient */}
         <motion.div
-          className="absolute inset-0 bg-gradient-to-br from-teal-400 via-teal-500 to-cyan-600"
+          className="absolute inset-0 bg-gradient-to-br from-sky-400 via-sky-500 to-cyan-600"
           animate={{
             background: isHovered
-              ? 'linear-gradient(135deg, #2dd4bf 0%, #14b8a6 50%, #0891b2 100%)'
-              : 'linear-gradient(135deg, #5eead4 0%, #14b8a6 50%, #0e7490 100%)',
+              ? 'linear-gradient(135deg, #38BDF8 0%, #0EA5E9 50%, #0284C7 100%)'
+              : 'linear-gradient(135deg, #7DD3FC 0%, #0EA5E9 50%, #0369A1 100%)',
           }}
           transition={{ duration: 0.3 }}
         />
@@ -268,7 +268,7 @@ const AddPatientFAB: React.FC<AddPatientFABProps> = ({ onClick, className = '' }
 
       {/* Bottom glow reflection */}
       <motion.div
-        className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-10 h-3 bg-teal-500/40 rounded-full blur-md"
+        className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-10 h-3 bg-sky-500/40 rounded-full blur-md"
         animate={{
           opacity: isHovered ? 0.8 : 0.5,
           width: isHovered ? 48 : 40,

@@ -13,14 +13,10 @@ The referral system has been successfully merged with your existing institution 
 
 ## Setup Steps
 
-### 1. Add Gemini API Key
+### 1. Configure the server-side AI proxy
 
-Add this to your `.env` file:
-```bash
-VITE_GEMINI_API_KEY=your_gemini_api_key_here
-```
-
-Get your free API key: https://makersuite.google.com/app/apikey
+Set `GEMINI_API_KEY` in Cloud Functions secrets/configuration. Never put an AI
+provider key in a `VITE_*` variable; those values are shipped to the browser.
 
 ### 2. Add Firestore Security Rules
 
@@ -236,7 +232,7 @@ useEffect(() => {
 A: Make sure you have institutions created in SuperAdmin → Manage Institutions
 
 **Q: Gemini API error**
-A: Check that `VITE_GEMINI_API_KEY` is in your `.env` file and restart dev server
+A: Check the server-only `GEMINI_API_KEY` Functions secret and redeploy Functions.
 
 **Q: Permission denied in Firestore**
 A: Update your Firestore security rules as shown in Step 2 above
@@ -246,7 +242,7 @@ A: Make sure institutions have facilities configured in SuperAdmin
 
 ## Next Steps
 
-1. ✅ Add VITE_GEMINI_API_KEY to .env
+1. ✅ Configure the server-side AI proxy
 2. ✅ Update Firestore rules
 3. ✅ Add referral button to patient cards
 4. ✅ Add referral inbox button to dashboard

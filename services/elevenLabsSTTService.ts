@@ -176,23 +176,19 @@ export const transcribeWithElevenLabs = async (
       throw new Error('No transcript returned from ElevenLabs');
     }
 
-    console.log('✅ ElevenLabs transcription complete:', transcript);
+    console.log('ElevenLabs transcription completed');
     onProgress?.('Transcription complete');
 
     return transcript.trim();
 
-  } catch (error: any) {
-    console.error('❌ ElevenLabs transcription error:', error);
-
-    if (error.message.includes('401') || error.message.includes('403')) {
-      throw new Error('ElevenLabs authentication failed. Please check your API key.');
-    } else if (error.message.includes('429')) {
-      throw new Error('ElevenLabs rate limit exceeded. Please wait and try again.');
-    } else if (error.message.includes('network') || error.message.includes('Failed to fetch')) {
-      throw new Error('Network error. Please check your internet connection.');
-    }
-
-    throw new Error(`ElevenLabs transcription failed: ${error.message}`);
+  } catch (error) {
+    console.error('ElevenLabs transcription failed:', error);
+    const rawMessage = error instanceof Error ? error.message : '';
+    const message = rawMessage
+      .replace(/^FirebaseError:\s*/i, '')
+      .replace(/^functions\/[\w-]+:\s*/i, '')
+      .trim();
+    throw new Error(message || 'Transcription failed. Please try again.');
   }
 };
 
@@ -204,6 +200,7 @@ let websocket: WebSocket | null = null;
 let audioContext: AudioContext | null = null;
 let scriptProcessor: ScriptProcessorNode | null = null;
 let sourceNode: MediaStreamAudioSourceNode | null = null;
+let finalCommitResolver: (() => void) | null = null;
 
 // WebSocket streaming endpoint (Scribe v2 Realtime)
 const ELEVENLABS_WS_URL = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime';
@@ -236,8 +233,17 @@ export const startLiveTranscription = async (
 ): Promise<MediaStream> => {
   // Reset state
   recordedChunks = [];
+  finalCommitResolver = null;
 
-  const { key: apiKey } = await getElevenLabsStreamKey();
+  // Realtime uses a single-use token. If token creation is unavailable, keep
+  // recording locally and let the stop flow use the secure batch endpoint.
+  let realtimeToken: string | null = null;
+  try {
+    const { key } = await getElevenLabsStreamKey();
+    realtimeToken = key;
+  } catch (tokenError) {
+    console.warn('ElevenLabs realtime unavailable; using batch transcription after recording.', tokenError);
+  }
 
   // Get microphone
   console.log('🎤 Requesting microphone access...');
@@ -262,12 +268,18 @@ export const startLiveTranscription = async (
   };
   mediaRecorder.start();
 
-  // Setup WebSocket for real-time streaming
+  // Setup WebSocket for real-time streaming when a temporary token is available.
   console.log('🔌 Connecting to ElevenLabs Realtime WebSocket...');
 
   try {
-    // Connect with API key as query parameter (for browser-side auth)
-    const wsUrl = `${ELEVENLABS_WS_URL}?xi-api-key=${apiKey}`;
+    if (!realtimeToken) {
+      onReady?.();
+      return mediaStream;
+    }
+
+    // Browser clients must use the temporary token; the master API key never
+    // leaves the Firebase Function.
+    const wsUrl = `${ELEVENLABS_WS_URL}?model_id=scribe_v2_realtime&token=${encodeURIComponent(realtimeToken)}&audio_format=pcm_16000&language_code=en`;
     websocket = new WebSocket(wsUrl);
 
     websocket.onopen = () => {
@@ -291,12 +303,18 @@ export const startLiveTranscription = async (
             console.log(`📝 Partial: ${text}`);
             onTranscript(text, false);
           }
-        } else if (data.message_type === 'committed_transcript' || data.message_type === 'committed_transcript_with_timestamps') {
+        } else if (data.message_type === 'final_transcript' || data.message_type === 'committed_transcript' || data.message_type === 'committed_transcript_with_timestamps') {
           // Final committed transcript
           const text = data.text || '';
           if (text) {
             console.log(`📝 Final: ${text}`);
             onTranscript(text, true);
+          }
+          if (finalCommitResolver &&
+              (data.message_type === 'committed_transcript' || data.message_type === 'committed_transcript_with_timestamps')) {
+            const resolveCommit = finalCommitResolver;
+            finalCommitResolver = null;
+            resolveCommit();
           }
         } else if (data.message_type === 'error' || data.message_type?.includes('error')) {
           console.error('❌ WebSocket error from server:', data);
@@ -376,86 +394,85 @@ const setupAudioProcessing = (
  * @returns Promise<Blob | null> - Returns audio blob as fallback
  */
 export const stopLiveTranscription = async (): Promise<Blob | null> => {
-  return new Promise((resolve) => {
-    try {
-      // Close WebSocket
-      if (websocket) {
-        if (websocket.readyState === WebSocket.OPEN) {
-          // Send final commit signal to get remaining transcript
-          websocket.send(JSON.stringify({
-            message_type: 'input_audio_chunk',
-            audio_base_64: '',
-            commit: true
-          }));
-        }
-        // Give a moment for final response, then close
-        setTimeout(() => {
-          websocket?.close();
-          websocket = null;
-          console.log('🔌 WebSocket closed');
-        }, 500);
+  try {
+    // Stop sending audio before committing the final provider segment.
+    if (scriptProcessor) {
+      scriptProcessor.disconnect();
+      scriptProcessor = null;
+    }
+    if (sourceNode) {
+      sourceNode.disconnect();
+      sourceNode = null;
+    }
+    if (audioContext) {
+      await audioContext.close().catch(() => undefined);
+      audioContext = null;
+    }
+
+    const commitPromise = new Promise<void>((resolve) => {
+      if (!websocket || websocket.readyState !== WebSocket.OPEN) {
+        resolve();
+        return;
       }
 
-      // Cleanup audio processing
-      if (scriptProcessor) {
-        scriptProcessor.disconnect();
-        scriptProcessor = null;
-      }
-      if (sourceNode) {
-        sourceNode.disconnect();
-        sourceNode = null;
-      }
-      if (audioContext) {
-        audioContext.close();
-        audioContext = null;
-      }
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        finalCommitResolver = null;
+        resolve();
+      };
+      finalCommitResolver = settle;
+      websocket.send(JSON.stringify({
+        message_type: 'input_audio_chunk',
+        audio_base_64: '',
+        commit: true
+      }));
+      // Do not hang a ward round if the provider omits the final event.
+      setTimeout(settle, 900);
+    });
 
-      // Stop MediaRecorder
+    const audioBlobPromise = new Promise<Blob | null>((resolve) => {
       if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-        console.log('No active recording to stop');
-        if (mediaStream) {
-          mediaStream.getTracks().forEach(track => track.stop());
-          mediaStream = null;
-        }
         resolve(null);
         return;
       }
 
-      mediaRecorder.onstop = () => {
-        // Create fallback audio blob
-        const audioBlob = new Blob(recordedChunks, { type: 'audio/webm' });
+      const recorder = mediaRecorder;
+      recorder.onstop = () => {
+        const audioBlob = new Blob(recordedChunks, { type: recorder.mimeType || 'audio/webm' });
         console.log(`📦 Recording complete: ${recordedChunks.length} chunks, total size: ${audioBlob.size} bytes`);
-
-        // Stop all tracks
-        if (mediaStream) {
-          mediaStream.getTracks().forEach(track => track.stop());
-          mediaStream = null;
-        }
-
         mediaRecorder = null;
         recordedChunks = [];
-
         resolve(audioBlob);
       };
-
-      mediaRecorder.stop();
+      recorder.stop();
       console.log('🎤 Stopping recording...');
+    });
 
-    } catch (error) {
-      console.error('Error stopping recording:', error);
-      if (websocket) {
-        websocket.close();
-        websocket = null;
-      }
-      if (mediaStream) {
-        mediaStream.getTracks().forEach(track => track.stop());
-        mediaStream = null;
-      }
-      mediaRecorder = null;
-      recordedChunks = [];
-      resolve(null);
+    const [audioBlob] = await Promise.all([audioBlobPromise, commitPromise]);
+
+    if (websocket) {
+      websocket.close();
+      websocket = null;
+      console.log('🔌 WebSocket closed');
     }
-  });
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(track => track.stop());
+      mediaStream = null;
+    }
+    return audioBlob;
+  } catch (error) {
+    console.error('Error stopping recording:', error);
+    finalCommitResolver = null;
+    websocket?.close();
+    websocket = null;
+    mediaStream?.getTracks().forEach(track => track.stop());
+    mediaStream = null;
+    mediaRecorder = null;
+    recordedChunks = [];
+    return null;
+  }
 };
 
 /**
@@ -470,17 +487,11 @@ export const isLiveTranscriptionReady = (): boolean => {
  */
 export const testElevenLabsConnection = async (): Promise<boolean> => {
   try {
-    const { key: apiKey } = await getElevenLabsStreamKey();
-
-    // Test with a simple API call
-    const response = await fetch('https://api.elevenlabs.io/v1/user', {
-      method: 'GET',
-      headers: {
-        'xi-api-key': apiKey
-      }
-    });
-
-    return response.ok;
+    // The callable validates the server-side key and returns a single-use
+    // realtime token. Never send that temporary token to another API endpoint
+    // as if it were the provider master key.
+    const { key } = await getElevenLabsStreamKey();
+    return Boolean(key);
   } catch (error) {
     console.error('ElevenLabs connection test failed:', error);
     return false;

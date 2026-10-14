@@ -24,8 +24,17 @@ service firebase.storage {
     // Institution report-response PDFs (uploaded by institution admins; see AdminDashboard.tsx).
     // Path: `report_responses/<institutionId>/<file>`.
     match /report_responses/{institutionId}/{fileName} {
-      allow read: if request.auth != null;
+      // Claims are minted by the authenticated backend flow. Only the owning
+      // institution, super-admins, and read-only officials can access these
+      // potentially sensitive reports.
+      allow read: if request.auth != null
+                  && (request.auth.token.role == 'SuperAdmin'
+                      || request.auth.token.role == 'Official'
+                      || request.auth.token.institutionId == institutionId);
       allow write: if request.auth != null
+                   && (request.auth.token.role == 'SuperAdmin'
+                       || (request.auth.token.role == 'Admin'
+                           && request.auth.token.institutionId == institutionId))
                    && request.resource.size < 25 * 1024 * 1024 // 25 MB cap
                    && request.resource.contentType == 'application/pdf';
     }

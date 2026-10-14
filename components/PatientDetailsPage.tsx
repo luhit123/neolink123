@@ -11,7 +11,7 @@ import DischargeSummaryModal from './DischargeSummaryModal';
 import DeathCertificateModal from './DeathCertificateModal';
 import { downloadDischargeSummaryPDF, previewDischargeSummaryPDF } from '../services/dischargeSummaryService';
 import { db } from '../firebaseConfig';
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction, updateDoc } from 'firebase/firestore';
 import { deleteMultiplePatients } from '../services/firestoreService';
 import { syncPatientToSupabase } from '../services/supabaseSyncService';
 import { X, Filter, Search, ChevronLeft, Users, Calendar, Clock, Stethoscope, TrendingUp, AlertCircle, Mic, Activity, ArrowDownCircle, Send, CheckCircle, UserX } from 'lucide-react';
@@ -575,7 +575,7 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
     }
   }, [quickRecordPatient, addSavingNote, updateNoteStatus, onPatientUpdate]);
 
-  // Handler for immediate indicator when Done is clicked (before Gemini processing)
+  // Handler for immediate indicator when Done is clicked.
   const handleProcessingStart = useCallback((patientId: string, patientName: string): string => {
     console.log('📤 Processing started for:', patientName);
     // This shows indicator immediately when Done is clicked
@@ -584,7 +584,7 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
     return saveId;
   }, [startProcessing]);
 
-  // Handler for when Gemini processing completes
+  // Handler for when clinical AI processing completes.
   const handleProcessingComplete = useCallback(async (saveId: string, patientId: string, note: ProgressNote) => {
     console.log('✅ Processing complete, saving note for patient:', patientId);
 
@@ -593,78 +593,53 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
     updateNoteContent(saveId, note);
 
     try {
-      // Find the patient from the list
-      const patientToUpdate = patients.find(p => p.id === patientId);
+      const patientRef = doc(db, 'patients', patientId);
+      const updatedPatient = await runTransaction(db, async (transaction) => {
+        const patientSnapshot = await transaction.get(patientRef);
+        if (!patientSnapshot.exists()) {
+          throw new Error('Patient record no longer exists');
+        }
 
-      if (patientToUpdate) {
-        // Add note to patient's progressNotes
-        const updatedNotes = [...(patientToUpdate.progressNotes || []), note];
+        const latestPatient = { id: patientId, ...patientSnapshot.data() } as Patient;
+        const existingNotes = latestPatient.progressNotes || [];
+        // The note id makes retries idempotent and prevents duplicate saves when
+        // mobile networks retry the completion callback.
+        const alreadySaved = Boolean(note.id && existingNotes.some(existing => existing.id === note.id));
+        if (alreadySaved) return latestPatient;
+
+        const updatedNotes = [...existingNotes, note];
         const now = new Date().toISOString();
-
-        // Build update object - always include progressNotes and required metadata
-        const updateData: any = {
+        const updateData = {
           progressNotes: updatedNotes,
           metadata: {
-            ...patientToUpdate.metadata,
+            ...latestPatient.metadata,
             lastUpdatedBy: userEmail || userName || 'unknown',
             lastUpdatedAt: now
           }
         };
-
-        // If note has medications, merge them with existing medications
-        if (note.medications && note.medications.length > 0) {
-          const existingMeds = patientToUpdate.medications || [];
-
-          // Add new medications (avoid duplicates by checking name)
-          const newMeds = note.medications.filter(newMed =>
-            !existingMeds.some(existing =>
-              existing.name.toLowerCase() === newMed.name.toLowerCase() &&
-              existing.isActive !== false
-            )
-          );
-
-          if (newMeds.length > 0) {
-            updateData.medications = [...existingMeds, ...newMeds];
-            console.log(`💊 Adding ${newMeds.length} new medications from note`);
-          }
-        }
-
-        const updatedPatient = {
-          ...patientToUpdate,
+        transaction.update(patientRef, updateData);
+        return {
+          ...latestPatient,
           progressNotes: updatedNotes,
-          ...(updateData.medications && { medications: updateData.medications })
+          metadata: updateData.metadata,
         };
+      });
 
-        // Save to Firestore
-        const patientRef = doc(db, 'patients', patientId);
-        await updateDoc(patientRef, updateData);
-
-        // Sync to Supabase (background, non-blocking)
-        if (institutionId) {
-          syncPatientToSupabase(patientId, updatedPatient as Patient, institutionId)
-            .catch(err => console.warn('⚠️ Supabase sync failed (non-critical):', err));
-        }
-
-        // Update local state
-        if (onPatientUpdate) {
-          await onPatientUpdate(updatedPatient);
-        }
-
-        // Show appropriate success message
-        const medCount = note.medications?.length || 0;
-        if (medCount > 0) {
-          showToast('success', `✅ Note saved with ${medCount} medication(s)!`);
-        } else {
-          showToast('success', '✅ Clinical note saved!');
-        }
+      // The app's Firestore listener updates local patient state. Avoid calling
+      // onPatientUpdate here because that callback writes the entire patient a
+      // second time and can overwrite a concurrent clinician's note.
+      if (institutionId) {
+        syncPatientToSupabase(patientId, updatedPatient, institutionId)
+          .catch(err => console.warn('⚠️ Supabase sync failed (non-critical):', err));
       }
 
       updateNoteStatus(saveId, 'saved');
+      showToast('success', '✅ Clinical note saved!');
     } catch (err) {
       console.error('Save failed:', err);
       updateNoteStatus(saveId, 'error', (err as Error).message);
     }
-  }, [updateNoteStatus, updateNoteContent, patients, onPatientUpdate, userEmail, userName, institutionId]);
+  }, [updateNoteStatus, updateNoteContent, userEmail, userName, institutionId]);
 
   // Handler for processing errors
   const handleProcessingError = useCallback((saveId: string, error: string) => {

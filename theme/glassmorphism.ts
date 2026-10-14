@@ -1,8 +1,7 @@
 /**
  * Glassmorphism Design System for Neolink Healthcare App
  *
- * Premium glass-style design tokens and utilities for creating
- * a modern, elegant healthcare application interface.
+ * Medical-grade sky blue / white tokens for a clean clinical interface.
  */
 
 export const glassmorphism = {
@@ -10,13 +9,13 @@ export const glassmorphism = {
    * Backdrop blur variations for glass effect
    */
   backdrop: {
-    light: 'backdrop-blur-xl bg-white/60',
-    medium: 'backdrop-blur-2xl bg-white/80',
-    heavy: 'backdrop-blur-3xl bg-white/90',
-    // Default tinted glass leans pink for a softer, premium feel.
-    tinted: 'backdrop-blur-xl bg-gradient-to-br from-white/70 to-rose-50/70',
-    tintedPink: 'backdrop-blur-xl bg-gradient-to-br from-white/70 to-pink-50/70',
-    tintedPurple: 'backdrop-blur-xl bg-gradient-to-br from-white/70 to-purple-50/70',
+    light: 'backdrop-blur-xl bg-white/70',
+    medium: 'backdrop-blur-2xl bg-white/85',
+    heavy: 'backdrop-blur-3xl bg-white/95',
+    // Default tinted glass — soft clinical sky
+    tinted: 'backdrop-blur-xl bg-gradient-to-br from-white/80 to-sky-50/80',
+    tintedPink: 'backdrop-blur-xl bg-gradient-to-br from-white/80 to-sky-50/80',
+    tintedPurple: 'backdrop-blur-xl bg-gradient-to-br from-white/80 to-sky-50/70',
     tintedGreen: 'backdrop-blur-xl bg-gradient-to-br from-white/70 to-emerald-50/70',
     dark: 'backdrop-blur-xl bg-slate-900/80',
     darkTinted: 'backdrop-blur-xl bg-gradient-to-br from-slate-900/80 to-slate-800/80',
@@ -26,15 +25,15 @@ export const glassmorphism = {
    * Border styles with subtle opacity and glows
    */
   border: {
-    light: 'border border-white/20',
-    medium: 'border border-white/30',
-    heavy: 'border border-white/40',
-    glow: 'border border-white/30 shadow-lg shadow-pink-500/10',
-    glowPink: 'border border-white/30 shadow-lg shadow-pink-500/15',
-    glowPurple: 'border border-white/30 shadow-lg shadow-purple-500/10',
+    light: 'border border-sky-100/80',
+    medium: 'border border-sky-200/70',
+    heavy: 'border border-sky-200',
+    glow: 'border border-sky-200/60 shadow-lg shadow-sky-500/10',
+    glowPink: 'border border-sky-200/60 shadow-lg shadow-sky-500/12',
+    glowPurple: 'border border-sky-200/60 shadow-lg shadow-sky-500/10',
     glowGreen: 'border border-white/30 shadow-lg shadow-emerald-500/10',
     glowRed: 'border border-white/30 shadow-lg shadow-red-500/10',
-    glowYellow: 'border border-white/30 shadow-lg shadow-yellow-500/10',
+    glowYellow: 'border border-white/30 shadow-lg shadow-amber-500/10',
   },
 
   /**
@@ -42,11 +41,11 @@ export const glassmorphism = {
    */
   shadow: {
     soft: 'shadow-2xl shadow-black/5',
-    elevated: 'shadow-2xl shadow-pink-500/20',
-    floating: 'shadow-[0_20px_70px_-10px_rgba(236,72,153,0.30)]',
-    floatingHover: 'shadow-[0_25px_80px_-10px_rgba(236,72,153,0.40)]',
-    card: 'shadow-[0_8px_30px_rgba(0,0,0,0.08)]',
-    cardHover: 'shadow-[0_12px_40px_rgba(0,0,0,0.12)]',
+    elevated: 'shadow-2xl shadow-sky-500/15',
+    floating: 'shadow-[0_20px_70px_-10px_rgba(14,165,233,0.22)]',
+    floatingHover: 'shadow-[0_25px_80px_-10px_rgba(14,165,233,0.30)]',
+    card: 'shadow-[0_8px_30px_rgba(14,165,233,0.08)]',
+    cardHover: 'shadow-[0_12px_40px_rgba(14,165,233,0.12)]',
     inner: 'shadow-inner shadow-black/10',
   },
 
@@ -71,7 +70,7 @@ export const glassmorphism = {
     },
     smooth: {
       duration: 0.3,
-      ease: [0.4, 0, 0.2, 1] as [number, number, number, number], // Material Design easing
+      ease: [0.4, 0, 0.2, 1] as [number, number, number, number],
     },
     fast: {
       duration: 0.15,
@@ -84,19 +83,19 @@ export const glassmorphism = {
   },
 
   /**
-   * Gradient backgrounds
+   * Gradient backgrounds — medical sky primary
    */
   gradient: {
-    primary: 'bg-gradient-to-br from-rose-400 to-fuchsia-600',
-    primarySubtle: 'bg-gradient-to-br from-rose-50 to-fuchsia-100',
+    primary: 'bg-gradient-to-br from-sky-400 to-sky-600',
+    primarySubtle: 'bg-gradient-to-br from-sky-50 to-sky-100',
     success: 'bg-gradient-to-br from-emerald-400 to-green-600',
     successSubtle: 'bg-gradient-to-br from-emerald-50 to-green-100',
-    warning: 'bg-gradient-to-br from-yellow-400 to-orange-600',
-    warningSubtle: 'bg-gradient-to-br from-yellow-50 to-orange-100',
+    warning: 'bg-gradient-to-br from-amber-400 to-orange-500',
+    warningSubtle: 'bg-gradient-to-br from-amber-50 to-orange-100',
     danger: 'bg-gradient-to-br from-red-400 to-rose-600',
     dangerSubtle: 'bg-gradient-to-br from-red-50 to-rose-100',
-    purple: 'bg-gradient-to-br from-purple-400 to-indigo-600',
-    purpleSubtle: 'bg-gradient-to-br from-purple-50 to-indigo-100',
+    purple: 'bg-gradient-to-br from-sky-400 to-cyan-600',
+    purpleSubtle: 'bg-gradient-to-br from-sky-50 to-cyan-100',
     glass: 'bg-gradient-to-br from-white/40 to-white/10',
   },
 
@@ -104,9 +103,9 @@ export const glassmorphism = {
    * Status-based glow colors for patient priorities
    */
   statusGlow: {
-    critical: 'border-2 border-red-300 shadow-[0_0_30px_rgba(239,68,68,0.4)]',
-    urgent: 'border-2 border-orange-300 shadow-[0_0_20px_rgba(249,115,22,0.3)]',
-    routine: 'border border-rose-200 shadow-[0_0_15px_rgba(236,72,153,0.18)]',
+    critical: 'border-2 border-red-300 shadow-[0_0_30px_rgba(239,68,68,0.35)]',
+    urgent: 'border-2 border-orange-300 shadow-[0_0_20px_rgba(249,115,22,0.28)]',
+    routine: 'border border-sky-200 shadow-[0_0_15px_rgba(14,165,233,0.14)]',
     improving: 'border border-emerald-200 shadow-[0_0_15px_rgba(16,185,129,0.2)]',
   },
 
@@ -114,12 +113,12 @@ export const glassmorphism = {
    * Common class combinations for components
    */
   components: {
-    card: 'backdrop-blur-xl bg-white/70 border border-white/20 rounded-3xl shadow-[0_20px_70px_-10px_rgba(236,72,153,0.30)] transition-all duration-300',
-    cardHover: 'hover:shadow-[0_25px_80px_-10px_rgba(236,72,153,0.40)] hover:bg-white/75',
-    button: 'backdrop-blur-lg bg-white/60 border border-white/30 rounded-xl shadow-lg hover:bg-white/70 transition-all duration-200',
-    input: 'backdrop-blur-lg bg-white/50 border border-white/30 rounded-lg shadow-sm focus:bg-white/60 focus:border-rose-400 focus:ring-2 focus:ring-rose-400/20 transition-all',
-    modal: 'backdrop-blur-2xl bg-white/90 border border-white/20 rounded-3xl shadow-[0_30px_90px_-10px_rgba(0,0,0,0.3)]',
-    chip: 'backdrop-blur-lg bg-white/70 border border-white/20 rounded-full px-4 py-1.5 text-sm font-medium shadow-md',
+    card: 'backdrop-blur-xl bg-white/85 border border-sky-100 rounded-2xl shadow-[0_12px_40px_-12px_rgba(14,165,233,0.18)] transition-all duration-300',
+    cardHover: 'hover:shadow-[0_18px_48px_-12px_rgba(14,165,233,0.24)] hover:bg-white',
+    button: 'backdrop-blur-lg bg-white/80 border border-sky-100 rounded-xl shadow-sm hover:bg-sky-50/80 transition-all duration-200',
+    input: 'backdrop-blur-lg bg-white border border-sky-200 rounded-lg shadow-sm focus:bg-white focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 transition-all',
+    modal: 'backdrop-blur-2xl bg-white/95 border border-sky-100 rounded-3xl shadow-[0_30px_90px_-10px_rgba(14,165,233,0.18)]',
+    chip: 'backdrop-blur-lg bg-sky-50 border border-sky-100 rounded-full px-4 py-1.5 text-sm font-medium text-sky-800 shadow-sm',
   },
 };
 
@@ -142,11 +141,11 @@ export const getPriorityStyle = (priority: 'critical' | 'urgent' | 'routine' | '
  */
 export const outcomeColors = {
   'In Progress': {
-    bg: 'bg-blue-500',
-    text: 'text-blue-700',
-    border: 'border-blue-300',
-    glow: 'shadow-[0_0_15px_rgba(59,130,246,0.2)]',
-    subtle: 'bg-blue-50',
+    bg: 'bg-sky-500',
+    text: 'text-sky-700',
+    border: 'border-sky-300',
+    glow: 'shadow-[0_0_15px_rgba(14,165,233,0.2)]',
+    subtle: 'bg-sky-50',
   },
   'Discharged': {
     bg: 'bg-green-500',
@@ -170,41 +169,41 @@ export const outcomeColors = {
     subtle: 'bg-orange-50',
   },
   'Step Down': {
-    bg: 'bg-purple-500',
-    text: 'text-purple-700',
-    border: 'border-purple-300',
-    glow: 'shadow-[0_0_15px_rgba(168,85,247,0.2)]',
-    subtle: 'bg-purple-50',
+    bg: 'bg-cyan-500',
+    text: 'text-cyan-700',
+    border: 'border-cyan-300',
+    glow: 'shadow-[0_0_15px_rgba(6,182,212,0.2)]',
+    subtle: 'bg-cyan-50',
   },
 } as const;
 
 /**
- * Unit-based color scheme
+ * Unit-based color scheme — clinical differentiation within medical blues/teals
  */
 export const unitColors = {
   NICU: {
-    primary: 'from-blue-400 to-cyan-600',
-    light: 'from-blue-50 to-cyan-100',
+    primary: 'from-sky-400 to-cyan-600',
+    light: 'from-sky-50 to-cyan-100',
     glow: 'shadow-cyan-500/20',
   },
   PICU: {
-    primary: 'from-purple-400 to-pink-600',
-    light: 'from-purple-50 to-pink-100',
-    glow: 'shadow-purple-500/20',
+    primary: 'from-blue-400 to-sky-600',
+    light: 'from-blue-50 to-sky-100',
+    glow: 'shadow-sky-500/20',
   },
   SNCU: {
-    primary: 'from-emerald-400 to-teal-600',
-    light: 'from-emerald-50 to-teal-100',
+    primary: 'from-teal-400 to-emerald-600',
+    light: 'from-teal-50 to-emerald-100',
     glow: 'shadow-emerald-500/20',
   },
   HDU: {
-    primary: 'from-orange-400 to-red-600',
-    light: 'from-orange-50 to-red-100',
+    primary: 'from-amber-400 to-orange-500',
+    light: 'from-amber-50 to-orange-100',
     glow: 'shadow-orange-500/20',
   },
   'General Ward': {
-    primary: 'from-slate-400 to-gray-600',
-    light: 'from-slate-50 to-gray-100',
+    primary: 'from-slate-400 to-slate-600',
+    light: 'from-slate-50 to-slate-100',
     glow: 'shadow-slate-500/20',
   },
 } as const;

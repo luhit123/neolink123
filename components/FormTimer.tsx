@@ -64,7 +64,7 @@ const FormTimer: React.FC<FormTimerProps> = ({
     if (seconds < 120) return 'from-green-400 to-emerald-500'; // Under 2 min - great!
     if (seconds < 300) return 'from-blue-400 to-cyan-500'; // 2-5 min - good
     if (seconds < 600) return 'from-amber-400 to-orange-500'; // 5-10 min - okay
-    return 'from-purple-400 to-pink-500'; // 10+ min - detailed entry
+    return 'from-purple-400 to-sky-500'; // 10+ min - detailed entry
   };
 
   // Get pulse intensity based on time

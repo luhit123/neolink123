@@ -1,9 +1,17 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { collection, onSnapshot, query, where, orderBy, doc, updateDoc } from 'firebase/firestore';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { collection, onSnapshot, query, where, orderBy } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { Referral, UserRole } from '../types';
 import ReferralStatusUpdate from './ReferralStatusUpdate';
 import ReferralTicket from './ReferralTicket';
+import ReferralAdmissionForm from './ReferralAdmissionForm';
+import ReferralDidNotArriveModal from './ReferralDidNotArriveModal';
+import {
+  acceptReferral,
+  markReferralRead,
+  rejectReferral,
+  updateReferralDate,
+} from '../services/referralService';
 import {
   ArrowLeft,
   Search,
@@ -40,7 +48,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 type DateFilterType = 'All Time' | 'Today' | 'This Week' | 'This Month' | 'Custom';
 type ViewMode = 'dashboard' | 'list' | 'kanban';
-type StatusFilter = 'all' | 'Pending' | 'Accepted' | 'Rejected' | 'Patient Admitted' | 'Patient Discharged' | 'Patient Deceased';
+type StatusFilter = 'all' | 'Pending' | 'Accepted' | 'Rejected' | 'Patient Admitted' | 'Patient Did Not Arrive' | 'Patient Discharged' | 'Patient Deceased';
 
 interface ReferralManagementPageProps {
   institutionId: string;
@@ -79,6 +87,12 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   const [activeTab, setActiveTab] = useState<'incoming' | 'outgoing'>('incoming');
   const [selectedReferral, setSelectedReferral] = useState<Referral | null>(null);
   const [showStatusUpdate, setShowStatusUpdate] = useState(false);
+  const [showAdmissionForm, setShowAdmissionForm] = useState(false);
+  const [showDidNotArrive, setShowDidNotArrive] = useState(false);
+  const [referralSoundEnabled, setReferralSoundEnabled] = useState(() =>
+    typeof window !== 'undefined' && window.localStorage.getItem('neolink.referralSound') === 'enabled'
+  );
+  const referralAudioContextRef = useRef<AudioContext | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('dashboard');
 
   // Advanced Filters
@@ -91,6 +105,63 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [editedReferralDate, setEditedReferralDate] = useState('');
   const [updatingReferralDate, setUpdatingReferralDate] = useState(false);
+
+  const toggleReferralSound = () => {
+    if (referralSoundEnabled) {
+      setReferralSoundEnabled(false);
+      window.localStorage.removeItem('neolink.referralSound');
+      return;
+    }
+    const AudioContextConstructor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioContextConstructor) {
+      const audioContext = referralAudioContextRef.current || new AudioContextConstructor();
+      referralAudioContextRef.current = audioContext;
+      void audioContext.resume();
+    }
+    setReferralSoundEnabled(true);
+    window.localStorage.setItem('neolink.referralSound', 'enabled');
+  };
+
+  // Keep the alert active while staff are on this page as well as on the main
+  // dashboard. The first snapshot is state hydration and must never alarm.
+  useEffect(() => {
+    if (!institutionId) return undefined;
+    const incomingPendingQuery = query(
+      collection(db, 'referrals'),
+      where('toInstitutionId', '==', institutionId),
+      where('isRead', '==', false),
+      where('status', '==', 'Pending'),
+    );
+    let initialSnapshot = true;
+    const unsubscribe = onSnapshot(incomingPendingQuery, (snapshot) => {
+      const hasNewReferral = snapshot.docChanges().some((change) => change.type === 'added');
+      if (!initialSnapshot && hasNewReferral && referralSoundEnabled) {
+        const AudioContextConstructor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioContextConstructor) {
+          const audioContext = referralAudioContextRef.current || new AudioContextConstructor();
+          referralAudioContextRef.current = audioContext;
+          void audioContext.resume().then(() => {
+            const start = audioContext.currentTime;
+            [0, 0.24, 0.48].forEach((offset, index) => {
+              const oscillator = audioContext.createOscillator();
+              const gain = audioContext.createGain();
+              oscillator.type = 'sine';
+              oscillator.frequency.setValueAtTime(index === 1 ? 660 : 880, start + offset);
+              gain.gain.setValueAtTime(0.0001, start + offset);
+              gain.gain.exponentialRampToValueAtTime(0.55, start + offset + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.18);
+              oscillator.connect(gain);
+              gain.connect(audioContext.destination);
+              oscillator.start(start + offset);
+              oscillator.stop(start + offset + 0.2);
+            });
+          });
+        }
+      }
+      initialSnapshot = false;
+    }, (error) => console.error('Unable to monitor referral alarms:', error));
+    return () => unsubscribe();
+  }, [institutionId, referralSoundEnabled]);
 
   // Load referrals
   useEffect(() => {
@@ -108,26 +179,37 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
       orderBy('createdAt', 'desc')
     );
 
-    const unsubscribeIncoming = onSnapshot(incomingQuery, (snapshot) => {
-      const incomingReferrals: Referral[] = [];
-      snapshot.forEach((doc) => {
-        incomingReferrals.push({ id: doc.id, ...doc.data() } as Referral);
+    const byId = new Map<string, Referral>();
+    let incomingLoaded = false;
+    let outgoingLoaded = false;
+
+    const publish = (loadedSide: 'incoming' | 'outgoing', snapshot: any) => {
+      snapshot.forEach((snapshotDoc: any) => {
+        byId.set(snapshotDoc.id, { id: snapshotDoc.id, ...snapshotDoc.data() } as Referral);
       });
 
-      const unsubscribeOutgoing = onSnapshot(outgoingQuery, (snapshot) => {
-        const outgoingReferrals: Referral[] = [];
-        snapshot.forEach((doc) => {
-          outgoingReferrals.push({ id: doc.id, ...doc.data() } as Referral);
-        });
+      if (loadedSide === 'incoming') incomingLoaded = true;
+      if (loadedSide === 'outgoing') outgoingLoaded = true;
 
-        setReferrals([...incomingReferrals, ...outgoingReferrals]);
-        setLoading(false);
-      });
+      setReferrals(Array.from(byId.values()).sort((a, b) =>
+        new Date(b.createdAt || b.referralDate).getTime() - new Date(a.createdAt || a.referralDate).getTime()
+      ));
+      setLoading(!(incomingLoaded && outgoingLoaded));
+    };
 
-      return () => unsubscribeOutgoing();
+    const unsubscribeIncoming = onSnapshot(incomingQuery, (snapshot) => publish('incoming', snapshot), (error) => {
+      console.error('Unable to load incoming referrals:', error);
+      setLoading(false);
+    });
+    const unsubscribeOutgoing = onSnapshot(outgoingQuery, (snapshot) => publish('outgoing', snapshot), (error) => {
+      console.error('Unable to load outgoing referrals:', error);
+      setLoading(false);
     });
 
-    return () => unsubscribeIncoming();
+    return () => {
+      unsubscribeIncoming();
+      unsubscribeOutgoing();
+    };
   }, [institutionId]);
 
   // Derived State
@@ -278,6 +360,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
       pending: current.filter(r => r.status === 'Pending'),
       accepted: current.filter(r => r.status === 'Accepted'),
       admitted: current.filter(r => r.status === 'Patient Admitted'),
+      didNotArrive: current.filter(r => r.status === 'Patient Did Not Arrive'),
       discharged: current.filter(r => r.status === 'Patient Discharged'),
       rejected: current.filter(r => r.status === 'Rejected'),
     };
@@ -299,7 +382,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
     setSelectedReferral(referral);
     if (referral.toInstitutionId === institutionId && !referral.isRead) {
       try {
-        await updateDoc(doc(db, 'referrals', referral.id), { isRead: true });
+        await markReferralRead(referral.id, { userEmail, userName, userRole });
       } catch (error) {
         console.error('Error marking referral as read:', error);
       }
@@ -309,24 +392,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   const handleAcceptReferral = async (referral: Referral) => {
     if (!confirm('Accept this referral? The patient will be marked for admission.')) return;
     try {
-      await updateDoc(doc(db, 'referrals', referral.id), {
-        status: 'Accepted',
-        acceptedBy: userName,
-        acceptedByEmail: userEmail,
-        acceptedAt: new Date().toISOString(),
-        lastUpdatedAt: new Date().toISOString(),
-        statusUpdates: [
-          ...referral.statusUpdates,
-          {
-            timestamp: new Date().toISOString(),
-            updatedBy: userName,
-            updatedByEmail: userEmail,
-            updatedByRole: userRole,
-            status: 'Accepted',
-            notes: 'Referral accepted. Patient awaiting admission.'
-          }
-        ]
-      });
+      await acceptReferral(referral.id, { userEmail, userName, userRole });
       alert('Referral accepted successfully!');
       setSelectedReferral(null);
     } catch (error) {
@@ -337,30 +403,28 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
 
   const handleRejectReferral = async (referral: Referral) => {
     const reason = prompt('Reason for rejection:');
-    if (!reason) return;
+    if (!reason?.trim()) return;
     try {
-      await updateDoc(doc(db, 'referrals', referral.id), {
-        status: 'Rejected',
-        responseNotes: reason,
-        lastUpdatedAt: new Date().toISOString(),
-        statusUpdates: [
-          ...referral.statusUpdates,
-          {
-            timestamp: new Date().toISOString(),
-            updatedBy: userName,
-            updatedByEmail: userEmail,
-            updatedByRole: userRole,
-            status: 'Rejected',
-            notes: reason
-          }
-        ]
-      });
+      await rejectReferral(referral.id, reason, { userEmail, userName, userRole });
       alert('Referral rejected.');
       setSelectedReferral(null);
     } catch (error) {
       console.error('Error rejecting referral:', error);
       alert('Failed to reject referral.');
     }
+  };
+
+  const canManageIncomingReferral =
+    userRole === UserRole.SuperAdmin || userRole === UserRole.Admin || userRole === UserRole.Doctor;
+
+  const openAdmissionForm = (referral: Referral) => {
+    setSelectedReferral(referral);
+    setShowAdmissionForm(true);
+  };
+
+  const openDidNotArrive = (referral: Referral) => {
+    setSelectedReferral(referral);
+    setShowDidNotArrive(true);
   };
 
   const getPriorityConfig = (priority: string) => {
@@ -386,12 +450,14 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
         return { bg: 'bg-blue-500', text: 'text-blue-800', light: 'bg-blue-50', border: 'border-blue-200', icon: <CheckCircle className="w-3.5 h-3.5" /> };
       case 'Rejected':
         return { bg: 'bg-red-500', text: 'text-red-800', light: 'bg-red-50', border: 'border-red-200', icon: <XCircle className="w-3.5 h-3.5" /> };
+      case 'Patient Did Not Arrive':
+        return { bg: 'bg-amber-600', text: 'text-amber-800', light: 'bg-amber-50', border: 'border-amber-200', icon: <Clock className="w-3.5 h-3.5" /> };
       case 'Patient Admitted':
         return { bg: 'bg-emerald-500', text: 'text-emerald-800', light: 'bg-emerald-50', border: 'border-emerald-200', icon: <Baby className="w-3.5 h-3.5" /> };
       case 'Patient Discharged':
         return { bg: 'bg-slate-500', text: 'text-slate-800', light: 'bg-slate-100', border: 'border-slate-300', icon: <CheckCircle className="w-3.5 h-3.5" /> };
       case 'Patient Deceased':
-        return { bg: 'bg-purple-500', text: 'text-purple-800', light: 'bg-purple-50', border: 'border-purple-200', icon: <Heart className="w-3.5 h-3.5" /> };
+        return { bg: 'bg-sky-500', text: 'text-purple-800', light: 'bg-purple-50', border: 'border-purple-200', icon: <Heart className="w-3.5 h-3.5" /> };
       default:
         return { bg: 'bg-gray-500', text: 'text-gray-800', light: 'bg-gray-50', border: 'border-gray-200', icon: null };
     }
@@ -441,47 +507,9 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
     }
 
     const newReferralDate = parsedDate.toISOString();
-    const now = new Date().toISOString();
-    const previousReferralDate = selectedReferral.referralDate;
-    const dateUpdateStatus = {
-      timestamp: now,
-      updatedBy: userName,
-      updatedByEmail: userEmail,
-      updatedByRole: userRole,
-      status: 'Referral Date Updated',
-      notes: `Referral date changed from ${new Date(previousReferralDate).toLocaleString()} to ${new Date(newReferralDate).toLocaleString()}`
-    };
-
     setUpdatingReferralDate(true);
     try {
-      await updateDoc(doc(db, 'referrals', selectedReferral.id), {
-        referralDate: newReferralDate,
-        lastUpdatedAt: now,
-        statusUpdates: [...(selectedReferral.statusUpdates || []), dateUpdateStatus]
-      });
-
-      try {
-        await updateDoc(doc(db, 'patients', selectedReferral.patientId), {
-          releaseDate: newReferralDate,
-          lastEditedAt: now,
-          lastUpdatedBy: userRole,
-          lastUpdatedByEmail: userEmail,
-          'metadata.lastUpdatedBy': userEmail || userRole || 'unknown',
-          'metadata.lastUpdatedAt': now
-        });
-      } catch (patientSyncError) {
-        console.warn('Unable to sync patient release date after referral date update:', patientSyncError);
-      }
-
-      setSelectedReferral((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          referralDate: newReferralDate,
-          lastUpdatedAt: now,
-          statusUpdates: [...(prev.statusUpdates || []), dateUpdateStatus]
-        };
-      });
+      await updateReferralDate(selectedReferral.id, newReferralDate, { userEmail, userName, userRole });
 
       alert('Referral date updated successfully.');
     } catch (error) {
@@ -495,17 +523,17 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   // Loading state
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center">
+      <div className="min-h-screen neolink-app flex items-center justify-center">
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           className="flex flex-col items-center"
         >
           <div className="relative">
-            <div className="w-16 h-16 border-4 border-indigo-500/30 rounded-full animate-spin border-t-indigo-500" />
-            <Send className="w-6 h-6 text-indigo-400 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2" />
+            <div className="w-16 h-16 border-4 border-sky-200 rounded-full animate-spin border-t-sky-500" />
+            <Send className="w-6 h-6 text-sky-500 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2" />
           </div>
-          <p className="text-indigo-200 font-medium mt-4">Loading Referral Network...</p>
+          <p className="text-sky-700 font-medium mt-4">Loading Referral Network...</p>
         </motion.div>
       </div>
     );
@@ -566,8 +594,8 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
         onClick={() => handleViewReferral(referral)}
         className={`relative bg-white rounded-xl border transition-all cursor-pointer group ${
           isUnread
-            ? 'border-indigo-300 ring-2 ring-indigo-100 shadow-md'
-            : 'border-slate-200 hover:border-indigo-200 hover:shadow-md'
+            ? 'border-sky-300 ring-2 ring-sky-100 shadow-md'
+            : 'border-slate-200 hover:border-sky-200 hover:shadow-md'
         }`}
       >
         {/* Priority indicator bar */}
@@ -578,12 +606,12 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 ${
-                referral.patientGender === 'Male' ? 'bg-blue-100 text-blue-600' : 'bg-pink-100 text-pink-600'
+                referral.patientGender === 'Male' ? 'bg-blue-100 text-blue-600' : 'bg-sky-100 text-sky-600'
               }`}>
                 {referral.patientName.charAt(0)}
               </div>
               <div className="min-w-0">
-                <h3 className="font-semibold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">
+                <h3 className="font-semibold text-slate-900 truncate group-hover:text-sky-600 transition-colors">
                   {referral.patientName}
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -594,8 +622,8 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
             <div className="flex items-center gap-2 flex-shrink-0">
               {isUnread && (
                 <span className="flex h-2.5 w-2.5">
-                  <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-indigo-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-indigo-600" />
+                  <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-sky-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-600" />
                 </span>
               )}
               <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium ${statusConfig.light} ${statusConfig.text} ${statusConfig.border} border`}>
@@ -664,21 +692,21 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen neolink-app">
       {/* Header */}
-      <header className="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 text-white sticky top-0 z-40">
+      <header className="bg-white border-b border-sky-100 text-slate-900 sticky top-0 z-40 shadow-[0_8px_28px_-12px_rgba(14,165,233,0.16)]">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <button
                 onClick={onBack}
-                className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                className="p-2 hover:bg-sky-50 rounded-lg transition-colors text-sky-700"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
               <div>
                 <h1 className="text-xl font-bold">Referral Network</h1>
-                <p className="text-indigo-200 text-sm">{institutionName}</p>
+                <p className="text-sky-600 text-sm">{institutionName}</p>
               </div>
             </div>
 
@@ -686,15 +714,25 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
               {/* Notifications badge */}
               {stats.overall.unreadCount > 0 && (
                 <div className="relative">
-                  <Bell className="w-5 h-5 text-white/80" />
+                  <Bell className="w-5 h-5 text-sky-600" />
                   <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-[10px] font-bold flex items-center justify-center">
                     {stats.overall.unreadCount}
                   </span>
                 </div>
               )}
 
+              {(userRole === UserRole.SuperAdmin || userRole === UserRole.Admin || userRole === UserRole.Doctor) && (
+                <button
+                  onClick={toggleReferralSound}
+                  title="Play a short alarm when a new referral arrives"
+                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${referralSoundEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
+                >
+                  {referralSoundEnabled ? '🔔 Alarm on' : '🔕 Enable alarm'}
+                </button>
+              )}
+
               {/* View mode switcher */}
-              <div className="flex bg-white/10 rounded-lg p-1">
+              <div className="flex bg-sky-50 border border-sky-100 rounded-lg p-1">
                 {[
                   { mode: 'dashboard' as ViewMode, icon: BarChart3, label: 'Dashboard' },
                   { mode: 'list' as ViewMode, icon: FileText, label: 'List' },
@@ -705,8 +743,8 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                     onClick={() => setViewMode(mode)}
                     className={`px-3 py-1.5 rounded-md text-sm font-medium transition-all flex items-center gap-1.5 ${
                       viewMode === mode
-                        ? 'bg-white text-indigo-600 shadow-sm'
-                        : 'text-white/70 hover:text-white hover:bg-white/10'
+                        ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/25'
+                        : 'text-slate-600 hover:text-sky-700 hover:bg-white'
                     }`}
                     title={label}
                   >
@@ -720,13 +758,13 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
 
           {/* Tabs */}
           <div className="flex items-center gap-4 mt-4">
-            <div className="flex bg-white/10 rounded-lg p-1">
+            <div className="flex bg-sky-50 border border-sky-100 rounded-lg p-1">
               <button
                 onClick={() => setActiveTab('incoming')}
                 className={`px-4 py-2 rounded-md text-sm font-semibold transition-all flex items-center gap-2 ${
                   activeTab === 'incoming'
-                    ? 'bg-white text-indigo-600 shadow-sm'
-                    : 'text-white/80 hover:text-white'
+                    ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/25'
+                    : 'text-slate-600 hover:text-sky-700'
                 }`}
               >
                 <Download className="w-4 h-4" />
@@ -741,8 +779,8 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 onClick={() => setActiveTab('outgoing')}
                 className={`px-4 py-2 rounded-md text-sm font-semibold transition-all flex items-center gap-2 ${
                   activeTab === 'outgoing'
-                    ? 'bg-white text-indigo-600 shadow-sm'
-                    : 'text-white/80 hover:text-white'
+                    ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/25'
+                    : 'text-slate-600 hover:text-sky-700'
                 }`}
               >
                 <Send className="w-4 h-4" />
@@ -756,14 +794,14 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
             </div>
 
             {/* Quick stats */}
-            <div className="hidden lg:flex items-center gap-6 ml-auto text-white/80 text-sm">
+            <div className="hidden lg:flex items-center gap-6 ml-auto text-slate-600 text-sm">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4" />
-                <span>Avg Response: <strong className="text-white">{stats.overall.avgResponseTime}h</strong></span>
+                <span>Avg Response: <strong className="text-slate-900">{stats.overall.avgResponseTime}h</strong></span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle className="w-4 h-4" />
-                <span>Acceptance Rate: <strong className="text-white">{stats.overall.acceptanceRate}%</strong></span>
+                <span>Acceptance Rate: <strong className="text-slate-900">{stats.overall.acceptanceRate}%</strong></span>
               </div>
               {stats.incoming.critical > 0 && (
                 <div className="flex items-center gap-2 text-red-300">
@@ -793,7 +831,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 value={stats.incoming.total}
                 trend={stats.incoming.trend}
                 icon={Download}
-                color="bg-indigo-500"
+                color="bg-sky-500"
                 subtitle={`${stats.incoming.thisMonth} this month`}
               />
               <StatCard
@@ -814,7 +852,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 value={stats.outgoing.total}
                 trend={stats.outgoing.trend}
                 icon={Send}
-                color="bg-purple-500"
+                color="bg-sky-500"
                 subtitle={`${stats.outgoing.thisMonth} this month`}
               />
             </div>
@@ -831,7 +869,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                     </h2>
                     <button
                       onClick={() => setViewMode('list')}
-                      className="text-sm text-indigo-600 hover:text-indigo-800 font-medium flex items-center gap-1"
+                      className="text-sm text-sky-600 hover:text-indigo-800 font-medium flex items-center gap-1"
                     >
                       View All
                       <ChevronRight className="w-4 h-4" />
@@ -905,7 +943,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                           onClick={() => handleViewReferral(referral)}
                         >
                           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                            referral.patientGender === 'Male' ? 'bg-blue-100 text-blue-600' : 'bg-pink-100 text-pink-600'
+                            referral.patientGender === 'Male' ? 'bg-blue-100 text-blue-600' : 'bg-sky-100 text-sky-600'
                           }`}>
                             {referral.patientName.charAt(0)}
                           </div>
@@ -944,7 +982,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                     placeholder="Search patients, hospitals..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm"
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent text-sm"
                   />
                 </div>
 
@@ -952,12 +990,13 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
                   <option value="all">All Status</option>
                   <option value="Pending">Pending</option>
                   <option value="Accepted">Accepted</option>
                   <option value="Patient Admitted">Admitted</option>
+                  <option value="Patient Did Not Arrive">Did not arrive</option>
                   <option value="Rejected">Rejected</option>
                 </select>
 
@@ -965,7 +1004,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 <select
                   value={priorityFilter}
                   onChange={(e) => setPriorityFilter(e.target.value)}
-                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
                   <option value="all">All Priority</option>
                   <option value="Critical">Critical</option>
@@ -978,7 +1017,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 <select
                   value={dateFilter}
                   onChange={(e) => setDateFilter(e.target.value as DateFilterType)}
-                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
                   <option value="All Time">All Time</option>
                   <option value="Today">Today</option>
@@ -1043,6 +1082,12 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 icon={Baby}
               />
               <KanbanColumn
+                title="Did not arrive"
+                referrals={kanbanColumns.didNotArrive}
+                color="bg-amber-100 text-amber-800"
+                icon={Clock}
+              />
+              <KanbanColumn
                 title="Discharged"
                 referrals={kanbanColumns.discharged}
                 color="bg-slate-200 text-slate-700"
@@ -1077,7 +1122,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
               className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col"
             >
               {/* Modal Header */}
-              <div className="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4 flex items-center justify-between text-white">
+              <div className="bg-gradient-to-r from-sky-500 to-cyan-600 px-6 py-4 flex items-center justify-between text-white">
                 <div>
                   <h2 className="text-lg font-bold">{selectedReferral.patientName}</h2>
                   <p className="text-indigo-200 text-sm">Referral ID: {selectedReferral.id.slice(0, 8)}</p>
@@ -1169,14 +1214,21 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                     {/* Actions */}
                     {(selectedReferral.toInstitutionId === institutionId ||
                       selectedReferral.fromInstitutionId === institutionId) && (
-                      <div className="bg-indigo-50 rounded-xl p-5 border border-indigo-100">
+                      <div className="bg-sky-50 rounded-xl p-5 border border-sky-100">
                         <h3 className="font-bold text-indigo-900 mb-4 flex items-center gap-2">
-                          <Zap className="w-5 h-5 text-indigo-600" />
+                          <Zap className="w-5 h-5 text-sky-600" />
                           Actions
                         </h3>
 
-                        {selectedReferral.toInstitutionId === institutionId && selectedReferral.status === 'Pending' && (
+                        {canManageIncomingReferral && selectedReferral.toInstitutionId === institutionId && selectedReferral.status === 'Pending' && (
                           <div className="space-y-3">
+                            <button
+                              onClick={() => openAdmissionForm(selectedReferral)}
+                              className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
+                            >
+                              <Baby className="w-5 h-5" />
+                              Admit patient
+                            </button>
                             <button
                               onClick={() => handleAcceptReferral(selectedReferral)}
                               className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
@@ -1191,14 +1243,37 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                               <XCircle className="w-5 h-5" />
                               Reject
                             </button>
+                            <button
+                              onClick={() => openDidNotArrive(selectedReferral)}
+                              className="w-full py-2.5 bg-white border border-amber-300 text-amber-700 hover:bg-amber-50 rounded-xl font-semibold transition-all"
+                            >
+                              Patient did not arrive
+                            </button>
                           </div>
                         )}
 
-                        {selectedReferral.toInstitutionId === institutionId &&
-                         (selectedReferral.status === 'Accepted' || selectedReferral.status === 'Patient Admitted') && (
+                        {canManageIncomingReferral && selectedReferral.toInstitutionId === institutionId && selectedReferral.status === 'Accepted' && (
+                          <div className="space-y-3">
+                            <button
+                              onClick={() => openAdmissionForm(selectedReferral)}
+                              className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
+                            >
+                              <Baby className="w-5 h-5" />
+                              Admit patient
+                            </button>
+                            <button
+                              onClick={() => openDidNotArrive(selectedReferral)}
+                              className="w-full py-2.5 bg-white border border-amber-300 text-amber-700 hover:bg-amber-50 rounded-xl font-semibold transition-all"
+                            >
+                              Patient did not arrive
+                            </button>
+                          </div>
+                        )}
+
+                        {canManageIncomingReferral && selectedReferral.toInstitutionId === institutionId && selectedReferral.status === 'Patient Admitted' && (
                           <button
                             onClick={() => setShowStatusUpdate(true)}
-                            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
+                            className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
                           >
                             <RefreshCw className="w-5 h-5" />
                             Update Patient Status
@@ -1212,18 +1287,18 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                         )}
 
                         {selectedReferral.fromInstitutionId === institutionId && (
-                          <div className="mt-4 pt-4 border-t border-indigo-200">
+                          <div className="mt-4 pt-4 border-t border-sky-200">
                             <p className="text-xs text-indigo-700 uppercase tracking-wider font-semibold mb-2">Referral Date</p>
                             <input
                               type="datetime-local"
                               value={editedReferralDate}
                               onChange={(e) => setEditedReferralDate(e.target.value)}
-                              className="w-full px-3 py-2 bg-white border border-indigo-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              className="w-full px-3 py-2 bg-white border border-sky-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
                             />
                             <button
                               onClick={handleUpdateReferralDate}
                               disabled={updatingReferralDate || !editedReferralDate}
-                              className="w-full mt-3 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-lg text-sm font-semibold transition-all"
+                              className="w-full mt-3 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-lg text-sm font-semibold transition-all"
                             >
                               {updatingReferralDate ? 'Updating Date...' : 'Save Referral Date'}
                             </button>
@@ -1242,8 +1317,8 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                         Status History
                       </h3>
                       <div className="relative border-l-2 border-slate-200 ml-2 space-y-4 pl-5">
-                        {selectedReferral.statusUpdates.map((update, idx) => {
-                          const isLatest = idx === selectedReferral.statusUpdates.length - 1;
+                        {(selectedReferral.statusUpdates || []).map((update, idx) => {
+                          const isLatest = idx === (selectedReferral.statusUpdates || []).length - 1;
                           const config = getStatusConfig(update.status);
                           return (
                             <div key={idx} className="relative">
@@ -1270,6 +1345,42 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {showAdmissionForm && selectedReferral && (
+        <ReferralAdmissionForm
+          referral={selectedReferral}
+          institutionId={institutionId}
+          institutionName={institutionName}
+          userEmail={userEmail}
+          userRole={userRole}
+          userName={userName}
+          onClose={() => {
+            setShowAdmissionForm(false);
+            setSelectedReferral(null);
+          }}
+          onSuccess={() => {
+            setShowAdmissionForm(false);
+            setSelectedReferral(null);
+          }}
+        />
+      )}
+
+      {showDidNotArrive && selectedReferral && (
+        <ReferralDidNotArriveModal
+          referral={selectedReferral}
+          userEmail={userEmail}
+          userRole={userRole}
+          userName={userName}
+          onClose={() => {
+            setShowDidNotArrive(false);
+            setSelectedReferral(null);
+          }}
+          onSuccess={() => {
+            setShowDidNotArrive(false);
+            setSelectedReferral(null);
+          }}
+        />
+      )}
 
       {/* Status Update Modal */}
       {showStatusUpdate && selectedReferral && (

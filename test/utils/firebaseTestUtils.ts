@@ -173,6 +173,15 @@ export const testContexts = {
   }),
 
   /**
+   * Get a Data Operator context for Hospital A
+   */
+  getDataOperatorHospitalA: () => getAuthenticatedContext('operator-a-222', {
+    role: 'Data Operator',
+    institutionId: 'hospital-a',
+    email: 'operator@hospital-a.com'
+  }),
+
+  /**
    * Get an Admin context for Hospital A
    */
   getAdminHospitalA: () => getAuthenticatedContext('admin-a-789', {
@@ -235,16 +244,18 @@ export async function seedTestData(data: {
     throw new Error('Test environment not initialized. Call setupFirestoreTests first.');
   }
 
-  // Use SuperAdmin context to seed data (bypasses rules)
-  const adminContext = testEnv.authenticatedContext('seed-admin', { role: 'SuperAdmin' });
-  const db = adminContext.firestore();
-
-  for (const [collectionName, documents] of Object.entries(data)) {
-    for (const doc of documents) {
-      const { id, ...docData } = doc;
-      await db.collection(collectionName).doc(id).set(docData);
+  // Seeding is test setup, not an application operation. Use the emulator's
+  // rules-disabled context so fixtures do not depend on the order in which
+  // super-admin marker documents happen to be written.
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const [collectionName, documents] of Object.entries(data)) {
+      for (const doc of documents) {
+        const { id, ...docData } = doc;
+        await db.collection(collectionName).doc(id).set(docData);
+      }
     }
-  }
+  });
 }
 
 /**

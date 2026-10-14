@@ -202,8 +202,7 @@ export const CSP_POLICY = {
     'https://*.googleapis.com',
     'https://*.cloudfunctions.net',
     'wss://*.firebaseio.com',
-    'https://api.openai.com',
-    'https://api.deepgram.com',
+    'wss://api.elevenlabs.io',
     'https://*.supabase.co'
   ],
   'frame-src': ["'self'", 'https://*.firebaseapp.com'],

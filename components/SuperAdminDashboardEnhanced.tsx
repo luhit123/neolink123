@@ -7,21 +7,15 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   collection,
-  getDocs,
-  getDoc,
   addDoc,
   deleteDoc,
   doc,
   updateDoc,
-  query,
-  where,
-  setDoc,
   onSnapshot,
-  orderBy,
-  limit
 } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
-import { Institution, UserRole, Unit, PasswordResetRequest, Official, Patient } from '../types';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebaseConfig';
+import { Institution, UserRole, Unit, Official, Patient } from '../types';
 import { INSTITUTION_TYPES } from '../constants';
 import PatientDetailModal from './PatientDetailModal';
 import { BackgroundSaveProvider } from '../contexts/BackgroundSaveContext';
@@ -30,7 +24,6 @@ import { BackgroundSaveProvider } from '../contexts/BackgroundSaveContext';
 import AdmissionIndicationsManager from './AdmissionIndicationsManager';
 import ObservationIndicationsManager from './ObservationIndicationsManager';
 import MedicationManagementPanel from './MedicationManagementPanel';
-import SystemHealthPanel from './superadmin/SystemHealthPanel';
 import STTSettingsPanel from './superadmin/STTSettingsPanel';
 import ClinicalNoteAISettingsPanel from './superadmin/ClinicalNoteAISettingsPanel';
 import AdvancedAnalyticsDashboard from './superadmin/AdvancedAnalyticsDashboard';
@@ -39,6 +32,8 @@ import CredentialsModal from './CredentialsModal';
 import ReportsPage from './ReportsPage';
 import DataExportPage from './DataExportPage';
 import DataMigrationPanel from './DataMigrationPanel';
+
+import { sendPasswordReset } from '../services/authService';
 
 // Services
 import {
@@ -62,14 +57,7 @@ import {
   InstitutionStats,
   AuditLog
 } from '../services/superAdminService';
-// Note: generateUserID and getNextSequenceNumber are not used for officials - they generate inline
 import { generateAlphanumericPassword } from '../utils/passwordUtils';
-import {
-  getPasswordResetRequests,
-  approvePasswordResetRequest,
-  rejectPasswordResetRequest,
-  deletePasswordResetRequest
-} from '../services/passwordResetService';
 
 // Icons (using inline SVG for consistency)
 const Icons = {
@@ -256,10 +244,10 @@ const CATEGORIES: CategoryConfig[] = [
     id: 'overview',
     label: 'Dashboard',
     icon: Icons.Dashboard,
-    color: 'from-violet-500 to-purple-600',
+    color: 'from-sky-500 to-cyan-600',
     subCategories: [
-      { id: 'system-health', label: 'System Health' },
-      { id: 'quick-stats', label: 'Quick Stats' },
+      { id: 'system-health', label: 'Overview' },
+      { id: 'quick-stats', label: 'Institution Pulse' },
       { id: 'recent-activity', label: 'Recent Activity' },
       { id: 'announcements', label: 'Announcements' },
     ],
@@ -270,7 +258,7 @@ const CATEGORIES: CategoryConfig[] = [
     icon: Icons.Hospital,
     color: 'from-blue-500 to-cyan-600',
     subCategories: [
-      { id: 'manage', label: 'Manage Institutions' },
+      { id: 'manage', label: 'All Institutions' },
       { id: 'add-new', label: 'Add Institution' },
       { id: 'bed-capacity', label: 'Bed Capacity' },
       { id: 'performance', label: 'Performance' },
@@ -282,19 +270,14 @@ const CATEGORIES: CategoryConfig[] = [
     icon: Icons.Users,
     color: 'from-emerald-500 to-teal-600',
     subCategories: [
-      { id: 'all-users', label: 'All Users' },
-      { id: 'add-user', label: 'Add User' },
       { id: 'officials', label: 'Officials' },
-      { id: 'roles', label: 'Roles & Permissions' },
-      { id: 'password-reset', label: 'Password Requests' },
-      { id: 'activity', label: 'User Activity' },
     ],
   },
   {
     id: 'patients',
     label: 'Patients',
     icon: Icons.Patients,
-    color: 'from-rose-500 to-pink-600',
+    color: 'from-sky-500 to-cyan-600',
     subCategories: [
       { id: 'analytics', label: 'Patient Analytics' },
       { id: 'mortality', label: 'Mortality Analysis' },
@@ -382,18 +365,14 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   const [activeCategory, setActiveCategory] = useState<MainCategory>('overview');
   const [activeSubCategory, setActiveSubCategory] = useState<SubCategory>('system-health');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-
   // Data state
   const [systemStats, setSystemStats] = useState<SystemStats | null>(null);
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [institutionStats, setInstitutionStats] = useState<InstitutionStats[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
   const [patients, setPatients] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
-  const [passwordResetRequests, setPasswordResetRequests] = useState<PasswordResetRequest[]>([]);
   const [officials, setOfficials] = useState<Official[]>([]);
 
   // Loading states
@@ -402,30 +381,14 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
   // Form states
   const [showAddInstitution, setShowAddInstitution] = useState(false);
-  const [showAddUser, setShowAddUser] = useState(false);
   const [selectedInstitution, setSelectedInstitution] = useState<Institution | null>(null);
   const [showCredentialsModal, setShowCredentialsModal] = useState(false);
   const [createdCredentials, setCreatedCredentials] = useState({
     userName: '',
     userEmail: '',
-    userID: '',
     password: '',
     userType: '',
   });
-
-  // Add User Form State
-  const [newUserForm, setNewUserForm] = useState({
-    displayName: '',
-    email: '',
-    role: 'Doctor' as 'Admin' | 'Doctor' | 'Nurse',
-    institutionId: '',
-    userID: '',
-    password: '',
-  });
-  const [addingUser, setAddingUser] = useState(false);
-
-  // Edit User State
-  const [editingUser, setEditingUser] = useState<any | null>(null);
 
   // Officials Form State
   const [showAddOfficial, setShowAddOfficial] = useState(false);
@@ -495,14 +458,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
       setInstitutions(data);
     });
 
-    const unsubUsers = onSnapshot(collection(db, 'approved_users'), (snapshot) => {
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-      setUsers(data);
-    });
-
     const unsubOfficials = onSnapshot(collection(db, 'officials'), (snapshot) => {
       const data = snapshot.docs.map((doc) => ({
         id: doc.id,
@@ -513,7 +468,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
     return () => {
       unsubInstitutions();
-      unsubUsers();
       unsubOfficials();
     };
   }, []);
@@ -522,9 +476,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   useEffect(() => {
     if (activeCategory === 'security' && activeSubCategory === 'audit-logs') {
       loadAuditLogs();
-    }
-    if (activeCategory === 'users' && activeSubCategory === 'password-reset') {
-      loadPasswordResetRequests();
     }
     if (activeCategory === 'overview' && activeSubCategory === 'announcements') {
       loadAnnouncements();
@@ -563,15 +514,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     }
   };
 
-  const loadPasswordResetRequests = async () => {
-    try {
-      const requests = await getPasswordResetRequests();
-      setPasswordResetRequests(requests);
-    } catch (err) {
-      console.error('Error loading password reset requests:', err);
-    }
-  };
-
   const loadAnnouncements = async () => {
     try {
       const data = await getAnnouncements();
@@ -589,100 +531,44 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     setTimeout(() => setSuccess(''), 3000);
   };
 
-  // Handle Add User
-  const handleAddUser = async () => {
-    if (!newUserForm.displayName || !newUserForm.email || !newUserForm.institutionId) {
-      setError('Please fill in all required fields');
-      return;
+  const getCreateSecureUserError = (error: any): string => {
+    const code = String(error?.code || error?.details?.code || '').toLowerCase();
+    const message = String(error?.message || '').toLowerCase();
+
+    if (code.includes('already-exists') || code.includes('already_exists') || message.includes('already exists')) {
+      return 'This email is already registered in NeoLink. Every account needs a unique email address; use a different email or manage the existing account instead.';
     }
-
-    setAddingUser(true);
-    setError('');
-    try {
-      const selectedInst = institutions.find(i => i.id === newUserForm.institutionId);
-      const generatedUserID = `${newUserForm.role.toUpperCase().slice(0, 3)}-${Date.now().toString(36).toUpperCase()}`;
-      const generatedPassword = generateAlphanumericPassword(10);
-
-      // Add user to approved_users collection
-      await addDoc(collection(db, 'approved_users'), {
-        displayName: newUserForm.displayName,
-        email: newUserForm.email.toLowerCase(),
-        role: newUserForm.role,
-        institutionId: newUserForm.institutionId,
-        institutionName: selectedInst?.name || '',
-        userID: generatedUserID,
-        enabled: true,
-        createdAt: new Date().toISOString(),
-        createdBy: userEmail,
-      });
-
-      setCreatedCredentials({
-        userName: newUserForm.displayName,
-        userEmail: newUserForm.email,
-        userID: generatedUserID,
-        password: generatedPassword,
-        userType: newUserForm.role,
-      });
-      setShowCredentialsModal(true);
-
-      // Reset form
-      setNewUserForm({
-        displayName: '',
-        email: '',
-        role: 'Doctor',
-        institutionId: '',
-        userID: '',
-        password: '',
-      });
-
-      setSuccess('User added successfully!');
-      setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
-      console.error('Error adding user:', err);
-      setError('Failed to add user. Please try again.');
-    } finally {
-      setAddingUser(false);
+    if (code.includes('permission-denied') || code.includes('unauthenticated')) {
+      return 'Your SuperAdmin session has expired or does not have permission to create institutions. Sign in again and retry.';
     }
+    if (code.includes('invalid-argument')) {
+      return 'The institution or admin details are invalid. Check the email address and try again.';
+    }
+    return 'Failed to create institution and Admin account. No credentials were saved. Please try again.';
   };
 
-  // Handle Add Institution
+  // Create the institution metadata and its single shared Admin account.
   const handleAddInstitution = async () => {
-    if (!institutionForm.name.trim()) {
+    const name = institutionForm.name.trim();
+    const adminEmail = institutionForm.adminEmail.trim().toLowerCase();
+
+    if (!name) {
       setError('Institution name is required');
       return;
     }
-
-    if (!institutionForm.adminEmail.trim() || !institutionForm.adminEmail.includes('@')) {
+    if (!/^\S+@\S+\.\S+$/.test(adminEmail)) {
       setError('Valid admin email is required');
       return;
     }
 
     setAddingInstitution(true);
     setError('');
+    let institutionId: string | null = null;
 
     try {
-      // Generate UserID
-      const districtName = institutionForm.district || 'UNK';
-      const districtPrefix = districtName.replace(/[^a-zA-Z]/g, '').substring(0, 3).toUpperCase();
-      const existingUserIDs = institutions.filter(inst => inst.userID).map(inst => inst.userID!);
-      let sequenceNumber = 1;
-      existingUserIDs.forEach(id => {
-        if (id.startsWith(districtPrefix)) {
-          const num = parseInt(id.replace(districtPrefix, ''), 10);
-          if (!isNaN(num) && num >= sequenceNumber) {
-            sequenceNumber = num + 1;
-          }
-        }
-      });
-      const generatedUserID = `${districtPrefix}${String(sequenceNumber).padStart(3, '0')}`;
-      const generatedPassword = generateAlphanumericPassword(10);
-
-      // Create institution document
-      const newInstitution = {
-        name: institutionForm.name.trim(),
-        adminEmail: institutionForm.adminEmail.trim().toLowerCase(),
-        userID: generatedUserID,
-        password: generatedPassword,
+      const institutionDoc = await addDoc(collection(db, 'institutions'), {
+        name,
+        adminEmail,
         facilities: institutionForm.facilities,
         address: institutionForm.address || '',
         village: institutionForm.village || '',
@@ -693,36 +579,31 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
         institutionType: institutionForm.institutionType === 'Other'
           ? institutionForm.customInstitutionType.trim()
           : institutionForm.institutionType,
+        isActive: true,
         createdAt: new Date().toISOString(),
         createdBy: userEmail,
-      };
+      });
+      institutionId = institutionDoc.id;
 
-      const institutionDoc = await addDoc(collection(db, 'institutions'), newInstitution);
-
-      // Add admin to approved_users
-      await addDoc(collection(db, 'approved_users'), {
-        uid: '',
-        email: institutionForm.adminEmail.trim().toLowerCase(),
-        displayName: `${institutionForm.name.trim()} Admin`,
-        role: UserRole.Admin,
-        institutionId: institutionDoc.id,
-        institutionName: institutionForm.name.trim(),
-        addedBy: userEmail,
-        addedAt: new Date().toISOString(),
-        enabled: true,
+      const initialPassword = generateAlphanumericPassword(12);
+      const createSecureUser = httpsCallable(functions, 'createSecureUser');
+      await createSecureUser({
+        displayName: `${name} Admin`,
+        email: adminEmail,
+        password: initialPassword,
+        role: 'Admin',
+        institutionId,
+        institutionName: name,
+        collection: 'approved_users',
       });
 
-      // Show credentials
       setCreatedCredentials({
-        userName: `${institutionForm.name.trim()} Admin`,
-        userEmail: institutionForm.adminEmail,
-        userID: generatedUserID,
-        password: generatedPassword,
+        userName: `${name} Admin`,
+        userEmail: adminEmail,
+        password: initialPassword,
         userType: 'Institution Admin',
       });
       setShowCredentialsModal(true);
-
-      // Reset form
       setInstitutionForm({
         name: '',
         adminEmail: '',
@@ -736,80 +617,26 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
         district: '',
         state: 'Assam',
       });
-
-      setSuccess('Institution created successfully!');
+      setSuccess('Institution and shared Admin account created successfully.');
       setActiveSubCategory('manage');
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
+    } catch (err: any) {
+      if (institutionId) {
+        await deleteDoc(doc(db, 'institutions', institutionId)).catch(() => undefined);
+      }
       console.error('Error creating institution:', err);
-      setError('Failed to create institution. Please try again.');
+      setError(getCreateSecureUserError(err));
     } finally {
       setAddingInstitution(false);
     }
   };
 
-  // Handle Toggle User Status
-  const handleToggleUserStatus = async (userId: string, currentStatus: boolean) => {
-    try {
-      await updateDoc(doc(db, 'approved_users', userId), {
-        enabled: !currentStatus,
-        lastUpdatedAt: new Date().toISOString(),
-        lastUpdatedBy: userEmail,
-      });
-      setSuccess(`User ${currentStatus ? 'disabled' : 'enabled'} successfully`);
-      setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
-      console.error('Error toggling user status:', err);
-      setError('Failed to update user status');
-    }
-  };
 
-  // Handle Update User Role
-  const handleUpdateUserRole = async (userId: string, newRole: string) => {
-    try {
-      // Get the user document to find their UID
-      const userDocSnap = await getDoc(doc(db, 'approved_users', userId));
-      const userData = userDocSnap.data();
-
-      // Update approved_users collection
-      await updateDoc(doc(db, 'approved_users', userId), {
-        role: newRole,
-        lastUpdatedAt: new Date().toISOString(),
-        lastUpdatedBy: userEmail,
-      });
-
-      // Also update users collection if user has logged in (has UID)
-      if (userData?.uid) {
-        try {
-          await updateDoc(doc(db, 'users', userData.uid), {
-            role: newRole,
-            lastUpdatedAt: new Date().toISOString(),
-          });
-          console.log('✅ Also updated users collection for UID:', userData.uid);
-        } catch (err) {
-          console.log('⚠️ Could not update users collection:', err);
-        }
-      }
-
-      // Refresh users list to show updated role
-      const usersQuery = query(collection(db, 'approved_users'));
-      const usersSnapshot = await getDocs(usersQuery);
-      setUsers(usersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-
-      setSuccess(`Role updated to ${newRole} successfully! The change will take effect immediately.`);
-      setEditingUser(null);
-      setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
-      console.error('Error updating user role:', err);
-      setError('Failed to update user role');
-    }
-  };
-
-
-  // Handle Add Official
+  // Create one Official email/password account through Firebase Authentication.
   const handleAddOfficial = async () => {
-    if (!officialForm.displayName || !officialForm.email || !officialForm.designation) {
-      setError('Please fill in all required fields');
+    const email = officialForm.email.trim().toLowerCase();
+    if (!officialForm.displayName.trim() || !/^\S+@\S+\.\S+$/.test(email) || !officialForm.designation.trim()) {
+      setError('Name, valid email, and designation are required');
       return;
     }
 
@@ -817,62 +644,40 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     setError('');
 
     try {
-      // Get existing officials to generate next sequence number
-      const existingUserIDs = officials.map(o => o.userID).filter(id => id && id.startsWith('OFF'));
-
-      // Find the highest sequence number
-      let maxSeq = 0;
-      existingUserIDs.forEach(id => {
-        const numPart = parseInt(id.replace('OFF', ''), 10);
-        if (!isNaN(numPart) && numPart > maxSeq) {
-          maxSeq = numPart;
-        }
+      const initialPassword = generateAlphanumericPassword(12);
+      const createSecureUser = httpsCallable(functions, 'createSecureUser');
+      const result = await createSecureUser({
+        displayName: officialForm.displayName.trim(),
+        email,
+        password: initialPassword,
+        role: 'Official',
+        collection: 'officials',
+        metadata: {
+          designation: officialForm.designation.trim(),
+          department: officialForm.department.trim(),
+          district: officialForm.district.trim(),
+          state: officialForm.state.trim(),
+          phoneNumber: officialForm.phoneNumber.trim(),
+          canViewAllInstitutions: officialForm.canViewAllInstitutions,
+          assignedInstitutionIds: officialForm.assignedInstitutionIds,
+        },
       });
 
-      // Generate UserID: OFF001, OFF002, etc.
-      const nextSeq = maxSeq + 1;
-      const generatedUserID = `OFF${nextSeq.toString().padStart(3, '0')}`;
-      const generatedPassword = generateAlphanumericPassword();
-
-      const newOfficial: Omit<Official, 'id'> = {
-        email: officialForm.email.toLowerCase(),
-        displayName: officialForm.displayName,
-        designation: officialForm.designation,
-        department: officialForm.department || undefined,
-        district: officialForm.district || undefined,
-        state: officialForm.state || undefined,
-        phoneNumber: officialForm.phoneNumber || undefined,
-        userID: generatedUserID,
-        password: generatedPassword,
-        enabled: true,
-        canViewAllInstitutions: officialForm.canViewAllInstitutions,
-        assignedInstitutionIds: officialForm.canViewAllInstitutions ? undefined : officialForm.assignedInstitutionIds,
-        addedBy: userEmail,
-        addedAt: new Date().toISOString(),
-      };
-
-      await addDoc(collection(db, 'officials'), newOfficial);
-
-      // Log audit event
       await logAuditEvent({
         action: 'CREATE_OFFICIAL',
         performedBy: userEmail,
         targetType: 'official',
-        targetId: generatedUserID,
-        details: `Created official: ${officialForm.displayName} (${generatedUserID})`,
-      });
+        targetId: email,
+        details: `Created official account for ${officialForm.displayName.trim()}`,
+      }).catch(() => undefined);
 
-      // Show credentials modal
       setCreatedCredentials({
-        userName: officialForm.displayName,
-        userEmail: officialForm.email,
-        userID: generatedUserID,
-        password: generatedPassword,
+        userName: officialForm.displayName.trim(),
+        userEmail: email,
+        password: initialPassword,
         userType: 'Official',
       });
       setShowCredentialsModal(true);
-
-      // Reset form
       setOfficialForm({
         displayName: '',
         email: '',
@@ -885,11 +690,12 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
         assignedInstitutionIds: [],
       });
       setShowAddOfficial(false);
-      setSuccess('Official created successfully');
+      setSuccess('Official account created successfully.');
       setTimeout(() => setSuccess(''), 3000);
+      void result;
     } catch (err: any) {
       console.error('Error adding official:', err);
-      setError(err.message || 'Failed to create official');
+      setError(getCreateSecureUserError(err));
     } finally {
       setAddingOfficial(false);
     }
@@ -1008,24 +814,8 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
   // Handle Reset Official Password
   const handleResetOfficialPassword = async (official: Official) => {
-    const newPassword = generateAlphanumericPassword();
-
     try {
-      await updateDoc(doc(db, 'officials', official.id), {
-        password: newPassword,
-        updatedAt: new Date().toISOString(),
-        updatedBy: userEmail,
-      });
-
-      // Show the new password in credentials modal
-      setCreatedCredentials({
-        userName: official.displayName,
-        userEmail: official.email,
-        userID: official.userID || '',
-        password: newPassword,
-        userType: 'Official (Password Reset)',
-      });
-      setShowCredentialsModal(true);
+      await sendPasswordReset(official.email);
 
       await logAuditEvent({
         action: 'RESET_OFFICIAL_PASSWORD',
@@ -1035,7 +825,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
         details: `Reset password for official: ${official.displayName}`,
       });
 
-      setSuccess('Password reset successfully! New credentials are shown in the modal.');
+      setSuccess('A password reset email was sent to the official.');
       setTimeout(() => setSuccess(''), 5000);
     } catch (err) {
       console.error('Error resetting official password:', err);
@@ -1060,6 +850,10 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   // ============================================
 
   const currentCategory = CATEGORIES.find((c) => c.id === activeCategory);
+  const rankedInstitutionStats = useMemo(
+    () => [...institutionStats].sort((a, b) => b.activePatients - a.activePatients).slice(0, 6),
+    [institutionStats]
+  );
 
   const renderStatCard = (
     label: string,
@@ -1069,21 +863,21 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     change?: number
   ) => (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`p-6 rounded-2xl bg-gradient-to-br ${color} text-white shadow-lg`}
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)] transition-shadow hover:shadow-[0_16px_36px_-24px_rgba(15,23,42,0.55)]"
     >
-      <div className="flex items-center justify-between mb-4">
-        <div className="p-3 bg-white/20 rounded-xl">{icon}</div>
+      <div className="mb-5 flex items-center justify-between">
+        <div className="rounded-xl bg-slate-100 p-3 text-slate-600">{icon}</div>
         {change !== undefined && (
-          <span className={`text-sm font-medium ${change >= 0 ? 'text-green-200' : 'text-red-200'}`}>
+          <span className={`text-xs font-semibold ${change >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
             {change >= 0 ? '+' : ''}
             {change}%
           </span>
         )}
       </div>
-      <p className="text-3xl font-bold">{value}</p>
-      <p className="text-sm text-white/80 mt-1">{label}</p>
+      <p className="text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
+      <p className="mt-1 text-sm text-slate-500">{label}</p>
     </motion.div>
   );
 
@@ -1094,13 +888,45 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   const renderOverviewContent = () => {
     if (activeSubCategory === 'system-health') {
       return (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="space-y-8">
+          <section className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-600">System overview</p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">The whole network, at a glance</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
+                A calm operating view across every institution. Focus on capacity, patient flow, and safety signals before opening detailed tools.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={() => {
+                  setActiveCategory('institutions');
+                  setActiveSubCategory('add-new');
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+              >
+                <Icons.Plus />
+                Add institution
+              </button>
+              <button
+                onClick={() => {
+                  setActiveCategory('patients');
+                  setActiveSubCategory('search');
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+              >
+                <Icons.Search />
+                Find a patient
+              </button>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             {renderStatCard(
               'Total Patients',
               systemStats?.totalPatients || 0,
               <Icons.Patients />,
-              'from-violet-500 to-purple-600'
+              'from-sky-500 to-cyan-600'
             )}
             {renderStatCard(
               'Active Patients',
@@ -1122,68 +948,110 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
             )}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <SystemHealthPanel />
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)] xl:col-span-2">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Today</p>
+                  <h3 className="mt-1 text-lg font-semibold text-slate-900">Patient flow</h3>
+                </div>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">All institutions</span>
+              </div>
+              <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">Admissions</p>
+                  <p className="mt-2 text-2xl font-semibold text-slate-900">{systemStats?.totalAdmissionsToday || 0}</p>
+                  <p className="mt-1 text-xs text-slate-400">today</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">Discharges</p>
+                  <p className="mt-2 text-2xl font-semibold text-slate-900">{systemStats?.totalDischargesToday || 0}</p>
+                  <p className="mt-1 text-xs text-slate-400">today</p>
+                </div>
+                <div className="rounded-xl bg-amber-50 p-4">
+                  <p className="text-xs font-medium text-amber-700">Referred</p>
+                  <p className="mt-2 text-2xl font-semibold text-amber-900">{systemStats?.referredPatients || 0}</p>
+                  <p className="mt-1 text-xs text-amber-700/70">current records</p>
+                </div>
+                <button
+                  onClick={() => {
+                    setGlobalSearchFilters(prev => ({ ...prev, outcome: 'Deceased' }));
+                    setActiveCategory('patients');
+                    setActiveSubCategory('search');
+                  }}
+                  className="rounded-xl bg-rose-50 p-4 text-left transition hover:bg-rose-100"
+                >
+                  <p className="text-xs font-medium text-rose-700">Deceased</p>
+                  <p className="mt-2 text-2xl font-semibold text-rose-900">{systemStats?.deceasedPatients || 0}</p>
+                  <p className="mt-1 text-xs text-rose-700/70">open records</p>
+                </button>
+              </div>
+            </div>
 
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
-              <h3 className="text-lg font-bold text-slate-800 mb-4">Today's Activity</h3>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-4 bg-green-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-green-100 rounded-lg">
-                      <Icons.Plus />
-                    </div>
-                    <span className="font-medium text-slate-700">Admissions Today</span>
-                  </div>
-                  <span className="text-2xl font-bold text-green-600">
-                    {systemStats?.totalAdmissionsToday || 0}
-                  </span>
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Platform</p>
+                  <h3 className="mt-1 text-lg font-semibold text-slate-900">System health</h3>
                 </div>
-                <div className="flex items-center justify-between p-4 bg-blue-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-100 rounded-lg">
-                      <Icons.Check />
-                    </div>
-                    <span className="font-medium text-slate-700">Discharges Today</span>
-                  </div>
-                  <span className="text-2xl font-bold text-blue-600">
-                    {systemStats?.totalDischargesToday || 0}
-                  </span>
+                <span className={`mt-1 h-2.5 w-2.5 rounded-full ${systemHealth?.status === 'healthy' ? 'bg-emerald-500' : systemHealth?.status === 'degraded' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+              </div>
+              <div className="mt-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 text-sm">
+                  <span className="text-slate-500">Database</span>
+                  <span className="font-semibold text-slate-800">{systemHealth?.database.status || 'Checking'}</span>
                 </div>
-                <div className="flex items-center justify-between p-4 bg-purple-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-purple-100 rounded-lg">
-                      <Icons.Clinical />
-                    </div>
-                    <span className="font-medium text-slate-700">Medications in DB</span>
-                  </div>
-                  <span className="text-2xl font-bold text-purple-600">
-                    {systemStats?.totalMedications || 0}
-                  </span>
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 text-sm">
+                  <span className="text-slate-500">Authentication</span>
+                  <span className="font-semibold text-emerald-700">{systemHealth?.authentication.status || 'Checking'}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-slate-500">Last checked</span>
+                  <span className="font-medium text-slate-700">{systemHealth?.lastChecked ? new Date(systemHealth.lastChecked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 bg-green-50 rounded-xl border border-green-200">
-              <p className="text-sm text-green-600 font-medium">Discharged</p>
-              <p className="text-2xl font-bold text-green-700">{systemStats?.dischargedPatients || 0}</p>
+          <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)]">
+            <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-6 py-5 sm:flex-row sm:items-center">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Network view</p>
+                <h3 className="mt-1 text-lg font-semibold text-slate-900">Institution pulse</h3>
+              </div>
+              <button
+                onClick={() => {
+                  setActiveCategory('overview');
+                  setActiveSubCategory('quick-stats');
+                }}
+                className="text-sm font-semibold text-sky-700 hover:text-sky-800"
+              >
+                View all institutions →
+              </button>
             </div>
-            <div className="p-4 bg-red-50 rounded-xl border border-red-200">
-              <p className="text-sm text-red-600 font-medium">Deceased</p>
-              <p className="text-2xl font-bold text-red-700">{systemStats?.deceasedPatients || 0}</p>
-            </div>
-            <div className="p-4 bg-orange-50 rounded-xl border border-orange-200">
-              <p className="text-sm text-orange-600 font-medium">Referred</p>
-              <p className="text-2xl font-bold text-orange-700">{systemStats?.referredPatients || 0}</p>
-            </div>
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
-              <p className="text-sm text-slate-600 font-medium">Database Status</p>
-              <p className="text-lg font-bold text-slate-700 flex items-center gap-2">
-                <span className={`w-3 h-3 rounded-full ${systemHealth?.status === 'healthy' ? 'bg-green-500' : systemHealth?.status === 'degraded' ? 'bg-yellow-500' : 'bg-red-500'}`}></span>
-                {systemHealth?.status || 'Unknown'}
-              </p>
+            <div className="divide-y divide-slate-100">
+              {rankedInstitutionStats.length === 0 ? (
+                <div className="px-6 py-10 text-center text-sm text-slate-500">Institution metrics are loading.</div>
+              ) : rankedInstitutionStats.map((inst) => (
+                <div key={inst.institutionId} className="flex flex-col gap-4 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-800">{inst.institutionName}</p>
+                    <p className="mt-1 text-xs text-slate-500">{inst.activePatients} active · {inst.totalPatients} total patients</p>
+                  </div>
+                  <div className="flex items-center gap-5 sm:min-w-[280px] sm:justify-end">
+                    <div className="min-w-[120px]">
+                      <div className="mb-1 flex justify-between text-xs text-slate-500"><span>Bed occupancy</span><span className="font-semibold text-slate-700">{inst.bedOccupancy}%</span></div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${inst.bedOccupancy >= 90 ? 'bg-rose-500' : inst.bedOccupancy >= 75 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(Math.max(inst.bedOccupancy, 0), 100)}%` }} /></div>
+                    </div>
+                    <button
+                      onClick={() => onViewInstitutionDashboard?.(inst.institutionId, inst.institutionName)}
+                      className="whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold text-sky-700 transition hover:bg-sky-50"
+                    >
+                      Open dashboard
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -1245,7 +1113,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
             <h2 className="text-2xl font-bold text-slate-800">System Announcements</h2>
             <button
               onClick={() => {/* Show add announcement modal */ }}
-              className="px-4 py-2 bg-violet-600 text-white rounded-lg font-medium hover:bg-violet-700 transition-colors flex items-center gap-2"
+              className="px-4 py-2 bg-sky-600 text-white rounded-lg font-medium hover:bg-sky-700 transition-colors flex items-center gap-2"
             >
               <Icons.Plus />
               New Announcement
@@ -1406,6 +1274,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                 placeholder="admin@hospital.com"
                 className="w-full px-4 py-3 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
+              <p className="mt-1.5 text-xs text-slate-500">Use a unique email. This address becomes the institution Admin login and cannot already belong to another NeoLink account.</p>
             </div>
 
             {/* Institution Type */}
@@ -1575,534 +1444,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   };
 
   const renderUsersContent = () => {
-    if (activeSubCategory === 'all-users') {
-      return (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-slate-800">All Users ({users.length})</h2>
-            <button
-              onClick={() => setActiveSubCategory('add-user')}
-              className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 transition-colors flex items-center gap-2"
-            >
-              <Icons.Plus />
-              Add User
-            </button>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-slate-50 border-b border-slate-200">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">User</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Institution</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {users.slice(0, 20).map((user) => (
-                  <tr key={user.id} className="hover:bg-slate-50">
-                    <td className="px-6 py-4">
-                      <div>
-                        <p className="font-medium text-slate-800">{user.displayName || user.email}</p>
-                        <p className="text-sm text-slate-500">{user.email}</p>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2 py-1 rounded-lg text-xs font-medium ${user.role === 'Admin' ? 'bg-purple-100 text-purple-700' :
-                        user.role === 'Doctor' ? 'bg-blue-100 text-blue-700' :
-                          'bg-green-100 text-green-700'
-                        }`}>
-                        {user.role}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-slate-600">{user.institutionName || '-'}</td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2 py-1 rounded-lg text-xs font-medium ${user.enabled !== false ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                        }`}>
-                        {user.enabled !== false ? 'Active' : 'Disabled'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <button className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg">
-                        <Icons.Edit />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      );
-    }
-
-    if (activeSubCategory === 'password-reset') {
-      return (
-        <div className="space-y-6">
-          <h2 className="text-2xl font-bold text-slate-800">Password Reset Requests</h2>
-          <div className="space-y-4">
-            {passwordResetRequests.length === 0 ? (
-              <div className="text-center py-12 text-slate-500 bg-white rounded-xl border border-slate-200">
-                No pending password reset requests
-              </div>
-            ) : (
-              passwordResetRequests.map((request) => (
-                <div
-                  key={request.id}
-                  className="bg-white rounded-xl shadow-sm border border-slate-200 p-6"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-bold text-slate-800">{request.userName}</p>
-                      <p className="text-sm text-slate-500">{request.userEmail}</p>
-                      <p className="text-sm text-slate-500">
-                        Institution: {request.institutionName}
-                      </p>
-                      <p className="text-xs text-slate-400 mt-1">
-                        Requested: {new Date(request.requestedAt).toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => approvePasswordResetRequest(request.id, 'NewPass123!', userEmail)}
-                        className="px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        onClick={() => rejectPasswordResetRequest(request.id, userEmail)}
-                        className="px-4 py-2 bg-red-100 text-red-700 rounded-lg font-medium hover:bg-red-200"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    // Add User Form
-    if (activeSubCategory === 'add-user') {
-      return (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-slate-800">Add New User</h2>
-            <button
-              onClick={() => setActiveSubCategory('all-users')}
-              className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium flex items-center gap-2"
-            >
-              <Icons.ArrowLeft />
-              Back to Users
-            </button>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-lg border border-slate-200 p-8 max-w-2xl">
-            <div className="space-y-6">
-              {/* Display Name */}
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Full Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={newUserForm.displayName}
-                  onChange={(e) => setNewUserForm(prev => ({ ...prev, displayName: e.target.value }))}
-                  placeholder="Enter full name"
-                  className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                />
-              </div>
-
-              {/* Email */}
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Email Address <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="email"
-                  value={newUserForm.email}
-                  onChange={(e) => setNewUserForm(prev => ({ ...prev, email: e.target.value }))}
-                  placeholder="Enter email address"
-                  className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                />
-              </div>
-
-              {/* Role Selection */}
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Role <span className="text-red-500">*</span>
-                </label>
-                <div className="grid grid-cols-3 gap-3">
-                  {(['Admin', 'Doctor', 'Nurse'] as const).map((role) => (
-                    <button
-                      key={role}
-                      type="button"
-                      onClick={() => setNewUserForm(prev => ({ ...prev, role }))}
-                      className={`p-4 rounded-xl border-2 transition-all ${newUserForm.role === role
-                        ? role === 'Admin' ? 'border-purple-500 bg-purple-50 text-purple-700' :
-                          role === 'Doctor' ? 'border-blue-500 bg-blue-50 text-blue-700' :
-                            'border-green-500 bg-green-50 text-green-700'
-                        : 'border-slate-200 hover:border-slate-300 text-slate-600'
-                        }`}
-                    >
-                      <div className="text-center">
-                        <div className={`w-10 h-10 mx-auto mb-2 rounded-full flex items-center justify-center ${role === 'Admin' ? 'bg-purple-100' :
-                          role === 'Doctor' ? 'bg-blue-100' : 'bg-green-100'
-                          }`}>
-                          {role === 'Admin' ? <Icons.Shield /> :
-                            role === 'Doctor' ? <Icons.Users /> : <Icons.Heart />}
-                        </div>
-                        <span className="font-semibold">{role}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Institution Selection */}
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Institution <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={newUserForm.institutionId}
-                  onChange={(e) => setNewUserForm(prev => ({ ...prev, institutionId: e.target.value }))}
-                  className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                >
-                  <option value="">Select an institution</option>
-                  {institutions.map((inst) => (
-                    <option key={inst.id} value={inst.id}>{inst.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Role Permissions Info */}
-              <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-                <h4 className="font-semibold text-slate-700 mb-2">Role Permissions</h4>
-                <div className="text-sm text-slate-600 space-y-1">
-                  {newUserForm.role === 'Admin' && (
-                    <>
-                      <p>• Full access to institution dashboard</p>
-                      <p>• Can manage doctors and nurses</p>
-                      <p>• Can view all patient records</p>
-                      <p>• Can generate reports</p>
-                    </>
-                  )}
-                  {newUserForm.role === 'Doctor' && (
-                    <>
-                      <p>• Can view and edit patient records</p>
-                      <p>• Can add clinical notes</p>
-                      <p>• Can update patient status</p>
-                      <p>• Can refer patients</p>
-                    </>
-                  )}
-                  {newUserForm.role === 'Nurse' && (
-                    <>
-                      <p>• Can view patient records</p>
-                      <p>• Can add vital signs and observations</p>
-                      <p>• Can update patient notes</p>
-                      <p>• Limited edit permissions</p>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Submit Button */}
-              <button
-                onClick={handleAddUser}
-                disabled={addingUser || !newUserForm.displayName || !newUserForm.email || !newUserForm.institutionId}
-                className="w-full py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-xl font-bold text-lg hover:from-emerald-600 hover:to-teal-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {addingUser ? (
-                  <>
-                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    Creating User...
-                  </>
-                ) : (
-                  <>
-                    <Icons.Plus />
-                    Create User
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    // Roles & Permissions
-    if (activeSubCategory === 'roles') {
-      const roleGroups = {
-        Admin: users.filter(u => u.role === 'Admin'),
-        Doctor: users.filter(u => u.role === 'Doctor'),
-        Nurse: users.filter(u => u.role === 'Nurse'),
-      };
-
-      return (
-        <div className="space-y-6">
-          <h2 className="text-2xl font-bold text-slate-800">Roles & Permissions Management</h2>
-
-          {/* Role Overview Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {Object.entries(roleGroups).map(([role, roleUsers]) => (
-              <div
-                key={role}
-                className={`bg-white rounded-2xl shadow-lg border-2 p-6 ${role === 'Admin' ? 'border-purple-200' :
-                  role === 'Doctor' ? 'border-blue-200' : 'border-green-200'
-                  }`}
-              >
-                <div className="flex items-center gap-3 mb-4">
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${role === 'Admin' ? 'bg-purple-100 text-purple-600' :
-                    role === 'Doctor' ? 'bg-blue-100 text-blue-600' : 'bg-green-100 text-green-600'
-                    }`}>
-                    {role === 'Admin' ? <Icons.Shield /> :
-                      role === 'Doctor' ? <Icons.Users /> : <Icons.Heart />}
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-800">{role}s</h3>
-                    <p className="text-sm text-slate-500">{roleUsers.length} users</p>
-                  </div>
-                </div>
-
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {roleUsers.slice(0, 10).map(user => (
-                    <div key={user.id} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-slate-700 text-sm truncate">{user.displayName || user.email}</p>
-                        <p className="text-xs text-slate-500 truncate">{user.institutionName}</p>
-                      </div>
-                      <button
-                        onClick={() => setEditingUser(user)}
-                        className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded"
-                      >
-                        <Icons.Edit />
-                      </button>
-                    </div>
-                  ))}
-                  {roleUsers.length > 10 && (
-                    <p className="text-xs text-slate-400 text-center pt-2">+{roleUsers.length - 10} more</p>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Permissions Matrix */}
-          <div className="bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50">
-              <h3 className="font-bold text-slate-800">Permissions Matrix</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600">Permission</th>
-                    <th className="px-6 py-3 text-center text-xs font-semibold text-purple-600">Admin</th>
-                    <th className="px-6 py-3 text-center text-xs font-semibold text-blue-600">Doctor</th>
-                    <th className="px-6 py-3 text-center text-xs font-semibold text-green-600">Nurse</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {[
-                    { name: 'View Patients', admin: true, doctor: true, nurse: true },
-                    { name: 'Add Patients', admin: true, doctor: true, nurse: false },
-                    { name: 'Edit Patients', admin: true, doctor: true, nurse: false },
-                    { name: 'Delete Patients', admin: true, doctor: false, nurse: false },
-                    { name: 'View Clinical Notes', admin: true, doctor: true, nurse: true },
-                    { name: 'Add Clinical Notes', admin: true, doctor: true, nurse: true },
-                    { name: 'Update Patient Status', admin: true, doctor: true, nurse: true },
-                    { name: 'Discharge Patients', admin: true, doctor: true, nurse: false },
-                    { name: 'Refer Patients', admin: true, doctor: true, nurse: true },
-                    { name: 'Generate Reports', admin: true, doctor: true, nurse: true },
-                    { name: 'Manage Users', admin: true, doctor: false, nurse: false },
-                    { name: 'View Analytics', admin: true, doctor: true, nurse: false },
-                    { name: 'Access AI Reports', admin: true, doctor: true, nurse: true },
-                  ].map((perm) => (
-                    <tr key={perm.name} className="hover:bg-slate-50">
-                      <td className="px-6 py-3 text-sm font-medium text-slate-700">{perm.name}</td>
-                      <td className="px-6 py-3 text-center">
-                        {perm.admin ? (
-                          <span className="inline-flex items-center justify-center w-6 h-6 bg-green-100 text-green-600 rounded-full">✓</span>
-                        ) : (
-                          <span className="inline-flex items-center justify-center w-6 h-6 bg-red-100 text-red-600 rounded-full">✗</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-3 text-center">
-                        {perm.doctor ? (
-                          <span className="inline-flex items-center justify-center w-6 h-6 bg-green-100 text-green-600 rounded-full">✓</span>
-                        ) : (
-                          <span className="inline-flex items-center justify-center w-6 h-6 bg-red-100 text-red-600 rounded-full">✗</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-3 text-center">
-                        {perm.nurse ? (
-                          <span className="inline-flex items-center justify-center w-6 h-6 bg-green-100 text-green-600 rounded-full">✓</span>
-                        ) : (
-                          <span className="inline-flex items-center justify-center w-6 h-6 bg-red-100 text-red-600 rounded-full">✗</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Edit User Role Modal */}
-          {editingUser && (
-            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-              <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
-                <h3 className="text-xl font-bold text-slate-800 mb-4">Edit User Role</h3>
-                <div className="mb-4">
-                  <p className="font-medium text-slate-700">{editingUser.displayName || editingUser.email}</p>
-                  <p className="text-sm text-slate-500">{editingUser.email}</p>
-                </div>
-
-                <div className="space-y-3 mb-6">
-                  <label className="block text-sm font-semibold text-slate-700">Select New Role</label>
-                  {(['Admin', 'Doctor', 'Nurse'] as const).map((role) => (
-                    <button
-                      key={role}
-                      onClick={() => handleUpdateUserRole(editingUser.id, role)}
-                      className={`w-full p-3 rounded-xl border-2 text-left flex items-center gap-3 transition-all ${editingUser.role === role
-                        ? 'border-emerald-500 bg-emerald-50'
-                        : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                    >
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center ${role === 'Admin' ? 'bg-purple-100 text-purple-600' :
-                        role === 'Doctor' ? 'bg-blue-100 text-blue-600' : 'bg-green-100 text-green-600'
-                        }`}>
-                        {role === 'Admin' ? <Icons.Shield /> :
-                          role === 'Doctor' ? <Icons.Users /> : <Icons.Heart />}
-                      </div>
-                      <span className="font-medium">{role}</span>
-                      {editingUser.role === role && <span className="ml-auto text-emerald-600 text-sm font-medium">Current</span>}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setEditingUser(null)}
-                    className="flex-1 py-2 border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={() => handleToggleUserStatus(editingUser.id, editingUser.enabled !== false)}
-                    className={`flex-1 py-2 rounded-lg font-medium ${editingUser.enabled !== false
-                      ? 'bg-red-100 text-red-700 hover:bg-red-200'
-                      : 'bg-green-100 text-green-700 hover:bg-green-200'
-                      }`}
-                  >
-                    {editingUser.enabled !== false ? 'Disable User' : 'Enable User'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    // User Activity
-    if (activeSubCategory === 'activity') {
-      const recentUsers = [...users].sort((a, b) => {
-        const dateA = new Date(a.lastLoginAt || a.createdAt || 0);
-        const dateB = new Date(b.lastLoginAt || b.createdAt || 0);
-        return dateB.getTime() - dateA.getTime();
-      });
-
-      return (
-        <div className="space-y-6">
-          <h2 className="text-2xl font-bold text-slate-800">User Activity</h2>
-
-          {/* Activity Summary */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
-              <p className="text-3xl font-bold text-emerald-600">{users.filter(u => u.enabled !== false).length}</p>
-              <p className="text-sm text-slate-500">Active Users</p>
-            </div>
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
-              <p className="text-3xl font-bold text-red-600">{users.filter(u => u.enabled === false).length}</p>
-              <p className="text-sm text-slate-500">Disabled Users</p>
-            </div>
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
-              <p className="text-3xl font-bold text-blue-600">
-                {users.filter(u => {
-                  const created = new Date(u.createdAt);
-                  const weekAgo = new Date();
-                  weekAgo.setDate(weekAgo.getDate() - 7);
-                  return created > weekAgo;
-                }).length}
-              </p>
-              <p className="text-sm text-slate-500">New This Week</p>
-            </div>
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
-              <p className="text-3xl font-bold text-slate-600">{institutions.length}</p>
-              <p className="text-sm text-slate-500">Institutions</p>
-            </div>
-          </div>
-
-          {/* Recent Activity Table */}
-          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50">
-              <h3 className="font-bold text-slate-800">Recent User Activity</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-slate-50 border-b border-slate-200">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600">User</th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600">Role</th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600">Institution</th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600">Created</th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {recentUsers.slice(0, 25).map((user) => (
-                    <tr key={user.id} className="hover:bg-slate-50">
-                      <td className="px-6 py-4">
-                        <div>
-                          <p className="font-medium text-slate-800">{user.displayName || 'N/A'}</p>
-                          <p className="text-sm text-slate-500">{user.email}</p>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded-lg text-xs font-medium ${user.role === 'Admin' ? 'bg-purple-100 text-purple-700' :
-                          user.role === 'Doctor' ? 'bg-blue-100 text-blue-700' :
-                            'bg-green-100 text-green-700'
-                          }`}>
-                          {user.role}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-slate-600 text-sm">{user.institutionName || '-'}</td>
-                      <td className="px-6 py-4 text-slate-600 text-sm">
-                        {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '-'}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded-lg text-xs font-medium ${user.enabled !== false ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                          }`}>
-                          {user.enabled !== false ? 'Active' : 'Disabled'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    // Officials Management
     if (activeSubCategory === 'officials') {
       return (
         <div className="space-y-6">
@@ -2113,7 +1454,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
             </div>
             <button
               onClick={() => setShowAddOfficial(true)}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2"
+              className="px-4 py-2 bg-sky-600 text-white rounded-lg font-medium hover:bg-sky-700 transition-colors flex items-center gap-2"
             >
               <Icons.Plus />
               Add Official
@@ -2123,7 +1464,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
           {/* Stats Row */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
-              <p className="text-3xl font-bold text-indigo-600">{officials.length}</p>
+              <p className="text-3xl font-bold text-sky-600">{officials.length}</p>
               <p className="text-sm text-slate-500">Total Officials</p>
             </div>
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
@@ -2147,7 +1488,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Official</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Designation</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">UserID</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Access</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Status</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Actions</th>
@@ -2156,7 +1496,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
               <tbody className="divide-y divide-slate-100">
                 {officials.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-6 py-12 text-center text-slate-500">
+                    <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
                       No officials added yet. Click "Add Official" to create one.
                     </td>
                   </tr>
@@ -2176,11 +1516,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                             <p className="text-xs text-slate-400">{official.department}</p>
                           )}
                         </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className="font-mono text-sm bg-slate-100 px-2 py-1 rounded text-slate-700">
-                          {official.userID}
-                        </span>
                       </td>
                       <td className="px-6 py-4">
                         {official.canViewAllInstitutions ? (
@@ -2262,9 +1597,9 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                 animate={{ opacity: 1, scale: 1 }}
                 className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
               >
-                <div className="p-6 border-b border-slate-200 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded-t-2xl">
+                <div className="p-6 border-b border-slate-200 bg-gradient-to-r from-sky-500 to-cyan-600 text-white rounded-t-2xl">
                   <h3 className="text-xl font-bold">Add New Official</h3>
-                  <p className="text-indigo-100 text-sm mt-1">Create a government health official with view-only access</p>
+                  <p className="text-sky-100 text-sm mt-1">Create a government health official with view-only access</p>
                 </div>
 
                 <div className="p-6 space-y-5">
@@ -2278,7 +1613,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                       value={officialForm.displayName}
                       onChange={(e) => setOfficialForm(prev => ({ ...prev, displayName: e.target.value }))}
                       placeholder="e.g., Dr. John Smith"
-                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                     />
                   </div>
 
@@ -2292,8 +1627,9 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                       value={officialForm.email}
                       onChange={(e) => setOfficialForm(prev => ({ ...prev, email: e.target.value }))}
                       placeholder="official@health.gov.in"
-                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                     />
+                    <p className="mt-1.5 text-xs text-slate-500">Use an email that is not already used by another NeoLink account.</p>
                   </div>
 
                   {/* Designation */}
@@ -2304,7 +1640,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                     <select
                       value={officialForm.designation}
                       onChange={(e) => setOfficialForm(prev => ({ ...prev, designation: e.target.value }))}
-                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white"
+                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white"
                     >
                       <option value="" className="text-slate-400">Select Designation</option>
                       <option value="Director of Medical Education">Director of Medical Education</option>
@@ -2332,7 +1668,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                         value={officialForm.department}
                         onChange={(e) => setOfficialForm(prev => ({ ...prev, department: e.target.value }))}
                         placeholder="e.g., NHM, Health Department"
-                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                       />
                     </div>
 
@@ -2344,7 +1680,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                         value={officialForm.phoneNumber}
                         onChange={(e) => setOfficialForm(prev => ({ ...prev, phoneNumber: e.target.value }))}
                         placeholder="+91 9876543210"
-                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                       />
                     </div>
                   </div>
@@ -2358,7 +1694,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                         value={officialForm.district}
                         onChange={(e) => setOfficialForm(prev => ({ ...prev, district: e.target.value }))}
                         placeholder="e.g., Kathmandu"
-                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                       />
                     </div>
 
@@ -2370,7 +1706,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                         value={officialForm.state}
                         onChange={(e) => setOfficialForm(prev => ({ ...prev, state: e.target.value }))}
                         placeholder="e.g., Bagmati"
-                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                       />
                     </div>
                   </div>
@@ -2384,7 +1720,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                           type="radio"
                           checked={officialForm.canViewAllInstitutions}
                           onChange={() => setOfficialForm(prev => ({ ...prev, canViewAllInstitutions: true }))}
-                          className="w-5 h-5 text-indigo-600"
+                          className="w-5 h-5 text-sky-600"
                         />
                         <div>
                           <p className="font-medium text-slate-800">All Institutions</p>
@@ -2396,7 +1732,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                           type="radio"
                           checked={!officialForm.canViewAllInstitutions}
                           onChange={() => setOfficialForm(prev => ({ ...prev, canViewAllInstitutions: false }))}
-                          className="w-5 h-5 text-indigo-600"
+                          className="w-5 h-5 text-sky-600"
                         />
                         <div>
                           <p className="font-medium text-slate-800">Specific Institutions Only</p>
@@ -2430,7 +1766,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                                     }));
                                   }
                                 }}
-                                className="w-4 h-4 text-indigo-600 rounded"
+                                className="w-4 h-4 text-sky-600 rounded"
                               />
                               <span className="text-sm text-slate-700">{inst.name}</span>
                             </label>
@@ -2441,16 +1777,16 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                   </div>
 
                   {/* Info Box */}
-                  <div className="bg-indigo-50 rounded-xl p-4 border border-indigo-100">
+                  <div className="bg-sky-50 rounded-xl p-4 border border-sky-100">
                     <div className="flex items-start gap-3">
-                      <div className="p-2 bg-indigo-100 rounded-lg">
+                      <div className="p-2 bg-sky-100 rounded-lg">
                         <Icons.Key />
                       </div>
                       <div>
-                        <p className="font-medium text-indigo-800">Login Credentials</p>
-                        <p className="text-sm text-indigo-600 mt-1">
-                          A unique UserID and password will be automatically generated after creation.
-                          Make sure to share these credentials securely with the official.
+                        <p className="font-medium text-sky-800">Login Credentials</p>
+                        <p className="text-sm text-sky-600 mt-1">
+                          A one-time email/password credential will be shown after creation.
+                          Share it only through a secure channel.
                         </p>
                       </div>
                     </div>
@@ -2480,7 +1816,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                   <button
                     onClick={handleAddOfficial}
                     disabled={addingOfficial || !officialForm.displayName || !officialForm.email || !officialForm.designation}
-                    className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl font-medium hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                    className="px-6 py-2.5 bg-sky-600 text-white rounded-xl font-medium hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                   >
                     {addingOfficial ? (
                       <>
@@ -2507,9 +1843,9 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                 animate={{ opacity: 1, scale: 1 }}
                 className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
               >
-                <div className="p-6 border-b border-slate-200 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-t-2xl">
+                <div className="p-6 border-b border-slate-200 bg-gradient-to-r from-sky-500 to-cyan-600 rounded-t-2xl">
                   <h3 className="text-xl font-bold text-white">Edit Official</h3>
-                  <p className="text-indigo-100 text-sm mt-1">{editingOfficial.email}</p>
+                  <p className="text-sky-100 text-sm mt-1">{editingOfficial.email}</p>
                 </div>
 
                 <div className="p-6 space-y-5">
@@ -2520,7 +1856,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                       type="text"
                       value={officialForm.displayName}
                       onChange={(e) => setOfficialForm(prev => ({ ...prev, displayName: e.target.value }))}
-                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                     />
                   </div>
 
@@ -2530,7 +1866,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                     <select
                       value={officialForm.designation}
                       onChange={(e) => setOfficialForm(prev => ({ ...prev, designation: e.target.value }))}
-                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white"
+                      className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white"
                     >
                       <option value="" className="text-slate-400">Select Designation</option>
                       <option value="Director of Medical Education">Director of Medical Education</option>
@@ -2556,7 +1892,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                         type="text"
                         value={officialForm.department}
                         onChange={(e) => setOfficialForm(prev => ({ ...prev, department: e.target.value }))}
-                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                       />
                     </div>
                     <div>
@@ -2565,7 +1901,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                         type="tel"
                         value={officialForm.phoneNumber}
                         onChange={(e) => setOfficialForm(prev => ({ ...prev, phoneNumber: e.target.value }))}
-                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 bg-white placeholder-slate-400"
+                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-sky-500 text-slate-900 bg-white placeholder-slate-400"
                       />
                     </div>
                   </div>
@@ -2579,7 +1915,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                           type="radio"
                           checked={officialForm.canViewAllInstitutions}
                           onChange={() => setOfficialForm(prev => ({ ...prev, canViewAllInstitutions: true }))}
-                          className="w-5 h-5 text-indigo-600"
+                          className="w-5 h-5 text-sky-600"
                         />
                         <div>
                           <p className="font-medium text-slate-800">All Institutions</p>
@@ -2591,7 +1927,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                           type="radio"
                           checked={!officialForm.canViewAllInstitutions}
                           onChange={() => setOfficialForm(prev => ({ ...prev, canViewAllInstitutions: false }))}
-                          className="w-5 h-5 text-indigo-600"
+                          className="w-5 h-5 text-sky-600"
                         />
                         <div>
                           <p className="font-medium text-slate-800">Specific Institutions Only</p>
@@ -2624,7 +1960,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                                     }));
                                   }
                                 }}
-                                className="w-4 h-4 text-indigo-600 rounded"
+                                className="w-4 h-4 text-sky-600 rounded"
                               />
                               <span className="text-sm text-slate-700">{inst.name}</span>
                             </label>
@@ -2634,14 +1970,8 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                     )}
                   </div>
 
-                  {/* Credentials Info */}
-                  <div className="bg-slate-100 rounded-xl p-4">
-                    <p className="text-sm text-slate-600">
-                      <strong>UserID:</strong> <span className="font-mono">{editingOfficial.userID}</span>
-                    </p>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Password can be reset from the Password Requests section if needed.
-                    </p>
+                  <div className="bg-slate-100 rounded-xl p-4 text-sm text-slate-600">
+                    Password reset is sent to the official&apos;s email address.
                   </div>
                 </div>
 
@@ -2666,7 +1996,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                     </button>
                     <button
                       onClick={handleUpdateOfficial}
-                      className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl font-medium hover:bg-indigo-700"
+                      className="px-6 py-2.5 bg-sky-600 text-white rounded-xl font-medium hover:bg-sky-700"
                     >
                       Save Changes
                     </button>
@@ -2821,7 +2151,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                       <td className="px-6 py-4 text-slate-600">{patient.institutionName || 'Unknown'}</td>
                       <td className="px-6 py-4">
                         <span className={`px-2 py-1 rounded-lg text-xs font-medium ${patient.unit === Unit.NICU ? 'bg-sky-100 text-sky-700' :
-                          patient.unit === Unit.PICU ? 'bg-violet-100 text-violet-700' :
+                          patient.unit === Unit.PICU ? 'bg-sky-100 text-sky-700' :
                             'bg-emerald-100 text-emerald-700'
                           }`}>
                           {patient.unit}
@@ -3095,29 +2425,30 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex">
+    <div className="min-h-screen neolink-app text-slate-900">
       {/* Sidebar */}
       <aside
-        className={`${sidebarCollapsed ? 'w-20' : 'w-72'
-          } bg-slate-900 text-white flex flex-col transition-all duration-300 fixed h-full z-40`}
+        className={`${sidebarCollapsed ? 'w-20' : 'w-64'
+          } fixed z-40 flex h-full flex-col bg-[#0b1220] text-white transition-all duration-300`}
       >
         {/* Logo */}
-        <div className="p-6 border-b border-slate-700">
+        <div className="border-b border-white/10 p-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-to-br from-violet-500 to-purple-600 rounded-xl flex items-center justify-center">
-              <span className="text-xl font-bold">N</span>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 ring-1 ring-violet-300/20">
+              <span className="text-lg font-semibold text-sky-200">N</span>
             </div>
             {!sidebarCollapsed && (
               <div>
-                <h1 className="font-bold text-lg">NeoLink</h1>
-                <p className="text-xs text-slate-400">Super Admin</p>
+                <h1 className="text-base font-semibold tracking-tight">NeoLink</h1>
+                <p className="mt-0.5 text-xs text-slate-400">System control centre</p>
               </div>
             )}
           </div>
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+          {!sidebarCollapsed && <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace</p>}
           {CATEGORIES.map((category) => {
             const Icon = category.icon;
             const isActive = activeCategory === category.id;
@@ -3126,9 +2457,9 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
               <div key={category.id}>
                 <button
                   onClick={() => handleCategoryChange(category.id)}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${isActive
-                    ? `bg-gradient-to-r ${category.color} text-white shadow-lg`
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${isActive
+                    ? 'bg-white/10 text-white ring-1 ring-white/10'
+                    : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
                     }`}
                 >
                   <Icon />
@@ -3142,14 +2473,14 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
                 {/* Sub-categories */}
                 {!sidebarCollapsed && isActive && (
-                  <div className="mt-2 ml-4 space-y-1">
+                  <div className="ml-4 mt-1 space-y-0.5 border-l border-white/10 pl-3">
                     {category.subCategories.map((sub) => (
                       <button
                         key={sub.id}
                         onClick={() => setActiveSubCategory(sub.id)}
-                        className={`w-full text-left px-4 py-2 rounded-lg text-sm transition-colors ${activeSubCategory === sub.id
-                          ? 'bg-slate-700 text-white'
-                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                        className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${activeSubCategory === sub.id
+                          ? 'bg-sky-500/15 font-semibold text-sky-100'
+                          : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
                           }`}
                       >
                         {sub.label}
@@ -3163,17 +2494,17 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
         </nav>
 
         {/* Bottom Actions */}
-        <div className="p-4 border-t border-slate-700">
+        <div className="border-t border-white/10 p-3">
           <button
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+            className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
-            {sidebarCollapsed ? <Icons.ChevronRight /> : <Icons.ChevronRight />}
+            {sidebarCollapsed ? <Icons.ChevronRight /> : <Icons.ChevronLeft />}
             {!sidebarCollapsed && <span>Collapse</span>}
           </button>
           <button
             onClick={onBack}
-            className="w-full mt-2 flex items-center justify-center gap-2 px-4 py-2 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg transition-colors"
+            className="mt-1 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-rose-300 transition-colors hover:bg-rose-500/10"
           >
             <Icons.X />
             {!sidebarCollapsed && <span>Exit Admin</span>}
@@ -3183,55 +2514,41 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
 
       {/* Main Content */}
       <main
-        className={`flex-1 ${sidebarCollapsed ? 'ml-20' : 'ml-72'} transition-all duration-300`}
+        className={`${sidebarCollapsed ? 'ml-20' : 'ml-64'} min-h-screen transition-all duration-300`}
       >
         {/* Top Bar */}
-        <header className="bg-white border-b border-slate-200 px-8 py-4 sticky top-0 z-30">
-          <div className="flex items-center justify-between">
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-6 py-4 backdrop-blur-xl lg:px-10">
+          <div className="flex items-center justify-between gap-6">
             <div>
-              <h1 className="text-2xl font-bold text-slate-800">{currentCategory?.label}</h1>
-              <p className="text-sm text-slate-500">
-                Welcome back, {userEmail}
-              </p>
-            </div>
-            <div className="flex items-center gap-4">
-              {/* Search */}
-              <div className="relative">
-                <Icons.Search />
-                <input
-                  type="text"
-                  placeholder="Search..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10 pr-4 py-2 bg-slate-100 border-0 rounded-xl w-64 focus:outline-none focus:ring-2 focus:ring-violet-500"
-                />
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
+                <span>SuperAdmin</span>
+                <span>/</span>
+                <span>{currentCategory?.label}</span>
               </div>
-
+              <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-950">{currentCategory?.label}</h1>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="hidden rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:block">
+                Full network access
+              </div>
+              <span className="hidden max-w-[220px] truncate text-xs text-slate-500 lg:block">{userEmail}</span>
               {/* Refresh */}
               <button
                 onClick={refreshData}
                 disabled={refreshing}
-                className={`p-2 rounded-xl hover:bg-slate-100 transition-colors ${refreshing ? 'animate-spin' : ''
+                aria-label="Refresh dashboard data"
+                className={`inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 ${refreshing ? 'animate-pulse' : ''
                   }`}
               >
                 <Icons.Refresh />
-              </button>
-
-              {/* Notifications */}
-              <button className="p-2 rounded-xl hover:bg-slate-100 transition-colors relative">
-                <Icons.Bell />
-                {passwordResetRequests.length > 0 && (
-                  <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
-                    {passwordResetRequests.length}
-                  </span>
-                )}
+                <span className="hidden sm:inline">Refresh</span>
               </button>
             </div>
           </div>
         </header>
 
         {/* Content Area */}
-        <div className="p-8">
+        <div className="mx-auto max-w-[1600px] p-6 lg:p-10">
           {/* Alerts */}
           <AnimatePresence>
             {error && (
@@ -3274,7 +2591,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
           onClose={() => setShowCredentialsModal(false)}
           userName={createdCredentials.userName}
           userEmail={createdCredentials.userEmail}
-          userID={createdCredentials.userID}
           password={createdCredentials.password}
           userType={createdCredentials.userType}
         />
@@ -3474,7 +2790,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                       />
                     </div>
                     {/* PICU */}
-                    <div className="flex items-center gap-2 p-3 bg-violet-50 rounded-lg">
+                    <div className="flex items-center gap-2 p-3 bg-sky-50 rounded-lg">
                       <label className="text-sm text-slate-700 font-medium flex-1">PICU</label>
                       <input
                         type="number"

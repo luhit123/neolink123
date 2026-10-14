@@ -10,6 +10,34 @@ interface LoginProps {
 
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/;
 
+/** High-contrast checkbox: white box, black border, black tick (easy to see on tablets). */
+const ContrastCheckbox: React.FC<{
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  className?: string;
+}> = ({ checked, onChange, disabled, className = '' }) => (
+  <span className={`relative inline-flex shrink-0 ${className}`}>
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+      disabled={disabled}
+      className="peer sr-only"
+    />
+    <span
+      aria-hidden="true"
+      className="flex h-6 w-6 items-center justify-center rounded-md border-2 border-slate-900 bg-white peer-focus-visible:ring-2 peer-focus-visible:ring-sky-500 peer-focus-visible:ring-offset-2 peer-disabled:opacity-50"
+    >
+      {checked && (
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="#0f172a" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      )}
+    </span>
+  </span>
+);
+
 const Login: React.FC<LoginProps> = ({ initialError }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -130,7 +158,6 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
               spellCheck={false}
               disabled={loading}
               className="w-full rounded-xl border border-sky-200 bg-sky-50/40 px-4 py-3 text-slate-900 outline-none transition focus:border-sky-400 focus:bg-white focus:ring-2 focus:ring-sky-400/20 disabled:opacity-60"
-              placeholder="name@institution.org"
               required
             />
           </div>
@@ -146,7 +173,6 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
                 autoComplete="current-password"
                 disabled={loading}
                 className="w-full rounded-xl border border-sky-200 bg-sky-50/40 px-4 py-3 pr-20 text-slate-900 outline-none transition focus:border-sky-400 focus:bg-white focus:ring-2 focus:ring-sky-400/20 disabled:opacity-60"
-                placeholder="Password"
                 required
               />
               <button
@@ -162,7 +188,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
 
           <div className="flex items-center justify-between text-sm">
             <label className="flex items-center gap-2 text-slate-600" title="Stay signed in on this device. Leave unchecked on shared computers.">
-              <input type="checkbox" checked={rememberEmail} onChange={(event) => setRememberEmail(event.target.checked)} disabled={loading} className="accent-sky-500" />
+              <ContrastCheckbox checked={rememberEmail} onChange={setRememberEmail} disabled={loading} />
               Remember me on this device
             </label>
             <button type="button" onClick={() => { setShowReset(true); setResetSent(false); setResetError(''); }} className="font-medium text-sky-600 hover:text-sky-700">
@@ -171,7 +197,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
           </div>
 
           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm leading-relaxed transition focus-within:ring-2 focus-within:ring-sky-300 ${privacyAccepted ? 'border-emerald-300 bg-emerald-50/70 text-slate-800' : 'border-slate-300 bg-slate-50 text-slate-800 hover:border-sky-300'}`}>
-            <input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} disabled={loading} className="mt-1 h-4 w-4 shrink-0 accent-sky-600" />
+            <ContrastCheckbox checked={privacyAccepted} onChange={setPrivacyAccepted} disabled={loading} className="mt-0.5" />
             <span>
               <span className="mb-0.5 block text-xs font-bold uppercase tracking-wide text-slate-900">Required consent</span>
               I accept the <button type="button" onClick={() => setShowPrivacyModal(true)} className="font-bold text-sky-800 underline decoration-sky-300 underline-offset-2 hover:text-sky-950">Privacy Policy</button> and DPDP data-processing terms.
@@ -179,7 +205,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
           </label>
 
           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm leading-relaxed transition focus-within:ring-2 focus-within:ring-sky-300 ${aiConsentAccepted ? 'border-sky-300 bg-sky-50 text-slate-800' : 'border-slate-300 bg-slate-50 text-slate-800 hover:border-sky-300'}`}>
-            <input type="checkbox" checked={aiConsentAccepted} onChange={(event) => setAiConsentAccepted(event.target.checked)} disabled={loading} className="mt-1 h-4 w-4 shrink-0 accent-sky-600" />
+            <ContrastCheckbox checked={aiConsentAccepted} onChange={setAiConsentAccepted} disabled={loading} className="mt-0.5" />
             <span>
               <span className="mb-0.5 block text-xs font-bold uppercase tracking-wide text-slate-900">Optional AI features</span>
               Allow clinical features that process de-identified data through approved providers.
@@ -211,7 +237,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
               <>
                 <p className="text-sm text-slate-600">Enter the account email. We will send a secure reset link.</p>
                 <label htmlFor="reset-email" className="sr-only">Account email</label>
-                <input id="reset-email" type="email" value={resetEmail} onChange={(event) => { setResetEmail(event.target.value); setResetError(''); }} autoComplete="email" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-400/20" placeholder="name@institution.org" required />
+                <input id="reset-email" type="email" value={resetEmail} onChange={(event) => { setResetEmail(event.target.value); setResetError(''); }} autoComplete="email" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-400/20" required />
                 {resetError && <p role="alert" aria-live="assertive" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-800">{resetError}</p>}
                 <div className="flex gap-3">
                   <button type="button" onClick={() => setShowReset(false)} disabled={resetLoading} className="flex-1 rounded-xl border border-sky-100 py-3 text-slate-600 hover:bg-sky-50">Cancel</button>

@@ -18,6 +18,20 @@ const getMimeType = (value) => {
     }
     return mimeType;
 };
+// iPhone records AAC in MP4; Chrome/Android record Opus in WebM. Name the upload to match.
+const recordingFilename = (mimeType) => {
+    if (mimeType.includes('wav'))
+        return 'recording.wav';
+    if (mimeType === 'audio/mpeg')
+        return 'recording.mp3';
+    if (mimeType === 'audio/mp4')
+        return 'recording.m4a';
+    if (mimeType === 'audio/ogg')
+        return 'recording.ogg';
+    if (mimeType === 'audio/flac')
+        return 'recording.flac';
+    return 'recording.webm';
+};
 const decodeAudio = (value) => {
     if (typeof value !== 'string' || !value || value.length > MAX_AUDIO_BASE64_LEN ||
         value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {
@@ -152,7 +166,7 @@ exports.elevenLabsTranscribe = functions
     }
     const audioBuffer = decodeAudio(data === null || data === void 0 ? void 0 : data.audioBase64);
     const mimeType = getMimeType(data === null || data === void 0 ? void 0 : data.mimeType);
-    const filename = mimeType.includes('wav') ? 'recording.wav' : mimeType === 'audio/mpeg' ? 'recording.mp3' : 'recording.webm';
+    const filename = recordingFilename(mimeType);
     const formData = new FormData();
     formData.append('file', audioBuffer, { filename, contentType: mimeType });
     formData.append('model_id', 'scribe_v2');

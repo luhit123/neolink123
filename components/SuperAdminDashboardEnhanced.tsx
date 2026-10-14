@@ -57,7 +57,6 @@ import {
   InstitutionStats,
   AuditLog
 } from '../services/superAdminService';
-import { generateAlphanumericPassword } from '../utils/passwordUtils';
 
 // Icons (using inline SVG for consistency)
 const Icons = {
@@ -585,12 +584,11 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
       });
       institutionId = institutionDoc.id;
 
-      const initialPassword = generateAlphanumericPassword(12);
-      const createSecureUser = httpsCallable(functions, 'createSecureUser');
-      await createSecureUser({
+      // NeoLink generates the first password server-side and returns it once.
+      const createSecureUser = httpsCallable<Record<string, unknown>, { initialPassword: string }>(functions, 'createSecureUser');
+      const { data: { initialPassword } } = await createSecureUser({
         displayName: `${name} Admin`,
         email: adminEmail,
-        password: initialPassword,
         role: 'Admin',
         institutionId,
         institutionName: name,
@@ -644,12 +642,11 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     setError('');
 
     try {
-      const initialPassword = generateAlphanumericPassword(12);
-      const createSecureUser = httpsCallable(functions, 'createSecureUser');
+      // NeoLink generates the first password server-side and returns it once.
+      const createSecureUser = httpsCallable<Record<string, unknown>, { initialPassword: string }>(functions, 'createSecureUser');
       const result = await createSecureUser({
         displayName: officialForm.displayName.trim(),
         email,
-        password: initialPassword,
         role: 'Official',
         collection: 'officials',
         metadata: {
@@ -674,7 +671,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
       setCreatedCredentials({
         userName: officialForm.displayName.trim(),
         userEmail: email,
-        password: initialPassword,
+        password: result.data.initialPassword,
         userType: 'Official',
       });
       setShowCredentialsModal(true);
@@ -692,7 +689,6 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
       setShowAddOfficial(false);
       setSuccess('Official account created successfully.');
       setTimeout(() => setSuccess(''), 3000);
-      void result;
     } catch (err: any) {
       console.error('Error adding official:', err);
       setError(getCreateSecureUserError(err));

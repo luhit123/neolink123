@@ -51,7 +51,11 @@ function App() {
   const [dashboardSelectedUnit, setDashboardSelectedUnit] = useState<Unit>(Unit.NICU);
   const [dashboardEnabledFacilities, setDashboardEnabledFacilities] = useState<Unit[]>([Unit.NICU, Unit.PICU]);
   const [accessDenied, setAccessDenied] = useState(false);
-  const [mustChangePassword, setMustChangePassword] = useState(false); // admin-issued password not yet replaced
+  // Still on the password an admin generated for them: suggest changing it (optional).
+  const [temporaryPassword, setTemporaryPassword] = useState(false);
+  const [passwordPromptDismissed, setPasswordPromptDismissed] = useState(() => {
+    try { return sessionStorage.getItem('neolink_password_prompt_later') === '1'; } catch { return false; }
+  });
   const [accessMessage, setAccessMessage] = useState('');
   const [superAdminViewingInstitution, setSuperAdminViewingInstitution] = useState<{
     institutionId: string;
@@ -319,7 +323,7 @@ function App() {
               console.log('👤 Auth state changed - no user');
               setUser(null);
               setUserProfile(null);
-              setMustChangePassword(false);
+              setTemporaryPassword(false);
               setAccessDenied(false);
               setLoading(false);
             }
@@ -371,13 +375,13 @@ function App() {
           profile: UserProfile;
           institutionUserData: InstitutionUser | null;
           officialData: Official | null;
-          mustChangePassword?: boolean;
+          temporaryPassword?: boolean;
         }
       >(functions, 'getAuthenticatedProfile');
       const profileResult = await getAuthenticatedProfile({});
       const { profile: serverProfile, institutionUserData: safeInstitutionUser, officialData: safeOfficial } = profileResult.data;
 
-      setMustChangePassword(profileResult.data.mustChangePassword === true);
+      setTemporaryPassword(profileResult.data.temporaryPassword === true);
       setUserProfile(serverProfile);
       setInstitutionUserData(safeInstitutionUser);
       setOfficialData(safeOfficial);
@@ -487,11 +491,15 @@ function App() {
     return <Login initialError={authError} />;
   }
 
-  // Signed in with a password an admin set: choose their own before anything else.
-  if (mustChangePassword) {
+  // Signed in with the password an admin generated: offer to change it now or later.
+  if (temporaryPassword && !passwordPromptDismissed) {
+    const remindLater = () => {
+      try { sessionStorage.setItem('neolink_password_prompt_later', '1'); } catch { /* ignore */ }
+      setPasswordPromptDismissed(true);
+    };
     return (
       <Suspense fallback={<AppLoadingSkeleton />}>
-        <ChangePasswordScreen onDone={handlePasswordChanged} onLogout={handleLogout} />
+        <ChangePasswordScreen onDone={handlePasswordChanged} onSkip={remindLater} onLogout={handleLogout} />
       </Suspense>
     );
   }

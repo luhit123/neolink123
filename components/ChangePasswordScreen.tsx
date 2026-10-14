@@ -4,15 +4,17 @@ import { changeTemporaryPassword, MIN_PASSWORD_LENGTH } from '../services/authSe
 interface ChangePasswordScreenProps {
   /** Called after the password was changed; the app reloads the profile. */
   onDone: () => void;
+  /** "Later": continue with the admin-given password for now. */
+  onSkip: () => void;
   onLogout: () => void;
 }
 
 /**
- * Shown after signing in with a password an administrator set (new account or
- * reset). The user picks their own before the app opens, so no admin keeps
- * knowing a working password.
+ * Shown after signing in with the password an administrator generated (new
+ * account or reset). Changing it is recommended but optional; it can also be done
+ * any time through "Forgot password?" on the sign-in page.
  */
-const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({ onDone, onLogout }) => {
+const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({ onDone, onSkip, onLogout }) => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -52,15 +54,15 @@ const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({ onDone, onL
         className="w-full max-w-md rounded-2xl border border-sky-100 bg-white p-6 shadow-[0_20px_50px_-20px_rgba(14,165,233,0.25)] space-y-4"
       >
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Choose your password</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Change your password?</h1>
           <p className="mt-2 text-sm text-slate-600">
-            Your administrator set a temporary password for you. Choose your own to continue — don't share it with
-            anyone, including colleagues.
+            You signed in with the password your administrator gave you. We recommend choosing your own now — only you
+            should know it. You can also do this later.
           </p>
         </div>
 
         <div>
-          <label htmlFor="cp-current" className="mb-2 block text-sm font-medium text-slate-700">Temporary password</label>
+          <label htmlFor="cp-current" className="mb-2 block text-sm font-medium text-slate-700">Password from your administrator</label>
           <input
             id="cp-current"
             type={showPasswords ? 'text' : 'password'}
@@ -116,13 +118,21 @@ const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({ onDone, onL
           disabled={saving}
           className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-cyan-600 py-3.5 font-semibold text-white shadow-lg shadow-sky-500/25 transition hover:from-sky-400 hover:to-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {saving ? 'Saving…' : 'Save and continue'}
+          {saving ? 'Saving…' : 'Change now'}
+        </button>
+        <button
+          type="button"
+          onClick={onSkip}
+          disabled={saving}
+          className="w-full rounded-xl border border-sky-200 py-3 font-semibold text-sky-700 hover:bg-sky-50"
+        >
+          Later
         </button>
         <button
           type="button"
           onClick={onLogout}
           disabled={saving}
-          className="w-full rounded-xl border border-sky-100 py-3 text-slate-600 hover:bg-sky-50"
+          className="w-full py-2 text-sm text-slate-500 hover:text-slate-700"
         >
           Sign out
         </button>

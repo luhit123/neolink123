@@ -174,10 +174,10 @@ IMPORTANT: Save these credentials securely.`;
                 <div>
                   <h4 className="font-bold text-yellow-800 dark:text-yellow-400 mb-1">Important!</h4>
                   <ul className="text-sm text-yellow-700 dark:text-yellow-300 space-y-1">
-                    <li>• Save these credentials securely before closing this window</li>
-                    <li>• Share them with the user via secure channel (email, message, etc.)</li>
-                    <li>• User logs in with this email and password</li>
-                    <li>• User can reset their password using "Forgot Password" if needed</li>
+                    <li>• This password is shown only once. It is not stored anywhere you can view later</li>
+                    <li>• Give it to the person directly (in person or by phone)</li>
+                    <li>• They sign in with this email and password, and can change it to their own anytime</li>
+                    <li>• Forgotten later? Use "Reset password" here, or "Forgot password?" on the sign-in page</li>
                   </ul>
                 </div>
               </div>

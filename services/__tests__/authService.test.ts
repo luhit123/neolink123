@@ -184,7 +184,7 @@ describe('AuthService email/password flow', () => {
     await expect(changeTemporaryPassword('TempPassword123', 'TempPassword123')).rejects.toThrow('different');
 
     mockReauthenticate.mockRejectedValueOnce({ code: 'auth/invalid-credential' });
-    await expect(changeTemporaryPassword('wrong', 'MyOwnPassword456')).rejects.toThrow('temporary password is incorrect');
+    await expect(changeTemporaryPassword('wrong', 'MyOwnPassword456')).rejects.toThrow('from your administrator is incorrect');
     expect(mockUpdatePassword).not.toHaveBeenCalled();
   });
 });

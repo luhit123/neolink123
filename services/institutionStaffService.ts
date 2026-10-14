@@ -26,14 +26,15 @@ export const listInstitutionStaff = async (institutionId: string): Promise<Insti
   return result.data.staff;
 };
 
+/** Creates the login. NeoLink generates the first password and returns it once. */
 export const createInstitutionStaffAccount = async (input: {
   institutionId: string;
   email: string;
-  password: string;
   displayName: string;
   role: InstitutionStaffRole;
-}): Promise<void> => {
-  await call<typeof input, { success: boolean }>('createInstitutionStaffAccount')(input);
+}): Promise<{ initialPassword: string }> => {
+  const result = await call<typeof input, { success: boolean; initialPassword: string }>('createInstitutionStaffAccount')(input);
+  return { initialPassword: result.data.initialPassword };
 };
 
 export const updateInstitutionStaffAccount = async (input: {
@@ -41,9 +42,16 @@ export const updateInstitutionStaffAccount = async (input: {
   displayName?: string;
   role?: InstitutionStaffRole;
   enabled?: boolean;
-  newPassword?: string;
 }): Promise<void> => {
   await call<typeof input, { success: boolean }>('updateInstitutionStaffAccount')(input);
+};
+
+/** Forgot password: NeoLink generates a new password (shown once) and signs the person out everywhere. */
+export const resetInstitutionStaffPassword = async (id: string): Promise<{ initialPassword: string }> => {
+  const result = await call<{ id: string; generatePassword: true }, { success: boolean; initialPassword: string }>(
+    'updateInstitutionStaffAccount'
+  )({ id, generatePassword: true });
+  return { initialPassword: result.data.initialPassword };
 };
 
 export const deleteInstitutionStaffAccount = async (id: string): Promise<void> => {

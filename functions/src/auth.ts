@@ -8,6 +8,7 @@
  */
 
 import * as functions from 'firebase-functions';
+import { randomInt } from 'crypto';
 import { auth, db } from './firebaseAdmin';
 
 const FUNCTION_REGION = 'asia-southeast1';
@@ -61,11 +62,12 @@ type StaffAccountRecord = Record<string, any> & {
 };
 
 // ============================================================================
-// TEMPORARY PASSWORDS
+// ADMIN-ISSUED PASSWORDS
 // ============================================================================
-// A password chosen by an admin (new account or reset) is temporary: the user
-// must replace it at their next sign-in, so no admin keeps knowing a working
-// password. State lives in the server-only passwordState/{uid} collection.
+// A password generated for someone by an admin (new account or reset) is tracked
+// until they replace it, so the app can suggest changing it. Changing it is the
+// user's choice ("Change now" / "Later"). State lives in the server-only
+// passwordState/{uid} collection.
 //
 // "Has the user changed it?" is answered by Firebase Auth itself: every password
 // change (in-app, or via the reset email) moves the user's tokensValidAfterTime
@@ -81,6 +83,23 @@ const markPasswordTemporary = async (uid: string, setByEmail: string) => {
   });
 };
 
+/**
+ * First passwords (new account or admin reset) are generated here, shown once to
+ * the admin to hand over, and stored only by Firebase Auth. Format: three groups
+ * of four easy-to-read characters, e.g. "Kp7m-Q2xr-9Hdw" (no 0/O, 1/l/I).
+ * The person can replace it whenever they like: in the app, or via the
+ * "Forgot password?" email.
+ */
+const READABLE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+const generateInitialPassword = (): string => {
+  for (;;) {
+    const chars = Array.from({ length: 12 }, () => READABLE_ALPHABET[randomInt(READABLE_ALPHABET.length)]).join('');
+    if (/[A-Z]/.test(chars) && /[a-z]/.test(chars) && /\d/.test(chars)) {
+      return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8)}`;
+    }
+  }
+};
+
 /** Session revocation (e.g. disabling an account) also moves tokensValidAfterTime;
  *  re-stamp a pending temporary password so that is not mistaken for a change. */
 const restampPendingTemporaryPassword = async (uid: string) => {
@@ -93,7 +112,7 @@ const restampPendingTemporaryPassword = async (uid: string) => {
 
 /** True while the user is still on an admin-issued password. Clears the flag once
  *  Firebase Auth shows the password was changed after it was issued. */
-const resolveMustChangePassword = async (uid: string): Promise<boolean> => {
+const resolveTemporaryPassword = async (uid: string): Promise<boolean> => {
   const ref = db.collection(PASSWORD_STATE).doc(uid);
   const snapshot = await ref.get();
   const state = snapshot.data();
@@ -297,11 +316,10 @@ export const getAuthenticatedProfile = functions.region(FUNCTION_REGION).https.o
     addedAt: official.addedAt,
   } : null;
 
-  // Signed in with an admin-issued password: the app makes them choose their own
-  // before showing anything else.
-  const mustChangePassword = await resolveMustChangePassword(context.auth.uid);
+  // Still on the password an admin gave them: the app suggests changing it.
+  const temporaryPassword = await resolveTemporaryPassword(context.auth.uid);
 
-  return { profile, institutionUserData, officialData, mustChangePassword };
+  return { profile, institutionUserData, officialData, temporaryPassword };
 });
 
 // ============================================================================
@@ -313,7 +331,8 @@ export const createSecureUser = functions.region(FUNCTION_REGION).https.onCall(a
   }
 
   const email = typeof data?.email === 'string' ? data.email.trim().toLowerCase() : '';
-  const password = typeof data?.password === 'string' ? data.password : '';
+  // Older admin screens send their own password; otherwise generate one here.
+  const password = typeof data?.password === 'string' && data.password ? data.password : generateInitialPassword();
   const displayName = typeof data?.displayName === 'string' ? data.displayName.trim().slice(0, 200) : '';
   const role = normalizeRole(data?.role);
   const accountCollection = typeof data?.collection === 'string' ? data.collection : '';
@@ -386,7 +405,8 @@ export const createSecureUser = functions.region(FUNCTION_REGION).https.onCall(a
       details: `Created ${role}`,
     });
 
-    return { success: true, uid: firebaseUid, docId: accountDoc.id };
+    // initialPassword is returned once so the SuperAdmin can hand it over.
+    return { success: true, uid: firebaseUid, docId: accountDoc.id, initialPassword: password };
   } catch (error: any) {
     if (accountDoc) await accountDoc.delete().catch(() => undefined);
     if (firebaseUid) await auth.deleteUser(firebaseUid).catch(() => undefined);
@@ -458,12 +478,14 @@ export const createInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
   }
 
   const email = typeof data?.email === 'string' ? data.email.trim().toLowerCase() : '';
-  const password = typeof data?.password === 'string' ? data.password : '';
+  // Older admin screens send their own password; otherwise generate one here.
+  const adminChosenPassword = typeof data?.password === 'string' ? data.password : '';
+  const password = adminChosenPassword || generateInitialPassword();
   const displayName = typeof data?.displayName === 'string' ? data.displayName.trim().slice(0, 200) : '';
   const role = normalizeRole(data?.role);
 
-  if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 12 || password.length > 128 || !displayName || !isStaffRole(role)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Enter a name, valid email, staff role, and password of at least 12 characters');
+  if (!/^\S+@\S+\.\S+$/.test(email) || (adminChosenPassword && (adminChosenPassword.length < 12 || adminChosenPassword.length > 128)) || !displayName || !isStaffRole(role)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Enter a name, a valid email and a staff role');
   }
 
   let firebaseUid: string | null = null;
@@ -507,7 +529,8 @@ export const createInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
       details: `Created ${role} account for institution ${institutionId}`,
     });
 
-    return { success: true, id: staffRef.id, uid: firebaseUid };
+    // initialPassword is returned once so the admin can hand it over.
+    return { success: true, id: staffRef.id, uid: firebaseUid, initialPassword: password };
   } catch (error: any) {
     if (staffRef) await staffRef.delete().catch(() => undefined);
     if (firebaseUid) await auth.deleteUser(firebaseUid).catch(() => undefined);
@@ -533,7 +556,11 @@ export const updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
   const displayName = data?.displayName === undefined
     ? String(target.staff.displayName || '')
     : typeof data.displayName === 'string' ? data.displayName.trim().slice(0, 200) : '';
-  const newPassword = data?.newPassword === undefined ? '' : String(data.newPassword);
+  // Reset: `generatePassword: true` makes the server create the new password and
+  // return it once. (`newPassword` from older admin screens is still accepted.)
+  const newPassword = data?.generatePassword === true
+    ? generateInitialPassword()
+    : data?.newPassword === undefined ? '' : String(data.newPassword);
   const enabled = data?.enabled === undefined ? target.staff.enabled !== false : data.enabled === true;
 
   if (!isStaffRole(nextRole) || !displayName || (newPassword && (newPassword.length < 12 || newPassword.length > 128))) {
@@ -585,10 +612,10 @@ export const updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).h
       action: 'INSTITUTION_STAFF_UPDATED',
       email: String(target.staff.email || ''),
       status: 'success',
-      details: `Updated ${nextRole} account for institution ${target.institutionId}${newPassword ? ' (temporary password set)' : ''}`,
+      details: `Updated ${nextRole} account for institution ${target.institutionId}${newPassword ? ' (password reset by admin)' : ''}`,
     });
 
-    return { success: true };
+    return { success: true, ...(data?.generatePassword === true ? { initialPassword: newPassword } : {}) };
   } catch (error: any) {
     if (error?.code === 'auth/user-not-found') {
       throw new functions.https.HttpsError('not-found', 'Staff authentication account not found');

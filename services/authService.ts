@@ -127,7 +127,7 @@ export const logout = async (): Promise<void> => {
 };
 
 /**
- * Replace an admin-issued temporary password with one the user chooses.
+ * Replace the admin-issued password with one the user chooses.
  * Firebase requires proof of the current password for this.
  */
 export const changeTemporaryPassword = async (currentPassword: string, newPassword: string): Promise<void> => {
@@ -137,14 +137,14 @@ export const changeTemporaryPassword = async (currentPassword: string, newPasswo
     throw new Error(`Choose a password of at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
   if (newPassword === currentPassword) {
-    throw new Error('Choose a password different from the temporary one.');
+    throw new Error('Choose a password different from the one your administrator gave you.');
   }
 
   try {
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, currentPassword));
   } catch (error: any) {
     if (error?.code === 'auth/too-many-requests') throw new Error('Too many attempts. Please try again later.');
-    throw new Error('The temporary password is incorrect.');
+    throw new Error('The password from your administrator is incorrect.');
   }
 
   try {

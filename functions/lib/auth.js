@@ -10,6 +10,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getAuthAuditLogs = exports.deleteInstitutionStaffAccount = exports.updateInstitutionStaffAccount = exports.createInstitutionStaffAccount = exports.listInstitutionStaff = exports.createSecureUser = exports.getAuthenticatedProfile = void 0;
 const functions = require("firebase-functions");
+const crypto_1 = require("crypto");
 const firebaseAdmin_1 = require("./firebaseAdmin");
 const FUNCTION_REGION = 'asia-southeast1';
 const STAFF_ROLES = new Set(['Doctor', 'Nurse', 'Data Operator']);
@@ -52,11 +53,12 @@ const normalizeRole = (value) => {
 };
 const isStaffRole = (role) => Boolean(role && STAFF_ROLES.has(role));
 // ============================================================================
-// TEMPORARY PASSWORDS
+// ADMIN-ISSUED PASSWORDS
 // ============================================================================
-// A password chosen by an admin (new account or reset) is temporary: the user
-// must replace it at their next sign-in, so no admin keeps knowing a working
-// password. State lives in the server-only passwordState/{uid} collection.
+// A password generated for someone by an admin (new account or reset) is tracked
+// until they replace it, so the app can suggest changing it. Changing it is the
+// user's choice ("Change now" / "Later"). State lives in the server-only
+// passwordState/{uid} collection.
 //
 // "Has the user changed it?" is answered by Firebase Auth itself: every password
 // change (in-app, or via the reset email) moves the user's tokensValidAfterTime
@@ -70,6 +72,22 @@ const markPasswordTemporary = async (uid, setByEmail) => {
         setBy: setByEmail,
     });
 };
+/**
+ * First passwords (new account or admin reset) are generated here, shown once to
+ * the admin to hand over, and stored only by Firebase Auth. Format: three groups
+ * of four easy-to-read characters, e.g. "Kp7m-Q2xr-9Hdw" (no 0/O, 1/l/I).
+ * The person can replace it whenever they like: in the app, or via the
+ * "Forgot password?" email.
+ */
+const READABLE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+const generateInitialPassword = () => {
+    for (;;) {
+        const chars = Array.from({ length: 12 }, () => READABLE_ALPHABET[(0, crypto_1.randomInt)(READABLE_ALPHABET.length)]).join('');
+        if (/[A-Z]/.test(chars) && /[a-z]/.test(chars) && /\d/.test(chars)) {
+            return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8)}`;
+        }
+    }
+};
 /** Session revocation (e.g. disabling an account) also moves tokensValidAfterTime;
  *  re-stamp a pending temporary password so that is not mistaken for a change. */
 const restampPendingTemporaryPassword = async (uid) => {
@@ -82,7 +100,7 @@ const restampPendingTemporaryPassword = async (uid) => {
 };
 /** True while the user is still on an admin-issued password. Clears the flag once
  *  Firebase Auth shows the password was changed after it was issued. */
-const resolveMustChangePassword = async (uid) => {
+const resolveTemporaryPassword = async (uid) => {
     const ref = firebaseAdmin_1.db.collection(PASSWORD_STATE).doc(uid);
     const snapshot = await ref.get();
     const state = snapshot.data();
@@ -266,10 +284,9 @@ exports.getAuthenticatedProfile = functions.region(FUNCTION_REGION).https.onCall
         addedBy: official.addedBy,
         addedAt: official.addedAt,
     } : null;
-    // Signed in with an admin-issued password: the app makes them choose their own
-    // before showing anything else.
-    const mustChangePassword = await resolveMustChangePassword(context.auth.uid);
-    return { profile, institutionUserData, officialData, mustChangePassword };
+    // Still on the password an admin gave them: the app suggests changing it.
+    const temporaryPassword = await resolveTemporaryPassword(context.auth.uid);
+    return { profile, institutionUserData, officialData, temporaryPassword };
 });
 // ============================================================================
 // CREATE ACCOUNT (SuperAdmin only)
@@ -280,7 +297,8 @@ exports.createSecureUser = functions.region(FUNCTION_REGION).https.onCall(async 
         throw new functions.https.HttpsError('permission-denied', 'SuperAdmin only');
     }
     const email = typeof (data === null || data === void 0 ? void 0 : data.email) === 'string' ? data.email.trim().toLowerCase() : '';
-    const password = typeof (data === null || data === void 0 ? void 0 : data.password) === 'string' ? data.password : '';
+    // Older admin screens send their own password; otherwise generate one here.
+    const password = typeof (data === null || data === void 0 ? void 0 : data.password) === 'string' && data.password ? data.password : generateInitialPassword();
     const displayName = typeof (data === null || data === void 0 ? void 0 : data.displayName) === 'string' ? data.displayName.trim().slice(0, 200) : '';
     const role = normalizeRole(data === null || data === void 0 ? void 0 : data.role);
     const accountCollection = typeof (data === null || data === void 0 ? void 0 : data.collection) === 'string' ? data.collection : '';
@@ -333,7 +351,8 @@ exports.createSecureUser = functions.region(FUNCTION_REGION).https.onCall(async 
             status: 'success',
             details: `Created ${role}`,
         });
-        return { success: true, uid: firebaseUid, docId: accountDoc.id };
+        // initialPassword is returned once so the SuperAdmin can hand it over.
+        return { success: true, uid: firebaseUid, docId: accountDoc.id, initialPassword: password };
     }
     catch (error) {
         if (accountDoc)
@@ -402,11 +421,13 @@ exports.createInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
         throw new functions.https.HttpsError('failed-precondition', 'This institution is not active');
     }
     const email = typeof (data === null || data === void 0 ? void 0 : data.email) === 'string' ? data.email.trim().toLowerCase() : '';
-    const password = typeof (data === null || data === void 0 ? void 0 : data.password) === 'string' ? data.password : '';
+    // Older admin screens send their own password; otherwise generate one here.
+    const adminChosenPassword = typeof (data === null || data === void 0 ? void 0 : data.password) === 'string' ? data.password : '';
+    const password = adminChosenPassword || generateInitialPassword();
     const displayName = typeof (data === null || data === void 0 ? void 0 : data.displayName) === 'string' ? data.displayName.trim().slice(0, 200) : '';
     const role = normalizeRole(data === null || data === void 0 ? void 0 : data.role);
-    if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 12 || password.length > 128 || !displayName || !isStaffRole(role)) {
-        throw new functions.https.HttpsError('invalid-argument', 'Enter a name, valid email, staff role, and password of at least 12 characters');
+    if (!/^\S+@\S+\.\S+$/.test(email) || (adminChosenPassword && (adminChosenPassword.length < 12 || adminChosenPassword.length > 128)) || !displayName || !isStaffRole(role)) {
+        throw new functions.https.HttpsError('invalid-argument', 'Enter a name, a valid email and a staff role');
     }
     let firebaseUid = null;
     let staffRef = null;
@@ -444,7 +465,8 @@ exports.createInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
             status: 'success',
             details: `Created ${role} account for institution ${institutionId}`,
         });
-        return { success: true, id: staffRef.id, uid: firebaseUid };
+        // initialPassword is returned once so the admin can hand it over.
+        return { success: true, id: staffRef.id, uid: firebaseUid, initialPassword: password };
     }
     catch (error) {
         if (staffRef)
@@ -472,7 +494,11 @@ exports.updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
     const displayName = (data === null || data === void 0 ? void 0 : data.displayName) === undefined
         ? String(target.staff.displayName || '')
         : typeof data.displayName === 'string' ? data.displayName.trim().slice(0, 200) : '';
-    const newPassword = (data === null || data === void 0 ? void 0 : data.newPassword) === undefined ? '' : String(data.newPassword);
+    // Reset: `generatePassword: true` makes the server create the new password and
+    // return it once. (`newPassword` from older admin screens is still accepted.)
+    const newPassword = (data === null || data === void 0 ? void 0 : data.generatePassword) === true
+        ? generateInitialPassword()
+        : (data === null || data === void 0 ? void 0 : data.newPassword) === undefined ? '' : String(data.newPassword);
     const enabled = (data === null || data === void 0 ? void 0 : data.enabled) === undefined ? target.staff.enabled !== false : data.enabled === true;
     if (!isStaffRole(nextRole) || !displayName || (newPassword && (newPassword.length < 12 || newPassword.length > 128))) {
         throw new functions.https.HttpsError('invalid-argument', 'Invalid staff account update');
@@ -516,9 +542,9 @@ exports.updateInstitutionStaffAccount = functions.region(FUNCTION_REGION).https.
             action: 'INSTITUTION_STAFF_UPDATED',
             email: String(target.staff.email || ''),
             status: 'success',
-            details: `Updated ${nextRole} account for institution ${target.institutionId}${newPassword ? ' (temporary password set)' : ''}`,
+            details: `Updated ${nextRole} account for institution ${target.institutionId}${newPassword ? ' (password reset by admin)' : ''}`,
         });
-        return { success: true };
+        return Object.assign({ success: true }, ((data === null || data === void 0 ? void 0 : data.generatePassword) === true ? { initialPassword: newPassword } : {}));
     }
     catch (error) {
         if ((error === null || error === void 0 ? void 0 : error.code) === 'auth/user-not-found') {

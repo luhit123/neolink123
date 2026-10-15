@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* NeoLink has one (light) design. Without this, Tailwind v4 turns on every
+   dark: style whenever the PHONE is in dark mode, mixing dark panels and
+   white text into light pages. dark: now only applies under a .dark class,
+   which the app never sets. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Ensure box-sizing is set properly */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -18,6 +24,8 @@ html {
    toolbar, which cuts off the bottom of full-height panels; dvh does not. */
 :root {
   --screen-h: 100vh;
+  /* Native date pickers, selects and scrollbars stay light on dark-mode phones */
+  color-scheme: light;
 }
 @supports (height: 100dvh) {
   :root {

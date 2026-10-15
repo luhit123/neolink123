@@ -11,6 +11,8 @@ import type { LucideIcon } from 'lucide-react';
 import { AnalysisData, AnalysisScope, loadAnalysisData } from '../../services/aiAnalysis/repository';
 import HospitalSummary from './HospitalSummary';
 import Watchlist from './Watchlist';
+import DateRangeFields from '../common/DateRangeFields';
+import { inPeriod, PERIOD_OPTIONS, periodLabel, periodRange, PeriodPreset } from '../../services/aiAnalysis/period';
 import { Card, ComingNext } from './ui';
 
 type SectionId =
@@ -85,6 +87,9 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
   const scope = useMemo(() => scopeProp, [scopeKey]);
   const [section, setSection] = useState<SectionId>('summary');
   const [districtId, setDistrictId] = useState<string>('all');
+  const [preset, setPreset] = useState<PeriodPreset>('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
   const [data, setData] = useState<AnalysisData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -108,15 +113,19 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
     () => (data?.areas ?? []).filter((a) => a.level === 'district').sort((a, b) => a.name.localeCompare(b.name)),
     [data]
   );
-  const cases = useMemo(
+  const placeCases = useMemo(
     () => (data?.cases ?? []).filter((c) => districtId === 'all' || c.districtId === districtId),
     [data, districtId]
   );
+  // Time period, by admission date. An unfinished custom range shows everything until both dates are set.
+  const range = useMemo(() => periodRange(preset, customFrom, customTo) ?? { start: null, end: null }, [preset, customFrom, customTo]);
+  const cases = useMemo(() => placeCases.filter((c) => inPeriod(c.unitStay?.admittedAt, range)), [placeCases, range]);
   const period = useMemo(() => {
-    // Real data is admissions, so its period runs by admission date.
+    const chosen = periodLabel(range);
+    if (chosen) return chosen;
     const dates = cases.map((c) => c.unitStay?.admittedAt).filter(Boolean).sort() as string[];
     return dates.length ? `${monthLabel(dates[0])} – ${monthLabel(dates[dates.length - 1])}` : '';
-  }, [cases]);
+  }, [cases, range]);
 
   const visibleSections = SECTIONS;
   const current = SECTIONS.find((s) => s.id === section)!;
@@ -133,16 +142,19 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
       );
     }
     if (error) return <Card title="Could not load the data"><p className="text-sm text-red-700">{error}</p></Card>;
+    // The watchlist is about babies in the unit now; its score learns from every finished stay.
+    if (section === 'watchlist' && placeCases.length) return <Watchlist cases={placeCases} areas={data!.areas} />;
     if (!cases.length) {
       return (
-        <Card title="No admissions yet">
+        <Card title={placeCases.length ? 'No admissions in this period' : 'No admissions yet'}>
           <p className="text-sm text-slate-600">
-            No NICU/SNCU admissions (or PICU admissions under 1 year) are recorded in NeoLink for this selection yet.
+            {placeCases.length
+              ? 'Choose a longer period, or "All time".'
+              : 'No NICU/SNCU admissions (or PICU admissions under 1 year) are recorded in NeoLink for this selection yet.'}
           </p>
         </Card>
       );
     }
-    if (section === 'watchlist') return <Watchlist cases={cases} areas={data!.areas} />;
     return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
   };
 
@@ -172,6 +184,14 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
               <option value="all">All districts</option>
               {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
+            <select
+              value={preset}
+              onChange={(e) => setPreset(e.target.value as PeriodPreset)}
+              aria-label="Time period"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 sm:flex-none"
+            >
+              {PERIOD_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
             <button
               type="button"
               onClick={() => load(true)}
@@ -182,6 +202,17 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
             </button>
           </div>
         </div>
+        {preset === 'custom' && (
+          <div className="mx-auto max-w-[1600px] px-4 pb-3 sm:px-6">
+            <DateRangeFields
+              className="sm:max-w-md"
+              from={customFrom}
+              to={customTo}
+              onChange={(from, to) => { setCustomFrom(from); setCustomTo(to); }}
+            />
+            {(!customFrom || !customTo) && <p className="mt-1 text-xs text-slate-500">Pick both dates to apply the range. Until then all admissions are shown.</p>}
+          </div>
+        )}
         {/* Section tabs on small screens */}
         <nav className="flex gap-1 overflow-x-auto px-4 pb-2 lg:hidden" aria-label="AI Analysis sections">
           {visibleSections.map((s) => (
@@ -220,9 +251,14 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
         </nav>
 
         <main className="min-w-0 flex-1 space-y-4">
-          {BUILT.includes(section) && cases.length > 0 && (
+          {section === 'watchlist' && placeCases.length > 0 && (
             <p className="text-sm text-slate-500">
-              {placeName} · {cases.length.toLocaleString('en-IN')} records · {period}
+              {placeName} · babies in the unit now · the score learns from all {placeCases.length.toLocaleString('en-IN')} records, whatever period is chosen
+            </p>
+          )}
+          {section !== 'watchlist' && BUILT.includes(section) && cases.length > 0 && (
+            <p className="text-sm text-slate-500">
+              {placeName} · {cases.length.toLocaleString('en-IN')} admissions · {period}
             </p>
           )}
           {renderBody()}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import DateRangeFields from './common/DateRangeFields';
 
 type Period = string;
 export type DateFilterValue = {
@@ -21,14 +22,21 @@ const DateFilter: React.FC<DateFilterProps> = ({ onFilterChange, value, onChange
   const [startDate, setStartDate] = useState(value?.startDate ?? '');
   const [endDate, setEndDate] = useState(value?.endDate ?? '');
 
-  // Sync controlled value into local state
+  // Sync the controlled value into local state. A "Custom" value without both
+  // dates is the parent echoing back a half-finished range: keep what the user
+  // has picked so far (resetting it here wiped the "From" date, so a custom
+  // range could never be completed).
   useEffect(() => {
-    if (value) {
-      setPeriod(value.period);
-      setStartDate(value.startDate ?? '');
-      setEndDate(value.endDate ?? '');
+    if (!value) return;
+    setPeriod(value.period);
+    if (value.period !== 'Custom') {
+      setStartDate('');
+      setEndDate('');
+    } else if (value.startDate && value.endDate) {
+      setStartDate(value.startDate);
+      setEndDate(value.endDate);
     }
-  }, [value]);
+  }, [value?.period, value?.startDate, value?.endDate]);
 
   const filterOptions = useMemo(() => {
     return [
@@ -61,13 +69,15 @@ const DateFilter: React.FC<DateFilterProps> = ({ onFilterChange, value, onChange
   }, [period, startDate, endDate]);
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-      <div className="flex items-center gap-1 sm:gap-2 bg-slate-100 dark:bg-slate-800 rounded-lg px-2 sm:px-3 py-1.5 sm:py-2">
-        <span className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">📅</span>
+    <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
+      <label className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 sm:px-3 py-1 shadow-sm">
+        <span className="text-slate-600 text-xs sm:text-sm" aria-hidden>📅</span>
+        <span className="sr-only">Period</span>
         <select
           value={period}
           onChange={(e) => setPeriod(e.target.value)}
-          className="bg-transparent border-0 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold focus:ring-0 cursor-pointer"
+          style={{ colorScheme: 'light' }}
+          className="min-h-[36px] cursor-pointer border-0 bg-transparent pr-1 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-0"
         >
           {filterOptions.map((option) => (
             <option key={option.value} value={option.value}>
@@ -75,31 +85,16 @@ const DateFilter: React.FC<DateFilterProps> = ({ onFilterChange, value, onChange
             </option>
           ))}
         </select>
-      </div>
+        <span className="text-xs text-slate-500" aria-hidden>▾</span>
+      </label>
 
       {period === 'Custom' && (
-        <div className="flex flex-col sm:flex-row items-stretch gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-1 bg-slate-200 dark:bg-slate-700 rounded-lg px-2 py-1.5">
-            <span className="text-slate-600 dark:text-slate-300 text-[10px] sm:text-xs font-semibold">From:</span>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 text-slate-900 dark:text-white text-xs sm:text-sm font-medium rounded px-1.5 py-0.5 w-[100px] sm:w-[130px]"
-            />
-          </div>
-          <div className="flex items-center gap-1 bg-slate-200 dark:bg-slate-700 rounded-lg px-2 py-1.5">
-            <span className="text-slate-600 dark:text-slate-300 text-[10px] sm:text-xs font-semibold">To:</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              min={startDate}
-              className="bg-white dark:bg-slate-600 border border-slate-300 dark:border-slate-500 text-slate-900 dark:text-white text-xs sm:text-sm font-medium rounded px-1.5 py-0.5 w-[100px] sm:w-[130px]"
-              disabled={!startDate}
-            />
-          </div>
-        </div>
+        <DateRangeFields
+          className="w-full sm:w-auto sm:min-w-[320px]"
+          from={startDate}
+          to={endDate}
+          onChange={(from, to) => { setStartDate(from); setEndDate(to); }}
+        />
       )}
     </div>
   );

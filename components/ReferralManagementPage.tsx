@@ -267,6 +267,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
         case 'Custom':
           if (customStartDate && customEndDate) {
             const start = new Date(customStartDate);
+            start.setHours(0, 0, 0, 0); // whole first day (the string parses as 5:30 am in India)
             const end = new Date(customEndDate);
             end.setHours(23, 59, 59, 999);
             return date >= start && date <= end;

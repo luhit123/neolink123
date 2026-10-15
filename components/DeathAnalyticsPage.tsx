@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import DateRangeFields from './common/DateRangeFields';
 import { Patient, Unit, UserRole } from '../types';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, Calendar, Filter, BarChart3, TrendingDown, FileText, Download, PieChart, Activity, ArrowUpRight, Settings2 } from 'lucide-react';
@@ -72,9 +73,11 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({
         return deathDate.getFullYear() === parseInt(selectedYear);
       });
     } else if (selectedTimeRange === 'custom' && customStartDate && customEndDate) {
-      const start = new Date(customStartDate);
-      const end = new Date(customEndDate);
-      end.setHours(23, 59, 59, 999);
+      // Local calendar days (new Date('YYYY-MM-DD') would be UTC midnight = 5:30 am in India).
+      const [sy, sm, sd] = customStartDate.split('-').map(Number);
+      const [ey, em, ed] = customEndDate.split('-').map(Number);
+      const start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+      const end = new Date(ey, em - 1, ed, 23, 59, 59, 999);
       filtered = filtered.filter(p => {
         const deathDate = getPatientDeathDate(p);
         if (!deathDate) return false;
@@ -277,20 +280,12 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({
                     />
                   )}
                   {selectedTimeRange === 'custom' && (
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        type="date"
-                        value={customStartDate}
-                        onChange={(e) => setCustomStartDate(e.target.value)}
-                        className="flex-1 px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-500 bg-white"
-                      />
-                      <input
-                        type="date"
-                        value={customEndDate}
-                        onChange={(e) => setCustomEndDate(e.target.value)}
-                        className="flex-1 px-2 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-500 bg-white"
-                      />
-                    </div>
+                    <DateRangeFields
+                      className="mt-2"
+                      from={customStartDate}
+                      to={customEndDate}
+                      onChange={(from, to) => { setCustomStartDate(from); setCustomEndDate(to); }}
+                    />
                   )}
                 </div>
 

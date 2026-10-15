@@ -13,11 +13,17 @@ import {
 import { RATE_LABELS, RATE_TARGETS, RateKey, ragForRate } from '../../services/aiAnalysis/targets';
 import type { RateResult } from '../../services/aiAnalysis/stats';
 import { Card, InsightNote, RAG_STYLE, RagChip, ReliabilityFlag } from './ui';
+import AISummaryCard from './AISummaryCard';
+import { populationFacts } from '../../services/aiAnalysis/summaryFacts';
 
 interface Props {
   cases: AnalysisCase[];
   areas: Area[];
   period: string;
+  /** "All districts" or the chosen district, for the AI summary. */
+  placeName: string;
+  /** Sample (fictional) or field data. */
+  dataLabel: string;
   /** Ranking unit for risk zones: blocks inside one district, districts for the whole state. */
   zoneLevel: AreaGrouping;
 }
@@ -45,7 +51,7 @@ const RateCard: React.FC<{ k: RateKey; r: RateResult }> = ({ k, r }) => {
   );
 };
 
-const SummaryDashboard: React.FC<Props> = ({ cases, areas, period, zoneLevel }) => {
+const SummaryDashboard: React.FC<Props> = ({ cases, areas, period, placeName, dataLabel, zoneLevel }) => {
   const a = useMemo(() => {
     const ctx = makeContext(areas);
     const core = coreRates(cases);
@@ -65,9 +71,15 @@ const SummaryDashboard: React.FC<Props> = ({ cases, areas, period, zoneLevel }) 
 
   const zoneLabel = zoneLevel === 'block' ? 'Block' : 'District';
   const topGaps = a.linked.slice(0, 8);
+  const facts = useMemo(() => populationFacts({
+    label: dataLabel, period, place: placeName, core: a.core, trend: a.trend, causes: a.causes,
+    zones: a.zones, drivers: a.drivers, linked: a.linked, factorsChecked: RISK_FACTORS.length,
+  }), [a, dataLabel, period, placeName]);
 
   return (
     <div className="space-y-5">
+      <AISummaryCard facts={facts} />
+
       {/* ------------------------------------------------ key rates */}
       <Card title="Key rates" subtitle={`${period} · green = at or below target, amber = up to twice the target, red = more than twice`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">

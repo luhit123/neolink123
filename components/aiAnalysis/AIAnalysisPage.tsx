@@ -158,9 +158,14 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
       );
     }
     if (dataset === 'live') {
-      return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} />;
+      return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
     }
-    return <SummaryDashboard cases={cases} areas={data!.areas} period={period} zoneLevel="block" />;
+    return (
+      <SummaryDashboard
+        cases={cases} areas={data!.areas} period={period} placeName={placeName ?? ''} zoneLevel="block"
+        dataLabel="Sample districts: fictional data made up for demonstration, not real patients"
+      />
+    );
   };
 
   return (

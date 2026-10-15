@@ -21,12 +21,15 @@ import {
 import { ragForUnitDeathRate, UNIT_DEATH_BENCHMARK } from '../../services/aiAnalysis/targets';
 import type { RateResult } from '../../services/aiAnalysis/stats';
 import { Card, InsightNote, RAG_STYLE, RagChip, ReliabilityFlag } from './ui';
+import AISummaryCard from './AISummaryCard';
+import { hospitalFacts } from '../../services/aiAnalysis/summaryFacts';
 
 interface Props {
   cases: AnalysisCase[];
   areas: Area[];
   facilities: Facility[];
   period: string;
+  placeName: string;
 }
 
 const Figure: React.FC<{ label: string; sub: string; value: string; detail: string; r?: RateResult; rag?: ReturnType<typeof ragForUnitDeathRate> }> = ({
@@ -44,7 +47,7 @@ const Figure: React.FC<{ label: string; sub: string; value: string; detail: stri
   </div>
 );
 
-const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period }) => {
+const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period, placeName }) => {
   const a = useMemo(() => {
     const ctx = makeContext(areas);
     const rates = hospitalRates(cases);
@@ -58,6 +61,10 @@ const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period }) 
     const completeness = factorCompleteness(cases, ctx);
     return { rates, bands, trend, causes, hospitals, analysable, linked, completeness };
   }, [cases, areas, facilities]);
+  const facts = useMemo(() => hospitalFacts({
+    period, place: placeName, rates: a.rates, bands: a.bands, trend: a.trend, causes: a.causes,
+    hospitals: a.hospitals, linked: a.linked, completeness: a.completeness, factorsChecked: RISK_FACTORS.length,
+  }), [a, period, placeName]);
 
   const r = a.rates;
   if (!r.admissions) {
@@ -81,6 +88,8 @@ const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period }) 
         These are babies who were admitted, not every birth in an area, so area rates such as NMR, IMR and stillbirths
         are not shown here; they need field data entry (step 9).
       </p>
+
+      <AISummaryCard facts={facts} />
 
       {/* ------------------------------------------------ key figures */}
       <Card title="Key figures" subtitle={`${period} · death-rate colours use a ${UNIT_DEATH_BENCHMARK.source}: green ≤ ${UNIT_DEATH_BENCHMARK.green}%, amber ≤ ${UNIT_DEATH_BENCHMARK.amber}%`}>

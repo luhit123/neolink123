@@ -313,6 +313,8 @@ export interface AnalysisCase {
   followUp?: FollowUp;
   /** Link to a NeoLink patient record, when the baby was admitted in NeoLink. */
   neolinkPatientId?: string;
+  /** Short reference for lists (NeoLink tracking ID or IP number); never a name. */
+  displayRef?: string;
   createdAt: string;
   updatedAt: string;
 }

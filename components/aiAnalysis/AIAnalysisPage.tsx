@@ -12,6 +12,7 @@ import type { Dataset } from '../../services/aiAnalysis/types';
 import { AnalysisData, AnalysisScope, loadAnalysisData } from '../../services/aiAnalysis/repository';
 import SummaryDashboard from './SummaryDashboard';
 import HospitalSummary from './HospitalSummary';
+import Watchlist from './Watchlist';
 import ManageData from './ManageData';
 import { Card, ComingNext } from './ui';
 
@@ -55,7 +56,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'facilities', label: 'Facilities', icon: Hospital, step: 6, plan: [
     'Facility performance adjusted for how sick their babies are: time to antibiotics, KMC, breastfeeding, steroids, overcrowding.',
   ] },
-  { id: 'watchlist', label: 'Watchlist & alerts', icon: Bell, step: 7, plan: [
+  { id: 'watchlist', label: 'Watchlist (AI risk)', icon: Bell, step: 7, plan: [
     'Pregnancies and babies at high risk now, with the reasons listed; trend alerts when a rate rises.',
   ] },
   { id: 'timeline', label: 'Case timeline', icon: Clock, step: 8, plan: [
@@ -73,7 +74,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'manage', label: 'Manage data', icon: Database, step: 1, managersOnly: true },
 ];
 
-const BUILT: SectionId[] = ['summary', 'manage'];
+const BUILT: SectionId[] = ['summary', 'watchlist', 'manage'];
 
 interface Props {
   scope: AnalysisScope;
@@ -157,6 +158,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
         </Card>
       );
     }
+    if (section === 'watchlist') return <Watchlist cases={cases} areas={data!.areas} />;
     if (dataset === 'live') {
       return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
     }

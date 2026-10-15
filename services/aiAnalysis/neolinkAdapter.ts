@@ -275,6 +275,7 @@ export const patientToCase = (p: Patient): AnalysisCase | null => {
     unitStay,
     death,
     neolinkPatientId: p.id,
+    displayRef: p.ntid || p.ipNumber || p.sncuRegNo || undefined,
     createdAt: p.createdAt ?? admittedAt,
     updatedAt: p.lastEditedAt ?? p.createdAt ?? admittedAt,
   };

@@ -42,3 +42,16 @@ export const RAG_LABEL: Record<Rag, string> = {
   green: 'At or below target',
   grey: 'Too few cases to judge',
 };
+
+/**
+ * Deaths per 100 babies admitted to a newborn unit. There is no official
+ * target; these bands are a NeoLink working benchmark and are labelled as such.
+ */
+export const UNIT_DEATH_BENCHMARK = { green: 5, amber: 10, source: 'NeoLink working benchmark (not an official target)' };
+
+export const ragForUnitDeathRate = (r: RateResult): Rag => {
+  if (r.value === null || r.reliability === 'insufficient') return 'grey';
+  if (r.value <= UNIT_DEATH_BENCHMARK.green) return 'green';
+  if (r.value <= UNIT_DEATH_BENCHMARK.amber) return 'amber';
+  return 'red';
+};

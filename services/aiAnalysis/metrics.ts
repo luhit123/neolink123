@@ -139,7 +139,7 @@ export interface FacilityRate {
 export const facilityDeathRates = (cases: AnalysisCase[], facilities: Facility[]): FacilityRate[] => {
   const byFacility = new Map<string, AnalysisCase[]>();
   for (const c of cases) {
-    if (!c.unitStay || !isLiveBirth(c)) continue;
+    if (!c.unitStay?.outcome || !isLiveBirth(c)) continue;
     const list = byFacility.get(c.unitStay.facilityId) ?? [];
     list.push(c);
     byFacility.set(c.unitStay.facilityId, list);
@@ -149,8 +149,8 @@ export const facilityDeathRates = (cases: AnalysisCase[], facilities: Facility[]
     .map((facility) => {
       const adm = byFacility.get(facility.id)!;
       const died = (list: AnalysisCase[]) => list.filter((c) => c.unitStay!.outcome === 'died').length;
-      const inb = adm.filter((c) => c.unitStay!.inborn);
-      const outb = adm.filter((c) => !c.unitStay!.inborn);
+      const inb = adm.filter((c) => c.unitStay!.inborn === true);
+      const outb = adm.filter((c) => c.unitStay!.inborn === false);
       return {
         facility,
         admissions: adm.length,
@@ -165,10 +165,10 @@ export const facilityDeathRates = (cases: AnalysisCase[], facilities: Facility[]
 
 /** Inborn vs outborn death rate across all newborn units. */
 export const inbornVsOutborn = (cases: AnalysisCase[]) => {
-  const adm = cases.filter((c) => isLiveBirth(c) && !!c.unitStay);
+  const adm = cases.filter((c) => isLiveBirth(c) && !!c.unitStay?.outcome);
   const died = (list: AnalysisCase[]) => list.filter((c) => c.unitStay!.outcome === 'died').length;
-  const inb = adm.filter((c) => c.unitStay!.inborn);
-  const outb = adm.filter((c) => !c.unitStay!.inborn);
+  const inb = adm.filter((c) => c.unitStay!.inborn === true);
+  const outb = adm.filter((c) => c.unitStay!.inborn === false);
   return {
     inborn: rate(died(inb), inb.length, 100),
     outborn: rate(died(outb), outb.length, 100),

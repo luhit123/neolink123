@@ -72,7 +72,7 @@ export const areaDrivers = (
     let inYes = 0, inN = 0, outYes = 0, outN = 0;
     for (const c of births) {
       const has = factor.test(c, ctx);
-      if (has === null) continue;
+      if (has == null) continue;
       if (areaKey(c, level) === areaId) { inN++; if (has) inYes++; } else { outN++; if (has) outYes++; }
     }
     if (inN < 20 || outN < 20) continue;

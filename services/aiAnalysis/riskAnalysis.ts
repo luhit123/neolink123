@@ -27,7 +27,7 @@ export const makeContext = (areas: Area[], settings: AnalysisSettings = DEFAULT_
 const factorPopulation = (cases: AnalysisCase[], factor: RiskFactor, outcome: OutcomeDef): AnalysisCase[] => {
   let base = outcomePopulation(cases, outcome.population);
   if (factor.population === 'preterm-births') base = base.filter((c) => (c.delivery?.gestationalWeeks ?? 99) < 34);
-  if (factor.population === 'admitted') base = base.filter((c) => isLiveBirth(c) && !!c.unitStay);
+  if (factor.population === 'admitted') base = base.filter((c) => isLiveBirth(c) && !!c.unitStay?.outcome);
   if (factor.population === 'referred') base = base.filter((c) => !!c.journey);
   return base;
 };
@@ -48,7 +48,7 @@ export const analyseFactor = (
   let eN = 0, eE = 0, uN = 0, uE = 0, unknown = 0;
   for (const c of factorPopulation(cases, factor, outcome)) {
     const has = factor.test(c, ctx);
-    if (has === null) { unknown++; continue; }
+    if (has == null) { unknown++; continue; }
     const event = outcome.test(c);
     if (has) { eN++; if (event) eE++; } else { uN++; if (event) uE++; }
   }
@@ -92,7 +92,7 @@ export const factorPrevalence = (
     const key = groupBy(c);
     if (key === null) continue;
     const has = factor.test(c, ctx);
-    if (has === null) continue;
+    if (has == null) continue;
     const g = groups.get(key) ?? { yes: 0, n: 0 };
     g.n++;
     if (has) g.yes++;
@@ -143,7 +143,7 @@ export const dangerousCombinations = (
       for (let p = 0; p < pop.length; p++) {
         const fa = flags[i][p];
         const fb = flags[k][p];
-        if (fa === null || fb === null) continue;
+        if (fa == null || fb == null) continue;
         const cell = fa && fb ? cells.both : fa ? cells.aOnly : fb ? cells.bOnly : cells.neither;
         cell[0]++;
         if (events[p]) cell[1]++;

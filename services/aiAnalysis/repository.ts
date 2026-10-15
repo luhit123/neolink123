@@ -15,7 +15,9 @@ import {
 import { db } from '../../firebaseConfig';
 import { AI_COLLECTIONS } from './types';
 import type { AnalysisCase, Area, CaseIdentity, Dataset, Facility } from './types';
+import type { Institution, Patient } from '../../types';
 import { generateSampleDataset } from './sampleData';
+import { districtsFromPatients, facilitiesFromInstitutions, patientToCase } from './neolinkAdapter';
 
 export interface AnalysisData {
   dataset: Dataset;
@@ -51,6 +53,45 @@ const readCasesFor = async (dataset: Dataset, institutionIds: string[]): Promise
   return out;
 };
 
+/**
+ * Real data: the NeoLink admissions the reader may see, converted to analysis
+ * cases in the browser (names are never copied). Rules decide what can be read:
+ * SuperAdmins and all-access Officials read every patient; everyone else reads
+ * their institutions' patients only.
+ */
+const loadNeolinkAdmissions = async (scope: AnalysisScope): Promise<Omit<AnalysisData, 'loadedAt'>> => {
+  let patients: Patient[] = [];
+  if (scope.kind === 'all') {
+    const snap = await getDocs(collection(db, 'patients'));
+    patients = snap.docs.map((d) => ({ ...(d.data() as Patient), id: d.id }));
+  } else {
+    for (let i = 0; i < scope.ids.length; i += 30) {
+      const snap = await getDocs(query(collection(db, 'patients'), where('institutionId', 'in', scope.ids.slice(i, i + 30))));
+      patients.push(...snap.docs.map((d) => ({ ...(d.data() as Patient), id: d.id })));
+    }
+  }
+  // Institution names for the facility comparison. Non-SuperAdmins may only list active ones.
+  let institutions: Institution[] = [];
+  try {
+    const snap = await getDocs(scope.kind === 'all'
+      ? collection(db, 'institutions')
+      : query(collection(db, 'institutions'), where('isActive', '==', true)));
+    institutions = snap.docs.map((d) => ({ ...(d.data() as Institution), id: d.id }));
+  } catch {
+    // An all-access Official cannot list inactive institutions; fall back to active ones.
+    const snap = await getDocs(query(collection(db, 'institutions'), where('isActive', '==', true)));
+    institutions = snap.docs.map((d) => ({ ...(d.data() as Institution), id: d.id }));
+  }
+  const cases = patients.map(patientToCase).filter((c): c is AnalysisCase => c !== null);
+  const used = new Set(cases.map((c) => c.reportingInstitutionId));
+  return {
+    dataset: 'live',
+    cases,
+    areas: districtsFromPatients(patients.filter((p) => used.has(p.institutionId))),
+    facilities: facilitiesFromInstitutions(institutions.filter((i) => used.has(i.id))),
+  };
+};
+
 export const loadAnalysisData = async (
   dataset: Dataset,
   scope: AnalysisScope,
@@ -58,6 +99,12 @@ export const loadAnalysisData = async (
 ): Promise<AnalysisData> => {
   const key = cacheKey(dataset, scope);
   if (!refresh && cache.has(key)) return cache.get(key)!;
+  if (dataset === 'live') {
+    // Field data entry (ai_cases, step 9) will be merged here once it exists.
+    const data: AnalysisData = { ...(await loadNeolinkAdmissions(scope)), loadedAt: Date.now() };
+    cache.set(key, data);
+    return data;
+  }
   const [areas, facilities, cases] = await Promise.all([
     readAll<Area>(AI_COLLECTIONS.areas, dataset),
     readAll<Facility>(AI_COLLECTIONS.facilities, dataset),

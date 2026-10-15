@@ -95,70 +95,81 @@ export type Education = 'none' | 'primary' | 'secondary' | 'higher';
 export type EconomicStatus = 'BPL' | 'APL';
 export type SteroidCoverage = 'none' | 'partial' | 'complete' | 'not-indicated';
 
+/**
+ * Any field may be missing (undefined) in real records, e.g. cases built from
+ * NeoLink admissions. Missing means "not known", never "no": risk factor tests
+ * return null for it and the case is left out of that factor's analysis.
+ */
 export interface MotherDetails {
-  ageYears: number;
-  gravida: number;
+  ageYears?: number;
+  gravida?: number;
   /** Months since the previous birth; null for a first pregnancy. */
-  birthIntervalMonths: number | null;
-  education: Education;
-  economicStatus: EconomicStatus;
-  ancVisits: number;
+  birthIntervalMonths?: number | null;
+  education?: Education;
+  economicStatus?: EconomicStatus;
+  ancVisits?: number;
   /** Gestational week of the first ANC visit; null if none. */
-  firstAncWeek: number | null;
-  ifaTabletsConsumed: number;
-  calciumGiven: boolean;
-  ttGiven: boolean;
+  firstAncWeek?: number | null;
+  ifaTabletsConsumed?: number;
+  calciumGiven?: boolean;
+  ttGiven?: boolean;
   systolicBp?: number;
   diastolicBp?: number;
-  preEclampsia: boolean;
-  diabetes: boolean;
-  thyroidDisorder: boolean;
-  malaria: boolean;
-  hiv: boolean;
-  syphilis: boolean;
-  uti: boolean;
-  feverInLabour: boolean;
-  previousStillbirth: boolean;
-  previousNeonatalDeath: boolean;
-  antenatalSteroids: SteroidCoverage;
+  /** Recorded as a diagnosis (PIH / pre-eclampsia) when no BP values exist. */
+  hypertension?: boolean;
+  preEclampsia?: boolean;
+  diabetes?: boolean;
+  thyroidDisorder?: boolean;
+  malaria?: boolean;
+  hiv?: boolean;
+  syphilis?: boolean;
+  uti?: boolean;
+  feverInLabour?: boolean;
+  previousStillbirth?: boolean;
+  previousNeonatalDeath?: boolean;
+  antenatalSteroids?: SteroidCoverage;
   heightCm?: number;
   weightKg?: number;
   muacCm?: number;
-  hb: HbReading[];
-  anemiaTreatment: AnemiaTreatment[];
+  hb?: HbReading[];
+  /** "Maternal anemia" ticked in a record that has no Hb values. */
+  anemiaReported?: boolean;
+  anemiaTreatment?: AnemiaTreatment[];
 }
 
 // ============================================================================
 // Delivery and newborn at birth
 // ============================================================================
 
-export type PlaceOfBirth = 'home' | 'transit' | FacilityLevel;
+/** 'facility' = a health facility of unknown level (hospital records). */
+export type PlaceOfBirth = 'home' | 'transit' | 'facility' | FacilityLevel;
 export type Attendant = 'doctor' | 'nurse' | 'ANM' | 'TBA' | 'relative' | 'none';
 export type DeliveryMode = 'normal' | 'caesarean' | 'assisted';
 export type Sex = 'male' | 'female' | 'ambiguous';
 
+/** Only birthAt is always present; anything else may be unknown. */
 export interface DeliveryDetails {
   /** ISO date-time of birth. */
   birthAt: string;
-  place: PlaceOfBirth;
+  place?: PlaceOfBirth;
   facilityId?: string;
-  attendant: Attendant;
-  mode: DeliveryMode;
+  attendant?: Attendant;
+  mode?: DeliveryMode;
   labourHours?: number;
-  prom: boolean;
-  meconium: boolean;
-  multiple: boolean;
-  gestationalWeeks: number;
-  birthWeightG: number;
-  sex: Sex;
+  prom?: boolean;
+  meconium?: boolean;
+  multiple?: boolean;
+  gestationalWeeks?: number;
+  birthWeightG?: number;
+  sex?: Sex;
   apgar1?: number;
   apgar5?: number;
-  resuscitated: boolean;
+  resuscitated?: boolean;
   delayedCordClamping?: boolean;
-  skinToSkin: boolean;
-  breastfedWithin1h: boolean;
-  vitaminK: boolean;
-  warmthCare: boolean;
+  skinToSkin?: boolean;
+  breastfedWithin1h?: boolean;
+  vitaminK?: boolean;
+  warmthCare?: boolean;
 }
 
 // ============================================================================
@@ -181,11 +192,11 @@ export interface ReferralJourney {
   departedAt?: string;
   visits: FacilityVisit[];
   firstTreatmentAt?: string;
-  transport: Transport;
+  transport?: Transport;
   distanceKm?: number;
   travelMinutes?: number;
-  facilitiesSkipped: number;
-  receivingFacilityInformed: boolean;
+  facilitiesSkipped?: number;
+  receivingFacilityInformed?: boolean;
   arrivalTempC?: number;
   arrivalGlucoseMgDl?: number;
   arrivalSpo2?: number;
@@ -203,26 +214,27 @@ export type UnitOutcome = 'discharged' | 'died' | 'referred' | 'left-against-adv
 
 export interface UnitStay {
   facilityId: string;
-  inborn: boolean;
+  inborn?: boolean;
   admittedAt: string;
-  ageAtAdmissionHours: number;
+  ageAtAdmissionHours?: number;
   diagnoses: string[];
-  condition: ConditionAtAdmission;
-  oxygen: boolean;
-  cpap: boolean;
-  ventilator: boolean;
-  antibiotics: boolean;
+  condition?: ConditionAtAdmission;
+  oxygen?: boolean;
+  cpap?: boolean;
+  ventilator?: boolean;
+  antibiotics?: boolean;
   /** Minutes from admission to first antibiotic dose. */
   antibioticMinutes?: number;
-  phototherapy: boolean;
-  surfactant: boolean;
-  kmcHours: number;
-  feeding: FeedingMode;
-  complications: string[];
+  phototherapy?: boolean;
+  surfactant?: boolean;
+  kmcHours?: number;
+  feeding?: FeedingMode;
+  complications?: string[];
   /** Unit occupancy at admission, % of beds. */
-  occupancyPct: number;
-  babiesPerNurse: number;
-  outcome: UnitOutcome;
+  occupancyPct?: number;
+  babiesPerNurse?: number;
+  /** Undefined while the baby is still admitted. */
+  outcome?: UnitOutcome;
   endedAt?: string;
 }
 
@@ -275,9 +287,13 @@ export interface FollowUp {
 
 export type CaseOutcome = 'alive' | 'stillbirth' | 'died';
 
+/** Where a case came from: generated sample, a NeoLink admission, or field data entry. */
+export type CaseOrigin = 'sample' | 'neolink-admission' | 'field-entry';
+
 export interface AnalysisCase {
   id: string;
   dataset: Dataset;
+  origin?: CaseOrigin;
   /** NeoLink institution that entered the case (drives who may see it). */
   reportingInstitutionId: string;
   pregnancyId: string;

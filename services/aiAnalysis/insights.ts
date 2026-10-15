@@ -7,7 +7,10 @@
  * described as links ("linked with", "more common among"), never as proven causes.
  */
 import type { CauseOfDeath } from './types';
-import type { CoreRates, MonthPoint, CauseCount } from './metrics';
+import type { CoreRates, MonthPoint, CauseCount, FacilityRate } from './metrics';
+import type { HospitalRates, BandRow, UnitMonth, FactorCompleteness } from './hospitalMetrics';
+import { WEIGHT_BAND_LABEL } from './hospitalMetrics';
+import type { WeightBand } from './derive';
 import type { FactorAnalysis } from './riskAnalysis';
 import type { AreaRate, AreaDriver } from './areas';
 import type { Actor } from './riskFactors';
@@ -241,5 +244,109 @@ export const gapsInsight = (rows: FactorAnalysis[], factorsChecked: number, outc
     basis: `Based on ${fmtInt(top.exposed.n + top.unexposed.n)} babies with this factor recorded.`,
     caution: 'These are links, not proven causes. Factors often come together (small babies are also often preterm), '
       + 'so the estimates overlap and should not be added up.',
+  };
+};
+
+// ------------------------------------------------------------------ hospital (NeoLink admission) notes
+
+export const hospitalRatesInsight = (r: HospitalRates, period: string, hospitals: number): Insight => {
+  const rateText = `${fmt(r.deathRate.value)}%`;
+  const early = r.earlyDeathShare.value ?? 0;
+  const outbornHigher = r.outborn.value !== null && r.inborn.value !== null && r.outborn.value > 1.5 * r.inborn.value;
+  return {
+    what: `Of ${fmtInt(r.admissions)} babies whose stay has ended, ${fmtInt(r.deaths)} died in the unit (${rateText}). `
+      + `${fmt(early, 0)}% of these deaths happened within 24 hours of admission.`
+      + (r.inborn.denominator && r.outborn.denominator
+        ? ` Babies born elsewhere died ${fmt(r.outborn.value)}% of the time, against ${fmt(r.inborn.value)}% for babies born here.`
+        : '')
+      + (r.stillAdmitted ? ` ${fmtInt(r.stillAdmitted)} babies are still admitted and are not counted yet.` : ''),
+    why: early >= 30
+      ? 'Many deaths within a day of admission usually mean babies arrive too late or too sick: the problem often starts before the unit.'
+      : outbornHigher
+        ? 'The gap between babies born elsewhere and babies born here points to problems before arrival: delivery, warmth and transport.'
+        : 'This is the unit\'s overall death rate; the tables below show where the deaths concentrate.',
+    action: early >= 30 || outbornHigher
+      ? 'Work with referring facilities: stabilise before transfer (warmth, sugar, oxygen), phone ahead, use 102/108 ambulances.'
+      : 'Review every death at the monthly death review and act on the most common cause below.',
+    who: early >= 30 || outbornHigher ? 'Facility in-charges and district officers.' : 'Facility in-charges and medical officers.',
+    basis: `Based on ${fmtInt(r.admissions)} finished stays${hospitals > 1 ? ` in ${hospitals} hospitals` : ''}, ${period}.`,
+    caution: smallNumbers(r.deathRate.reliability),
+  };
+};
+
+export const weightBandInsight = (rows: BandRow<WeightBand>[]): Insight | null => {
+  const known = rows.filter((r) => r.band !== 'not recorded');
+  if (!known.length) return null;
+  const worst = [...known].filter((r) => r.deathRate.reliability !== 'insufficient')
+    .sort((a, b) => (b.deathRate.value ?? 0) - (a.deathRate.value ?? 0))[0] ?? known[0];
+  const missing = rows.find((r) => r.band === 'not recorded');
+  const total = rows.reduce((s, r) => s + r.admissions, 0);
+  return {
+    what: `Deaths in each birth-weight group. The highest death rate is in babies ${WEIGHT_BAND_LABEL[worst.band].toLowerCase()} `
+      + `(${fmt(worst.deathRate.value)}%, ${worst.deaths} of ${worst.admissions}).`,
+    why: 'Smaller babies are expected to die more often; comparing each group over time (and with other units) shows whether care for small babies is improving.',
+    action: 'For small babies: kangaroo mother care, warmth, early breast milk, CPAP and infection control. For heavier babies who die, look for asphyxia and infection.',
+    who: 'Facility in-charges and medical officers.',
+    basis: `Based on ${fmtInt(total)} finished stays.`,
+    caution: missing && missing.admissions / total > 0.15
+      ? `Birth weight is missing for ${fmt((missing.admissions / total) * 100, 0)}% of babies. Record it for every admission.`
+      : smallNumbers(worst.deathRate.reliability),
+  };
+};
+
+export const unitTrendInsight = (months: UnitMonth[]): Insight | null => {
+  if (months.length < 2) return null;
+  const half = Math.min(6, Math.floor(months.length / 2));
+  const recent = months.slice(-half);
+  const before = months.slice(-2 * half, -half);
+  const sum = (ms: UnitMonth[], k: 'admissions' | 'deaths') => ms.reduce((s, m) => s + m[k], 0);
+  const rr = relativeRisk(sum(recent, 'deaths'), sum(recent, 'admissions'), sum(before, 'deaths'), sum(before, 'admissions'));
+  const pct = (ms: UnitMonth[]) => (sum(ms, 'admissions') ? (sum(ms, 'deaths') / sum(ms, 'admissions')) * 100 : 0);
+  const direction = rr.clearlyHigher ? 'rose' : rr.ciHigh !== null && rr.ciHigh < 1 ? 'fell' : 'did not change clearly';
+  return {
+    what: `Deaths per 100 finished stays by month of admission. Last ${half} months: ${fmt(pct(recent))}%, `
+      + `against ${fmt(pct(before))}% in the ${half} months before: it ${direction}.`,
+    why: direction === 'rose'
+      ? 'A real rise means something changed: staffing, equipment, an infection outbreak, or sicker referrals.'
+      : 'Month-to-month changes are expected with small numbers; watch the direction over several months.',
+    action: direction === 'rose'
+      ? 'Review the recent deaths together and check infection control and equipment.'
+      : 'Keep reviewing every death; look closer at any month well above the usual level.',
+    who: 'Facility in-charges.',
+    basis: `Based on ${months.length} months and ${fmtInt(sum(months, 'admissions'))} finished stays.`,
+    caution: smallNumbers(rr.reliability),
+  };
+};
+
+export const hospitalsInsight = (rows: FacilityRate[]): Insight | null => {
+  const usable = rows.filter((r) => r.deathRate.reliability !== 'insufficient');
+  if (rows.length < 2 || !usable.length) return null;
+  const top = usable[0];
+  return {
+    what: `Death rate in each hospital's newborn unit. ${top.facility.name} is highest at ${fmt(top.deathRate.value)}% `
+      + `(${top.deaths} of ${top.admissions}).`,
+    why: 'Differences can come from the quality of care, but also from which babies a hospital receives: referral centres take sicker babies.',
+    action: 'Before judging, compare babies of the same weight and inborn/outborn status. Visit the highest unit and review its deaths with its staff.',
+    who: 'District officers and facility in-charges.',
+    basis: `Based on ${rows.length} hospitals and ${fmtInt(rows.reduce((s, r) => s + r.admissions, 0))} finished stays.`,
+    caution: 'Not yet adjusted for how sick each hospital\'s babies were (case mix). That comes with the facility section.',
+  };
+};
+
+export const completenessInsight = (rows: FactorCompleteness[]): Insight | null => {
+  if (!rows.length) return null;
+  const usable = rows.filter((r) => (r.recorded.value ?? 0) >= 50);
+  const sparse = rows.filter((r) => (r.recorded.value ?? 0) > 0 && (r.recorded.value ?? 0) < 50);
+  const never = rows.filter((r) => !r.recorded.value);
+  return {
+    what: `Of ${rows.length} risk factors, ${usable.length} are recorded for at least half of the babies, `
+      + `${sparse.length} only for some, and ${never.length} are not recorded in NeoLink admissions at all.`,
+    why: 'A factor can only be analysed when it is recorded. Missing maternal history hides the causes that start before birth.',
+    action: 'Fill the maternal history section (age, ANC visits, steroids, illnesses) and birth weight and gestation for every admission.',
+    who: 'Medical officers and data operators in each unit.',
+    basis: `Based on all finished stays in the selection.`,
+    caution: never.length
+      ? 'Factors about villages, travel and the three delays need field data entry (step 9); hospital records do not hold them.'
+      : undefined,
   };
 };

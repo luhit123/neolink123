@@ -11,6 +11,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { Dataset } from '../../services/aiAnalysis/types';
 import { AnalysisData, AnalysisScope, loadAnalysisData } from '../../services/aiAnalysis/repository';
 import SummaryDashboard from './SummaryDashboard';
+import HospitalSummary from './HospitalSummary';
 import ManageData from './ManageData';
 import { Card, ComingNext } from './ui';
 
@@ -89,7 +90,8 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scope = useMemo(() => scopeProp, [scopeKey]);
   const [section, setSection] = useState<SectionId>('summary');
-  const [dataset, setDataset] = useState<Dataset>('sample');
+  // Real hospital data first; sample districts stay one tap away.
+  const [dataset, setDataset] = useState<Dataset>('live');
   const [districtId, setDistrictId] = useState<string>('all');
   const [data, setData] = useState<AnalysisData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,9 +121,12 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
     [data, districtId]
   );
   const period = useMemo(() => {
-    const births = cases.map((c) => c.delivery?.birthAt).filter(Boolean).sort() as string[];
-    return births.length ? `${monthLabel(births[0])} – ${monthLabel(births[births.length - 1])}` : '';
-  }, [cases]);
+    // Real data is admissions, so its period runs by admission date.
+    const dates = (dataset === 'live'
+      ? cases.map((c) => c.unitStay?.admittedAt)
+      : cases.map((c) => c.delivery?.birthAt)).filter(Boolean).sort() as string[];
+    return dates.length ? `${monthLabel(dates[0])} – ${monthLabel(dates[dates.length - 1])}` : '';
+  }, [cases, dataset]);
 
   const visibleSections = SECTIONS.filter((s) => !s.managersOnly || canManageData);
   const current = SECTIONS.find((s) => s.id === section)!;
@@ -141,16 +146,19 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
     if (error) return <Card title="Could not load the data"><p className="text-sm text-red-700">{error}</p></Card>;
     if (!cases.length) {
       return (
-        <Card title={dataset === 'sample' ? 'No sample data yet' : 'No real cases yet'}>
+        <Card title={dataset === 'sample' ? 'No sample data yet' : 'No admissions yet'}>
           <p className="text-sm text-slate-600">
             {dataset === 'sample'
               ? canManageData
                 ? 'Open "Manage data" and load the sample districts to see the analysis working.'
                 : 'Ask the SuperAdmin to load the sample districts.'
-              : 'Real cases will appear here once data entry (step 9) is in use. Switch to sample data to explore the analysis.'}
+              : 'No NICU/SNCU admissions (or PICU admissions under 1 year) are recorded in NeoLink for this selection yet.'}
           </p>
         </Card>
       );
+    }
+    if (dataset === 'live') {
+      return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} />;
     }
     return <SummaryDashboard cases={cases} areas={data!.areas} period={period} zoneLevel="block" />;
   };

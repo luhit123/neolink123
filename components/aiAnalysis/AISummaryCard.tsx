@@ -40,34 +40,38 @@ const AISummaryCard: React.FC<Props> = ({ facts }) => {
   };
 
   return (
-    <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-sky-50 p-4 shadow-sm sm:p-5">
+    <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-sky-600 p-[1px] shadow-[0_12px_32px_-18px_rgba(79,70,229,0.6)]">
+      <div className="rounded-[15px] bg-white/95 p-4 sm:p-5">
       <header className="flex flex-wrap items-center gap-2">
-        <Sparkles className="h-5 w-5 text-indigo-600" aria-hidden />
-        <h3 className="mr-auto text-base font-semibold text-slate-900">AI summary</h3>
-        <select
-          value={language}
-          onChange={(e) => setLanguage(e.target.value as SummaryLanguage)}
-          aria-label="Summary language"
-          className="rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-sm text-slate-700"
-        >
-          {SUMMARY_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-        </select>
+        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-sky-500 text-white shadow-sm">
+          <Sparkles className="h-4 w-4" aria-hidden />
+        </span>
+        <div className="mr-auto min-w-0 flex-1 basis-40">
+          <h3 className="text-[15px] font-semibold tracking-tight text-slate-900">AI summary</h3>
+          <p className="text-[11px] text-slate-500">Key points and priorities from this page · no patient details sent</p>
+        </div>
+        <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs" role="group" aria-label="Summary language">
+          {SUMMARY_LANGUAGES.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => setLanguage(l.id)}
+              aria-pressed={language === l.id}
+              className={`rounded-md px-2 py-1 font-medium ${language === l.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+            >
+              {l.id === 'English' ? 'EN' : l.label}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           onClick={write}
           disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
         >
-          {busy ? 'Writing…' : summary ? 'Write again' : 'Write AI summary'}
+          {busy ? 'Writing…' : summary ? 'Rewrite' : 'Write summary'}
         </button>
       </header>
-
-      {!summary && !error && (
-        <p className="mt-2 text-sm text-slate-600">
-          Gemini reads the totals on this page and writes the main points and priorities in plain words.
-          Only totals and rates are sent, never patient details. Every number it writes is checked against the statistics.
-        </p>
-      )}
       {error && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{error}</p>}
 
       {summary && (
@@ -101,11 +105,11 @@ const AISummaryCard: React.FC<Props> = ({ facts }) => {
             </p>
           )}
           <p className="text-[11px] text-slate-500">
-            Written by Google Gemini ({summary.model}) from the totals on this page. An AI summary can miss or misread things;
-            the charts and notes below are the reference.
+            Written by Google Gemini ({summary.model}) from the totals on this page. It can miss things; the charts below are the reference.
           </p>
         </div>
       )}
+      </div>
     </section>
   );
 };

@@ -5,7 +5,7 @@ import { makeContext } from '../../services/aiAnalysis/riskAnalysis';
 import { pregnancyWatchlist, unitWatchlist } from '../../services/aiAnalysis/watchlist';
 import type { RiskBand, RiskModel } from '../../services/aiAnalysis/riskModel';
 import { fmt, fmtInt, times } from '../../services/aiAnalysis/insights';
-import { Card, InsightNote } from './ui';
+import { Panel, Takeaway } from './ui';
 
 interface Props {
   cases: AnalysisCase[];
@@ -71,7 +71,7 @@ const Watchlist: React.FC<Props> = ({ cases, areas }) => {
 
   return (
     <div className="space-y-5">
-      <Card
+      <Panel
         title={unit.showingRecent ? 'Babies admitted in the last 30 days: AI risk score' : 'Babies in the unit now: AI risk score'}
         subtitle="Chance of dying in the unit, learned from finished stays in this data · High = at least twice the usual risk"
       >
@@ -103,7 +103,10 @@ const Watchlist: React.FC<Props> = ({ cases, areas }) => {
             </ul>
           ) : <p className="mt-3 text-sm text-slate-600">No babies are in the unit now.</p>
         )}
-        <InsightNote insight={{
+        <Takeaway insight={{
+          headline: unit.model.usable
+            ? `${high.length} ${high.length === 1 ? 'baby needs' : 'babies need'} close watching: at least twice the usual risk`
+            : 'AI score not shown yet: not accurate enough on this data',
           what: unit.model.usable
             ? `${high.length} of ${unit.scores.length} babies have at least twice the usual risk of dying in the unit (usual: ${fmt(unit.model.baseRisk * 100)}%). Each row lists the recorded factors that raise that baby's score most.`
             : 'The AI score is not shown because it is not yet accurate enough on this data.',
@@ -113,10 +116,10 @@ const Watchlist: React.FC<Props> = ({ cases, areas }) => {
           basis: `Learned from ${fmtInt(unit.model.trainedOn)} finished stays with ${unit.model.events} deaths.`,
           caution: 'A score is a prompt for attention, not a diagnosis: clinical judgement comes first. It reflects patterns in past records, including their gaps.',
         }} />
-      </Card>
+      </Panel>
 
       {preg.total > 0 && (
-        <Card title="Pregnancies to watch" subtitle={`${fmtInt(preg.total)} ongoing pregnancies · flagged when they have risk factors this data links with newborn deaths`}>
+        <Panel title="Pregnancies to watch" subtitle={`${fmtInt(preg.total)} ongoing pregnancies · flagged when they have risk factors this data links with newborn deaths`}>
           <ModelQuality model={preg.model} unit="per 1,000" per={1000} />
           {!preg.model.usable && (
             <p className="mt-3 text-xs text-slate-500">
@@ -146,14 +149,15 @@ const Watchlist: React.FC<Props> = ({ cases, areas }) => {
               ))}
             </ul>
           ) : <p className="mt-3 text-sm text-slate-600">No ongoing pregnancy has a risk factor linked with newborn deaths in this data.</p>}
-          <InsightNote insight={{
+          <Takeaway insight={{
+            headline: `${preg.flagged.length} pregnancies have risk factors linked with newborn deaths`,
             what: `${preg.flagged.length} of ${fmtInt(preg.total)} ongoing pregnancies have at least one of ${preg.linked.length} risk factors that this data clearly links with newborn deaths.`,
             why: 'These mothers benefit most from birth planning: delivery at a facility with a newborn unit, and transport arranged in advance.',
             action: 'Line-list flagged mothers; birth plan, facility delivery, steroids if preterm labour, and an ASHA visit within 24 hours of birth.',
             who: 'ASHAs and ANMs, with medical officers for high-risk referrals.',
             basis: `Based on ${fmtInt(preg.total)} ongoing pregnancies and the links found in this data's finished births.`,
           }} />
-        </Card>
+        </Panel>
       )}
     </div>
   );

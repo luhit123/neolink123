@@ -18,6 +18,8 @@ import { relativeRisk, Reliability } from './stats';
 import { RATE_TARGETS } from './targets';
 
 export interface Insight {
+  /** One-line takeaway shown first; the rest is in "More detail". */
+  headline?: string;
   what: string;
   why: string;
   action: string;
@@ -196,6 +198,7 @@ export const causesInsight = (causes: CauseCount[]): Insight | null => {
   const unknown = causes.find((c) => c.cause === 'unknown');
   const next = [second, third].filter(Boolean).map((c) => `${lowerFirst(CAUSE_INFO[c.cause].label)} (${fmt(c.share.value, 0)}%)`);
   return {
+    headline: `Top cause: ${info.label} (${fmt(top.share.value, 0)}% of deaths)`,
     what: `The main cause recorded for each newborn death. ${info.label} is the most common (${fmt(top.share.value, 0)}% of deaths)`
       + (next.length ? `, followed by ${next.join(' and ')}.` : '.'),
     why: 'Most of these causes are preventable with known, low-cost care. Knowing which leads tells you where to start.',
@@ -233,6 +236,7 @@ export const gapsInsight = (rows: FactorAnalysis[], factorsChecked: number, outc
   if (!top) return null;
   const totalEvents = top.exposed.events + top.unexposed.events;
   return {
+    headline: `Most deaths linked: ${top.factor.label} (${times(top.relativeRisk)} the risk)`,
     what: `All ${factorsChecked} risk factors were checked against ${lowerFirst(outcomeLabel)}; these are linked with the most cases. `
       + `${top.factor.label}: ${times(top.relativeRisk)} the risk (${fmt((top.exposed.risk ?? 0) * 1000)} vs ${fmt((top.unexposed.risk ?? 0) * 1000)} per 1,000), `
       + `present in ${fmt((top.prevalence ?? 0) * 100, 0)}% of the babies assessed.`,
@@ -254,6 +258,7 @@ export const hospitalRatesInsight = (r: HospitalRates, period: string, hospitals
   const early = r.earlyDeathShare.value ?? 0;
   const outbornHigher = r.outborn.value !== null && r.inborn.value !== null && r.outborn.value > 1.5 * r.inborn.value;
   return {
+    headline: `${fmt(r.deathRate.value)}% of admitted babies died in the unit` + (early >= 30 ? `; ${fmt(early, 0)}% of these deaths came within a day of admission` : ''),
     what: `Of ${fmtInt(r.admissions)} babies whose stay has ended, ${fmtInt(r.deaths)} died in the unit (${rateText}). `
       + `${fmt(early, 0)}% of these deaths happened within 24 hours of admission.`
       + (r.inborn.denominator && r.outborn.denominator
@@ -282,6 +287,7 @@ export const weightBandInsight = (rows: BandRow<WeightBand>[]): Insight | null =
   const missing = rows.find((r) => r.band === 'not recorded');
   const total = rows.reduce((s, r) => s + r.admissions, 0);
   return {
+    headline: `Highest death rate: babies ${WEIGHT_BAND_LABEL[worst.band].toLowerCase()} (${fmt(worst.deathRate.value)}%)`,
     what: `Deaths in each birth-weight group. The highest death rate is in babies ${WEIGHT_BAND_LABEL[worst.band].toLowerCase()} `
       + `(${fmt(worst.deathRate.value)}%, ${worst.deaths} of ${worst.admissions}).`,
     why: 'Smaller babies are expected to die more often; comparing each group over time (and with other units) shows whether care for small babies is improving.',
@@ -304,6 +310,7 @@ export const unitTrendInsight = (months: UnitMonth[]): Insight | null => {
   const pct = (ms: UnitMonth[]) => (sum(ms, 'admissions') ? (sum(ms, 'deaths') / sum(ms, 'admissions')) * 100 : 0);
   const direction = rr.clearlyHigher ? 'rose' : rr.ciHigh !== null && rr.ciHigh < 1 ? 'fell' : 'did not change clearly';
   return {
+    headline: `Last ${half} months: ${fmt(pct(recent))}% vs ${fmt(pct(before))}% before (${direction === 'did not change clearly' ? 'no clear change' : direction})`,
     what: `Deaths per 100 finished stays by month of admission. Last ${half} months: ${fmt(pct(recent))}%, `
       + `against ${fmt(pct(before))}% in the ${half} months before: it ${direction}.`,
     why: direction === 'rose'
@@ -323,6 +330,7 @@ export const hospitalsInsight = (rows: FacilityRate[]): Insight | null => {
   if (rows.length < 2 || !usable.length) return null;
   const top = usable[0];
   return {
+    headline: `Highest: ${top.facility.name} at ${fmt(top.deathRate.value)}%`,
     what: `Death rate in each hospital's newborn unit. ${top.facility.name} is highest at ${fmt(top.deathRate.value)}% `
       + `(${top.deaths} of ${top.admissions}).`,
     why: 'Differences can come from the quality of care, but also from which babies a hospital receives: referral centres take sicker babies.',
@@ -339,6 +347,7 @@ export const completenessInsight = (rows: FactorCompleteness[]): Insight | null 
   const sparse = rows.filter((r) => (r.recorded.value ?? 0) > 0 && (r.recorded.value ?? 0) < 50);
   const never = rows.filter((r) => !r.recorded.value);
   return {
+    headline: `${usable.length} of ${rows.length} risk factors are recorded well enough to analyse`,
     what: `Of ${rows.length} risk factors, ${usable.length} are recorded for at least half of the babies, `
       + `${sparse.length} only for some, and ${never.length} are not recorded in NeoLink admissions at all.`,
     why: 'A factor can only be analysed when it is recorded. Missing maternal history hides the causes that start before birth.',

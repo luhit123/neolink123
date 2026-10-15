@@ -256,11 +256,6 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
               {placeName} · babies in the unit now · the score learns from all {placeCases.length.toLocaleString('en-IN')} records, whatever period is chosen
             </p>
           )}
-          {section !== 'watchlist' && BUILT.includes(section) && cases.length > 0 && (
-            <p className="text-sm text-slate-500">
-              {placeName} · {cases.length.toLocaleString('en-IN')} admissions · {period}
-            </p>
-          )}
           {renderBody()}
         </main>
       </div>

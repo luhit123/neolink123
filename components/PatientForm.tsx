@@ -1367,7 +1367,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             Type of Admission <span className="text-red-400">*</span>
                           </label>
                           <div className="flex flex-wrap gap-2">
-                            {Object.values(AdmissionType).map(at => (
+                            {Object.values(AdmissionType).filter(at => at !== AdmissionType.Outborn || patient.admissionType === AdmissionType.Outborn).map(at => (
                               <button
                                 key={at}
                                 type="button"
@@ -1389,7 +1389,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               >
                                 {at === AdmissionType.Inborn ? 'Inborn' :
                                   at === AdmissionType.OutbornHealthFacility ? 'Outborn (Health Facility)' :
-                                    'Outborn (Community)'}
+                                    at === AdmissionType.OutbornCommunity ? 'Outborn (Community)' : 'Outborn'}
                               </button>
                             ))}
                           </div>
@@ -1691,7 +1691,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                           Type of Admission <span className="text-red-400">*</span>
                         </label>
                         <div className="flex flex-wrap gap-2">
-                          {Object.values(AdmissionType).map(at => (
+                          {Object.values(AdmissionType).filter(at => at !== AdmissionType.Outborn || patient.admissionType === AdmissionType.Outborn).map(at => (
                             <button
                               key={at}
                               type="button"
@@ -1712,7 +1712,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                             >
                               {at === AdmissionType.Inborn ? 'Inborn' :
                                 at === AdmissionType.OutbornHealthFacility ? 'Outborn (Health Facility)' :
-                                  'Outborn (Community)'}
+                                  at === AdmissionType.OutbornCommunity ? 'Outborn (Community)' : 'Outborn'}
                             </button>
                           ))}
                         </div>

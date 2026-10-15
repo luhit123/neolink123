@@ -139,7 +139,7 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
         </div>
 
         {/* Content */}
-        <div className="p-4 sm:p-6 max-h-[calc(100vh-16rem)] overflow-y-auto">
+        <div className="p-4 sm:p-6 max-h-[calc(var(--screen-h)-16rem)] overflow-y-auto">
           {activeView === 'individual' ? (
             <>
               {/* Shift Type & Controls */}

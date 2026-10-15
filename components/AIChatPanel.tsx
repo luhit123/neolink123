@@ -203,7 +203,7 @@ const AIChatPanel: React.FC<AIChatPanelProps> = ({ patients, onClose }) => {
       <div
         ref={messagesContainerRef}
         className="flex-1 overflow-y-auto px-4 py-4 space-y-2 scroll-smooth"
-        style={{ maxHeight: 'calc(100vh - 260px)' }}
+        style={{ maxHeight: 'calc(var(--screen-h) - 260px)' }}
       >
         {chatState.conversations.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12">

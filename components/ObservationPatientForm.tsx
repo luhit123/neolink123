@@ -179,7 +179,7 @@ const ObservationPatientForm: React.FC<ObservationPatientFormProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 sm:space-y-5 max-h-[calc(100vh-120px)] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 sm:space-y-5 max-h-[calc(var(--screen-h)-120px)] overflow-y-auto">
           {/* Mother Name - First because it affects baby name */}
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">

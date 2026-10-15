@@ -191,7 +191,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({ institutionId, user
 
             {/* Dropdown Panel */}
             {isOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-slate-200 z-50 max-h-[70vh] overflow-hidden">
+                <div className="fixed inset-x-2 top-[calc(4rem+env(safe-area-inset-top))] sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 mt-2 sm:w-96 bg-white rounded-xl shadow-2xl border border-slate-200 z-50 max-h-[70vh] overflow-hidden">
                     {/* Header */}
                     <div className="bg-gradient-to-r from-amber-500 to-orange-500 text-white p-4 flex justify-between items-center">
                         <div>

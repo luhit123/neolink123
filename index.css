@@ -10,6 +10,19 @@ html {
   margin: 0;
   padding: 0;
   height: 100%;
+  /* No sideways rubber-banding on phones */
+  overscroll-behavior-x: none;
+}
+
+/* Visible screen height. 100vh on phones includes the area behind the browser
+   toolbar, which cuts off the bottom of full-height panels; dvh does not. */
+:root {
+  --screen-h: 100vh;
+}
+@supports (height: 100dvh) {
+  :root {
+    --screen-h: 100dvh;
+  }
 }
 
 body {

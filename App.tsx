@@ -605,11 +605,16 @@ function App() {
   }
 
   // AI Analysis (mortality reduction): SuperAdmins see everything; Officials see
-  // their assigned institutions. Sample data is visible to both.
-  if (showAIAnalysis && (userProfile.role === UserRole.SuperAdmin || (userProfile.role === UserRole.Official && officialData))) {
-    const scope = userProfile.role === UserRole.SuperAdmin || officialData?.canViewAllInstitutions
+  // their assigned institutions; hospital admins and doctors see their own
+  // hospital. Sample data is visible to all of them.
+  const hospitalAnalyst = !!userProfile.institutionId &&
+    [userProfile.role, ...(userProfile.allRoles ?? [])].some((r) => r === UserRole.Admin || r === UserRole.Doctor);
+  if (showAIAnalysis && (userProfile.role === UserRole.SuperAdmin || (userProfile.role === UserRole.Official && officialData) || hospitalAnalyst)) {
+    const scope = userProfile.role === UserRole.SuperAdmin || (userProfile.role === UserRole.Official && officialData?.canViewAllInstitutions)
       ? { kind: 'all' as const }
-      : { kind: 'institutions' as const, ids: officialData?.assignedInstitutionIds ?? [] };
+      : userProfile.role === UserRole.Official
+        ? { kind: 'institutions' as const, ids: officialData?.assignedInstitutionIds ?? [] }
+        : { kind: 'institutions' as const, ids: [userProfile.institutionId!] };
     return (
       <Suspense fallback={<DashboardSkeleton title="AI Analysis" />}>
         <AIAnalysisPage
@@ -718,7 +723,7 @@ function App() {
   // Show Referral Management Page
   if (showReferralManagement && userProfile.institutionId) {
     return (
-      <div className="min-h-screen neolink-app text-slate-900 pb-20">
+      <div className="min-h-screen neolink-app text-slate-900 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         <Header
           userRole={userProfile.role}
           onLogout={handleLogout}
@@ -726,7 +731,7 @@ function App() {
           onShowReferrals={() => { }} // Already on referrals page
         />
         <main>
-          <div className="container mx-auto p-4 sm:p-6">
+          <div className="container mx-auto p-0 sm:p-6">
             <Suspense fallback={
               <div className="neolink-app min-h-screen flex items-center justify-center">
                 <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
@@ -972,6 +977,7 @@ function App() {
                           aiReportsOpenedFromRef.current = 'dashboard';
                           window.history.pushState({ page: 'aiReports', from: 'dashboard' }, '', window.location.pathname);
                         }}
+                        onShowAIAnalysis={openAIAnalysis}
                         showPatientList={showPatientList}
                         setShowPatientList={setShowPatientList}
                         triggerAnalyticsScroll={triggerAnalyticsScroll}

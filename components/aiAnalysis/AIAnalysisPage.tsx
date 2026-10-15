@@ -157,28 +157,29 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
 
   return (
     <div className="min-h-screen neolink-app text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            aria-label="Back"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:px-3"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden /> Back
+            <ArrowLeft className="h-4 w-4" aria-hidden /> <span className="hidden sm:inline">Back</span>
           </button>
-          <div className="mr-auto">
+          <div className="mr-auto min-w-0 flex-1 sm:flex-none">
             <h1 className="text-lg font-semibold tracking-tight text-slate-950">AI Analysis</h1>
-            <p className="text-xs text-slate-500">Newborn and infant mortality reduction</p>
+            <p className="truncate text-xs text-slate-500">Newborn and infant mortality reduction</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-sm" role="group" aria-label="Data">
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className="inline-flex shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-sm" role="group" aria-label="Data">
               {(['sample', 'live'] as Dataset[]).map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => setDataset(d)}
                   aria-pressed={dataset === d}
-                  className={`rounded-lg px-3 py-1.5 font-medium ${dataset === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                  className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium sm:px-3 ${dataset === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 >
                   {d === 'sample' ? 'Sample data' : 'Real data'}
                 </button>
@@ -188,7 +189,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
               value={districtId}
               onChange={(e) => setDistrictId(e.target.value)}
               aria-label="District"
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 sm:flex-none"
             >
               <option value="all">All districts</option>
               {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -197,7 +198,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
               type="button"
               onClick={() => load(true)}
               aria-label="Reload data"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 text-sm text-slate-600 hover:bg-slate-50"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
             </button>

@@ -277,7 +277,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
       </header>
 
       {/* Content */}
-      <main className="max-w-5xl mx-auto px-3 py-3 pb-24">
+      <main className="max-w-5xl mx-auto px-3 py-3 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {/* Overview Tab */}
         {activeTab === 'overview' && (
           <div className="space-y-2.5">
@@ -331,7 +331,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
                 <span className="px-2 py-1 bg-amber-100 text-amber-700 text-xs font-medium rounded-lg">{localPatient.birthWeight} kg</span>
               )}
               {localPatient.doctorInCharge && (
-                <span className="px-2 py-1 bg-violet-100 text-violet-700 text-xs font-medium rounded-lg">Dr. {localPatient.doctorInCharge}</span>
+                <span className="px-2 py-1 bg-violet-100 text-violet-700 text-xs font-medium rounded-lg">{/^dr\.?\s/i.test(localPatient.doctorInCharge) ? localPatient.doctorInCharge : `Dr. ${localPatient.doctorInCharge}`}</span>
               )}
             </div>
 

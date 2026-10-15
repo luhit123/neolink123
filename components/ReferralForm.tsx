@@ -488,7 +488,7 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
           </div>
 
           {/* Letter Preview/Edit Section */}
-          <div className="p-6 space-y-4 max-h-[calc(100vh-250px)] overflow-y-auto">
+          <div className="p-6 space-y-4 max-h-[calc(var(--screen-h)-250px)] overflow-y-auto">
             {/* Info Banner */}
             <div className="bg-blue-50 border-l-4 border-blue-500 p-4 rounded-r-lg">
               <div className="flex items-start gap-3">
@@ -894,7 +894,7 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
           </div>
         </div>
 
-        <div className="p-6 space-y-6 max-h-[calc(100vh-200px)] overflow-y-auto">
+        <div className="p-6 space-y-6 max-h-[calc(var(--screen-h)-200px)] overflow-y-auto">
           {/* Patient Summary */}
           <div className="bg-sky-50 rounded-xl p-4 border border-sky-200">
             <h3 className="font-bold text-sky-900 mb-2">Patient Information</h3>

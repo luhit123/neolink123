@@ -54,7 +54,8 @@ const SimpleDateTimeInput: React.FC<SimpleDateTimeInputProps> = ({
   };
 
   return (
-    <div className={`flex flex-wrap gap-2 ${className}`}>
+    // Date on its own line on phones; the time controls always stay together.
+    <div className={`flex flex-col gap-2 sm:flex-row sm:flex-wrap ${className}`}>
       {/* Date Input */}
       <input
         type="date"
@@ -64,9 +65,10 @@ const SimpleDateTimeInput: React.FC<SimpleDateTimeInputProps> = ({
         onChange={(e) => updateDateTime(e.target.value, hour12, minute, ampm)}
         required={required}
         max={max?.slice(0, 10)}
-        className="flex-1 min-w-[140px] px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        className="w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[140px] px-3 py-2 bg-white border-2 border-blue-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
 
+      <div className="flex items-center gap-2">
       {/* Hour Dropdown */}
       <select
         value={hour12}
@@ -100,6 +102,7 @@ const SimpleDateTimeInput: React.FC<SimpleDateTimeInputProps> = ({
         <option value="AM">AM</option>
         <option value="PM">PM</option>
       </select>
+      </div>
     </div>
   );
 };

@@ -51,7 +51,9 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
   useEffect(() => {
     const loadInstitutions = async () => {
       try {
-        const institutionsRef = collection(db, 'institutions');
+        // Rules only let non-SuperAdmins read active institutions, and Firestore
+        // refuses a query that could return anything else, so filter on isActive.
+        const institutionsRef = query(collection(db, 'institutions'), where('isActive', '==', true));
         const snapshot = await getDocs(institutionsRef);
         let allInstitutions = snapshot.docs.map(doc => ({
           ...doc.data(),

@@ -132,7 +132,8 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
           className="fixed w-52 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden"
           style={{
             top: menuPosition.showAbove ? 'auto' : menuPosition.top,
-            bottom: menuPosition.showAbove ? `calc(100vh - ${menuPosition.top}px + 4px)` : 'auto',
+            // innerHeight, not 100vh: on phones 100vh is taller than the visible screen.
+            bottom: menuPosition.showAbove ? window.innerHeight - menuPosition.top + 4 : 'auto',
             left: menuPosition.left,
             zIndex: 9999,
           }}

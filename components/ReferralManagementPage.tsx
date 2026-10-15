@@ -552,17 +552,19 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   }) => (
     <motion.div
       variants={fadeInUp}
-      className={`relative overflow-hidden bg-white rounded-2xl p-5 shadow-sm border border-slate-100 hover:shadow-lg transition-shadow group`}
+      className={`relative overflow-hidden bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-100 hover:shadow-lg transition-shadow group`}
     >
       <div className={`absolute top-0 right-0 w-32 h-32 ${color} opacity-5 rounded-full transform translate-x-10 -translate-y-10 group-hover:scale-150 transition-transform duration-500`} />
-      <div className="flex items-start justify-between relative z-10">
-        <div>
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">{title}</p>
-          <p className="text-3xl font-bold text-slate-900">{value}</p>
+      <div className="flex items-start justify-between gap-2 relative z-10">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">{title}</p>
+          <p className="text-2xl sm:text-3xl font-bold text-slate-900">{value}</p>
           {subtitle && <p className="text-xs text-slate-400 mt-1">{subtitle}</p>}
         </div>
-        <div className={`p-3 rounded-xl ${color} bg-opacity-10`}>
-          <Icon className={`w-6 h-6 ${color.replace('bg-', 'text-')}`} />
+        {/* Tinted icon tile (bg-opacity-* no longer exists in Tailwind v4, which made it a solid block) */}
+        <div className="relative shrink-0 p-2 sm:p-3 rounded-xl">
+          <div className={`absolute inset-0 rounded-xl ${color} opacity-10`} />
+          <Icon className={`relative w-5 h-5 sm:w-6 sm:h-6 ${color.replace('bg-', 'text-')}`} />
         </div>
       </div>
       {trend && (
@@ -679,7 +681,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
           {columnReferrals.length}
         </span>
       </div>
-      <div className="space-y-3 max-h-[calc(100vh-350px)] overflow-y-auto pr-1 custom-scrollbar">
+      <div className="space-y-3 max-h-[calc(var(--screen-h)-350px)] overflow-y-auto pr-1 custom-scrollbar">
         {columnReferrals.map((referral) => (
           <ReferralCard key={referral.id} referral={referral} compact />
         ))}
@@ -695,23 +697,25 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   return (
     <div className="min-h-screen neolink-app">
       {/* Header */}
-      <header className="bg-white border-b border-sky-100 text-slate-900 sticky top-0 z-40 shadow-[0_8px_28px_-12px_rgba(14,165,233,0.16)]">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+      {/* Not sticky: the app header above already stays at the top. */}
+      <header className="bg-white border-b border-sky-100 text-slate-900 shadow-[0_8px_28px_-12px_rgba(14,165,233,0.16)]">
+        <div className="container mx-auto px-3 py-3 sm:px-4 sm:py-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-4">
               <button
                 onClick={onBack}
-                className="p-2 hover:bg-sky-50 rounded-lg transition-colors text-sky-700"
+                aria-label="Back"
+                className="shrink-0 p-2 hover:bg-sky-50 rounded-lg transition-colors text-sky-700"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-              <div>
-                <h1 className="text-xl font-bold">Referral Network</h1>
-                <p className="text-sky-600 text-sm">{institutionName}</p>
+              <div className="min-w-0">
+                <h1 className="truncate text-lg sm:text-xl font-bold">Referral Network</h1>
+                <p className="truncate text-sky-600 text-xs sm:text-sm">{institutionName}</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               {/* Notifications badge */}
               {stats.overall.unreadCount > 0 && (
                 <div className="relative">
@@ -726,9 +730,10 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                 <button
                   onClick={toggleReferralSound}
                   title="Play a short alarm when a new referral arrives"
-                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${referralSoundEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
+                  aria-label={referralSoundEnabled ? 'Referral alarm on' : 'Enable referral alarm'}
+                  className={`rounded-lg border px-2 py-1.5 sm:px-3 sm:py-2 text-xs font-semibold transition-colors ${referralSoundEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
                 >
-                  {referralSoundEnabled ? '🔔 Alarm on' : '🔕 Enable alarm'}
+                  {referralSoundEnabled ? '🔔' : '🔕'}<span className="hidden sm:inline">{referralSoundEnabled ? ' Alarm on' : ' Enable alarm'}</span>
                 </button>
               )}
 
@@ -742,7 +747,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                   <button
                     key={mode}
                     onClick={() => setViewMode(mode)}
-                    className={`px-3 py-1.5 rounded-md text-sm font-medium transition-all flex items-center gap-1.5 ${
+                    className={`px-2 sm:px-3 py-1.5 rounded-md text-sm font-medium transition-all flex items-center gap-1.5 ${
                       viewMode === mode
                         ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/25'
                         : 'text-slate-600 hover:text-sky-700 hover:bg-white'
@@ -870,7 +875,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                     </h2>
                     <button
                       onClick={() => setViewMode('list')}
-                      className="text-sm text-sky-600 hover:text-indigo-800 font-medium flex items-center gap-1"
+                      className="shrink-0 whitespace-nowrap text-sm text-sky-600 hover:text-indigo-800 font-medium flex items-center gap-1"
                     >
                       View All
                       <ChevronRight className="w-4 h-4" />

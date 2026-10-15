@@ -658,7 +658,7 @@ const PatientDetailModal: React.FC<PatientDetailModalProps> = ({
             </div>
 
             {/* Content - Mobile Optimized Padding with Bottom Space */}
-            <div className="overflow-y-auto h-[calc(100vh-60px)] md:max-h-[calc(90vh-80px)] p-2 md:p-6 pb-6 md:pb-8">
+            <div className="overflow-y-auto h-[calc(var(--screen-h)-60px)] md:max-h-[calc(90vh-80px)] p-2 md:p-6 pb-6 md:pb-8">
               <ProgressNoteForm
                 onSave={editingNote ? handleUpdateNote : handleSaveProgressNote}
                 onCancel={() => { setShowQuickNote(false); setEditingNote(null); setEditingNoteIndex(null); }}
@@ -712,7 +712,7 @@ const PatientDetailModal: React.FC<PatientDetailModalProps> = ({
             </div>
 
             {/* Content - Mobile Optimized Padding */}
-            <div className="overflow-y-auto h-[calc(100vh-120px)] md:max-h-[calc(90vh-160px)] p-2 md:p-6">
+            <div className="overflow-y-auto h-[calc(var(--screen-h)-120px)] md:max-h-[calc(90vh-160px)] p-2 md:p-6">
               <MedicationManagement
                 medications={localPatient.medications || []}
                 onUpdate={handleUpdateMedications}

@@ -370,6 +370,10 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   const [activeCategory, setActiveCategory] = useState<MainCategory>('overview');
   const [activeSubCategory, setActiveSubCategory] = useState<SubCategory>('system-health');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Phones and tablets: the sidebar is a slide-out menu instead of a fixed column.
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // Labels are always shown in the slide-out menu; "collapsed" only applies on desktop.
+  const showLabels = !sidebarCollapsed || mobileNavOpen;
   // Data state
   const [systemStats, setSystemStats] = useState<SystemStats | null>(null);
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null);
@@ -869,10 +873,10 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)] transition-shadow hover:shadow-[0_16px_36px_-24px_rgba(15,23,42,0.55)]"
+      className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)] transition-shadow hover:shadow-[0_16px_36px_-24px_rgba(15,23,42,0.55)]"
     >
-      <div className="mb-5 flex items-center justify-between">
-        <div className="rounded-xl bg-slate-100 p-3 text-slate-600">{icon}</div>
+      <div className="mb-3 sm:mb-5 flex items-center justify-between">
+        <div className="rounded-xl bg-slate-100 p-2 sm:p-3 text-slate-600">{icon}</div>
         {change !== undefined && (
           <span className={`text-xs font-semibold ${change >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
             {change >= 0 ? '+' : ''}
@@ -880,8 +884,8 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
           </span>
         )}
       </div>
-      <p className="text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
-      <p className="mt-1 text-sm text-slate-500">{label}</p>
+      <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
+      <p className="mt-1 text-xs sm:text-sm text-slate-500">{label}</p>
     </motion.div>
   );
 
@@ -925,7 +929,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
             </div>
           </section>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             {renderStatCard(
               'Total Patients',
               systemStats?.totalPatients || 0,
@@ -1456,14 +1460,14 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     if (activeSubCategory === 'officials') {
       return (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-2xl font-bold text-slate-800">Government Officials</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-800">Government Officials</h2>
               <p className="text-slate-500 text-sm mt-1">Manage health officials with view-only access to institutions</p>
             </div>
             <button
               onClick={() => setShowAddOfficial(true)}
-              className="px-4 py-2 bg-sky-600 text-white rounded-lg font-medium hover:bg-sky-700 transition-colors flex items-center gap-2"
+              className="shrink-0 whitespace-nowrap px-4 py-2 bg-sky-600 text-white rounded-lg font-medium hover:bg-sky-700 transition-colors flex items-center gap-2"
             >
               <Icons.Plus />
               Add Official
@@ -1471,7 +1475,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
           </div>
 
           {/* Stats Row */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
               <p className="text-3xl font-bold text-sky-600">{officials.length}</p>
               <p className="text-sm text-slate-500">Total Officials</p>
@@ -2437,16 +2441,14 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     <div className="min-h-screen neolink-app text-slate-900">
       {/* Sidebar */}
       <aside
-        className={`${sidebarCollapsed ? 'w-20' : 'w-64'
-          } fixed z-40 flex h-full flex-col bg-[#0b1220] text-white transition-all duration-300`}
-      >
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-[#0b1220] text-white transition-all duration-300 ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'} ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:inset-y-auto lg:z-40 lg:h-full pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0`}>
         {/* Logo */}
         <div className="border-b border-white/10 p-5">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 ring-1 ring-violet-300/20">
               <span className="text-lg font-semibold text-sky-200">N</span>
             </div>
-            {!sidebarCollapsed && (
+            {showLabels && (
               <div>
                 <h1 className="text-base font-semibold tracking-tight">NeoLink</h1>
                 <p className="mt-0.5 text-xs text-slate-400">System control centre</p>
@@ -2464,10 +2466,10 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
               className="mb-3 flex w-full items-center gap-3 rounded-xl bg-sky-500/15 px-3 py-2.5 text-sm font-semibold text-sky-100 ring-1 ring-sky-300/30 transition-colors hover:bg-sky-500/25"
             >
               <Icons.AI />
-              {!sidebarCollapsed && <span className="flex-1 text-left">AI Analysis</span>}
+              {showLabels && <span className="flex-1 text-left">AI Analysis</span>}
             </button>
           )}
-          {!sidebarCollapsed && <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace</p>}
+          {showLabels && <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace</p>}
           {CATEGORIES.map((category) => {
             const Icon = category.icon;
             const isActive = activeCategory === category.id;
@@ -2482,7 +2484,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                     }`}
                 >
                   <Icon />
-                  {!sidebarCollapsed && (
+                  {showLabels && (
                     <>
                       <span className="font-medium flex-1 text-left">{category.label}</span>
                       {isActive && <Icons.ChevronRight />}
@@ -2491,12 +2493,12 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
                 </button>
 
                 {/* Sub-categories */}
-                {!sidebarCollapsed && isActive && (
+                {showLabels && isActive && (
                   <div className="ml-4 mt-1 space-y-0.5 border-l border-white/10 pl-3">
                     {category.subCategories.map((sub) => (
                       <button
                         key={sub.id}
-                        onClick={() => setActiveSubCategory(sub.id)}
+                        onClick={() => { setActiveSubCategory(sub.id); setMobileNavOpen(false); }}
                         className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${activeSubCategory === sub.id
                           ? 'bg-sky-500/15 font-semibold text-sky-100'
                           : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
@@ -2516,29 +2518,46 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
         <div className="border-t border-white/10 p-3">
           <button
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="hidden lg:flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             {sidebarCollapsed ? <Icons.ChevronRight /> : <Icons.ChevronLeft />}
-            {!sidebarCollapsed && <span>Collapse</span>}
+            {showLabels && <span>Collapse</span>}
           </button>
           <button
             onClick={onBack}
             className="mt-1 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-rose-300 transition-colors hover:bg-rose-500/10"
           >
             <Icons.X />
-            {!sidebarCollapsed && <span>Exit Admin</span>}
+            {showLabels && <span>Exit Admin</span>}
           </button>
         </div>
       </aside>
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
       {/* Main Content */}
       <main
-        className={`${sidebarCollapsed ? 'ml-20' : 'ml-64'} min-h-screen transition-all duration-300`}
+        className={`${sidebarCollapsed ? 'lg:ml-20' : 'lg:ml-64'} min-h-screen transition-all duration-300`}
       >
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-6 py-4 backdrop-blur-xl lg:px-10">
-          <div className="flex items-center justify-between gap-6">
-            <div>
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-xl sm:px-6 sm:py-4 lg:px-10">
+          <div className="flex items-center justify-between gap-3 sm:gap-6">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open menu"
+              className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-700 lg:hidden"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
                 <span>SuperAdmin</span>
                 <span>/</span>
@@ -2567,7 +2586,7 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
         </header>
 
         {/* Content Area */}
-        <div className="mx-auto max-w-[1600px] p-6 lg:p-10">
+        <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-10">
           {/* Alerts */}
           <AnimatePresence>
             {error && (

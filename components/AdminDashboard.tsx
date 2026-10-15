@@ -406,7 +406,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 pb-24">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {success && (
           <div className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
             <span>{success}</span>

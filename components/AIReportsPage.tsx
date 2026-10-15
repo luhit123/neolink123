@@ -3469,7 +3469,7 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 py-6 pb-24">
+      <div className="max-w-7xl mx-auto px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {step === 'select' && renderReportTypeSelector()}
         {step === 'configure' && renderConfiguration()}
         {step === 'preview' && renderPreview()}

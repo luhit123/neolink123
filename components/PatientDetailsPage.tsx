@@ -1610,7 +1610,7 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
               </div>
 
               {/* Content */}
-              <div className="overflow-y-auto h-[calc(100vh-60px)] md:max-h-[calc(90vh-80px)] p-2 md:p-4">
+              <div className="overflow-y-auto h-[calc(var(--screen-h)-60px)] md:max-h-[calc(90vh-80px)] p-2 md:p-4">
                 <ProgressNoteForm
                   onSave={handleQuickRecordSave}
                   onCancel={() => setQuickRecordPatient(null)}

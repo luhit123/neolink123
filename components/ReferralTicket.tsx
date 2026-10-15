@@ -340,7 +340,7 @@ const ReferralTicket: React.FC<ReferralTicketProps> = ({ data }) => {
             pdf.setFontSize(10);
             pdf.setTextColor(30, 30, 30);
             pdf.setFont('helvetica', 'bold');
-            pdf.text(`Dr. ${from.referredBy}`, sigX, y + 28);
+            pdf.text(/^dr\.?\s/i.test(from.referredBy || '') ? from.referredBy : `Dr. ${from.referredBy}`, sigX, y + 28);
 
             pdf.setFontSize(8);
             pdf.setFont('helvetica', 'normal');
@@ -550,7 +550,7 @@ const ReferralTicket: React.FC<ReferralTicketProps> = ({ data }) => {
                         {/* Signature Block */}
                         <div className="text-center min-w-[250px]">
                             <div className="border-b border-slate-400 mb-2 h-12"></div> {/* Signature Line */}
-                            <p className="font-bold text-slate-900 text-base">Dr. {from.referredBy}</p>
+                            <p className="font-bold text-slate-900 text-base">{/^dr\.?\s/i.test(from.referredBy || '') ? from.referredBy : `Dr. ${from.referredBy}`}</p>
                             <p className="text-sm text-slate-600">{from.referredByRole}</p>
                             <p className="text-sm text-slate-600">{from.unit || 'Unit Not Specified'} - {from.institutionName}</p>
                             <p className="text-xs text-slate-400 mt-1">Authorized Signature</p>

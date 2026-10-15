@@ -102,6 +102,7 @@ interface DashboardProps {
   onShowAddPatient?: (patient?: Patient | null, unit?: Unit) => void; // For navigating to Add Patient page
   onShowAnalytics?: () => void; // For navigating to dedicated analytics page
   onShowAIReports?: () => void; // For navigating to AI Reports page
+  onShowAIAnalysis?: () => void; // Mortality-reduction AI Analysis section
   showPatientList: boolean;
   setShowPatientList: (show: boolean) => void;
   triggerAnalyticsScroll?: number;
@@ -127,6 +128,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   onShowAddPatient,
   onShowAnalytics,
   onShowAIReports,
+  onShowAIAnalysis,
   showPatientList,
   setShowPatientList,
   triggerAnalyticsScroll,
@@ -1309,12 +1311,12 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <>
-      <div className="container mx-auto px-0 sm:px-6 py-2 sm:py-6 space-y-4 sm:space-y-6 pb-24 md:pb-6">
+      <div className="container mx-auto px-0 sm:px-6 py-2 sm:py-6 space-y-4 sm:space-y-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-6">
         <div className="backdrop-blur-xl bg-white/95 px-4 sm:px-6 py-4 sm:py-5 border border-sky-100 shadow-[0_16px_48px_-12px_rgba(14,165,233,0.14)] rounded-2xl transition-all duration-200 mb-4">
 
           {/* Clean Header */}
-          <div className="flex items-center justify-between mb-4">
-            <div>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
                 {selectedUnit} Dashboard
               </h1>
@@ -1322,7 +1324,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                 {institutionName || 'Healthcare Management'}
               </p>
             </div>
-            <div className="flex items-center gap-3">
+            {/* The header already names the hospital on phones; the greeting would squeeze the title. */}
+            <div className="hidden sm:flex items-center gap-3">
               {displayName && (
                 <div className="text-right">
                 <p className="text-xs text-slate-500 dark:text-slate-400">Welcome back,</p>
@@ -1392,6 +1395,19 @@ const Dashboard: React.FC<DashboardProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                   </svg>
                   Admin
+                </button>
+              )}
+
+              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && onShowAIAnalysis && (
+                <button
+                  onClick={() => {
+                    haptics.tap();
+                    onShowAIAnalysis();
+                  }}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-sky-600 text-white rounded-lg hover:from-indigo-700 hover:to-sky-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
+                >
+                  <IconChartBar size={18} />
+                  AI Analysis
                 </button>
               )}
 
@@ -1882,6 +1898,21 @@ const Dashboard: React.FC<DashboardProps> = ({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
               </svg>
               Admin Dashboard
+            </button>
+          )}
+
+          {/* AI Analysis (mortality reduction) */}
+          {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && onShowAIAnalysis && (
+            <button
+              onClick={() => {
+                haptics.tap();
+                setShowQuickActions(false);
+                onShowAIAnalysis();
+              }}
+              className="w-full bg-gradient-to-r from-indigo-600 to-sky-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-indigo-700 hover:to-sky-700 transition-all"
+            >
+              <IconChartBar size={20} />
+              AI Analysis
             </button>
           )}
 

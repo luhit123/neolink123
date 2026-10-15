@@ -21,16 +21,16 @@ const NOT_ANTENATAL = [
 export interface UnitWatch {
   model: RiskModel;
   scores: CaseScore[];
-  /** True when no baby is still admitted and recent admissions are shown instead (sample data). */
+  /** True when no baby is still admitted and recent admissions are shown instead (tests / demos only). */
   showingRecent: boolean;
 }
 
-export const unitWatchlist = (cases: AnalysisCase[], ctx: FactorContext): UnitWatch => {
+export const unitWatchlist = (cases: AnalysisCase[], ctx: FactorContext, { fallbackToRecent = false } = {}): UnitWatch => {
   const model = trainRiskModel(outcomePopulation(cases, 'admitted'), OUTCOME_BY_ID['death-in-unit'], ctx);
   let current = cases.filter((c) => c.unitStay && !c.unitStay.outcome && c.outcome !== 'stillbirth');
   let showingRecent = false;
-  if (!current.length) {
-    // Sample data has no babies still admitted: show the last 30 days of admissions to demonstrate.
+  if (!current.length && fallbackToRecent) {
+    // Generated test data has no babies still admitted: score the last 30 days of admissions instead.
     const times = cases.filter((c) => c.unitStay).map((c) => Date.parse(c.unitStay!.admittedAt));
     const latest = times.length ? Math.max(...times) : 0;
     current = cases.filter((c) => c.unitStay && Date.parse(c.unitStay.admittedAt) > latest - 30 * 86400_000);

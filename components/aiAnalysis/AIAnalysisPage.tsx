@@ -4,21 +4,18 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity, Ambulance, ArrowLeft, Bell, ClipboardList, Clock, Database, Droplet, FileText, HeartPulse, Hospital,
+  Activity, Ambulance, ArrowLeft, Bell, ClipboardList, Clock, Droplet, FileText, HeartPulse, Hospital,
   LayoutDashboard, Map as MapIcon, MapPin, RefreshCw, ShieldCheck,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { Dataset } from '../../services/aiAnalysis/types';
 import { AnalysisData, AnalysisScope, loadAnalysisData } from '../../services/aiAnalysis/repository';
-import SummaryDashboard from './SummaryDashboard';
 import HospitalSummary from './HospitalSummary';
 import Watchlist from './Watchlist';
-import ManageData from './ManageData';
 import { Card, ComingNext } from './ui';
 
 type SectionId =
   | 'summary' | 'map' | 'areas' | 'causes' | 'risk-factors' | 'anemia' | 'referral' | 'facilities'
-  | 'watchlist' | 'timeline' | 'data-entry' | 'reports' | 'data-quality' | 'manage';
+  | 'watchlist' | 'timeline' | 'data-entry' | 'reports' | 'data-quality';
 
 interface SectionDef {
   id: SectionId;
@@ -27,7 +24,6 @@ interface SectionDef {
   step: number;
   /** What the section will hold, shown until it is built. */
   plan?: string[];
-  managersOnly?: boolean;
 }
 
 const SECTIONS: SectionDef[] = [
@@ -71,28 +67,23 @@ const SECTIONS: SectionDef[] = [
   { id: 'data-quality', label: 'Data quality', icon: ShieldCheck, step: 10, plan: [
     'Missing and unlikely values by facility, late entries and completeness of death reviews.',
   ] },
-  { id: 'manage', label: 'Manage data', icon: Database, step: 1, managersOnly: true },
 ];
 
-const BUILT: SectionId[] = ['summary', 'watchlist', 'manage'];
+const BUILT: SectionId[] = ['summary', 'watchlist'];
 
 interface Props {
   scope: AnalysisScope;
-  /** SuperAdmin: may load and remove sample data. */
-  canManageData: boolean;
   onBack: () => void;
 }
 
 const monthLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
 
-const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBack }) => {
+const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
   // Keep the scope stable across parent re-renders so data is not reloaded.
   const scopeKey = scopeProp.kind === 'all' ? 'all' : scopeProp.ids.join(',');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scope = useMemo(() => scopeProp, [scopeKey]);
   const [section, setSection] = useState<SectionId>('summary');
-  // Real hospital data first; sample districts stay one tap away.
-  const [dataset, setDataset] = useState<Dataset>('live');
   const [districtId, setDistrictId] = useState<string>('all');
   const [data, setData] = useState<AnalysisData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -102,16 +93,16 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
     setLoading(true);
     setError(null);
     try {
-      setData(await loadAnalysisData(dataset, scope, { refresh }));
+      // Real NeoLink patients only.
+      setData(await loadAnalysisData(scope, { refresh }));
     } catch (e: any) {
       setError(e?.code === 'permission-denied' ? 'You do not have access to this data.' : e?.message ?? String(e));
     } finally {
       setLoading(false);
     }
-  }, [dataset, scope]);
+  }, [scope]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setDistrictId('all'); }, [dataset]);
 
   const districts = useMemo(
     () => (data?.areas ?? []).filter((a) => a.level === 'district').sort((a, b) => a.name.localeCompare(b.name)),
@@ -123,18 +114,15 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
   );
   const period = useMemo(() => {
     // Real data is admissions, so its period runs by admission date.
-    const dates = (dataset === 'live'
-      ? cases.map((c) => c.unitStay?.admittedAt)
-      : cases.map((c) => c.delivery?.birthAt)).filter(Boolean).sort() as string[];
+    const dates = cases.map((c) => c.unitStay?.admittedAt).filter(Boolean).sort() as string[];
     return dates.length ? `${monthLabel(dates[0])} – ${monthLabel(dates[dates.length - 1])}` : '';
-  }, [cases, dataset]);
+  }, [cases]);
 
-  const visibleSections = SECTIONS.filter((s) => !s.managersOnly || canManageData);
+  const visibleSections = SECTIONS;
   const current = SECTIONS.find((s) => s.id === section)!;
   const placeName = districtId === 'all' ? 'All districts' : districts.find((d) => d.id === districtId)?.name;
 
   const renderBody = () => {
-    if (section === 'manage') return <ManageData onChanged={() => load(true)} />;
     if (!BUILT.includes(section)) return <ComingNext step={current.step} title={current.label} points={current.plan ?? []} />;
     if (loading) {
       return (
@@ -147,27 +135,15 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
     if (error) return <Card title="Could not load the data"><p className="text-sm text-red-700">{error}</p></Card>;
     if (!cases.length) {
       return (
-        <Card title={dataset === 'sample' ? 'No sample data yet' : 'No admissions yet'}>
+        <Card title="No admissions yet">
           <p className="text-sm text-slate-600">
-            {dataset === 'sample'
-              ? canManageData
-                ? 'Open "Manage data" and load the sample districts to see the analysis working.'
-                : 'Ask the SuperAdmin to load the sample districts.'
-              : 'No NICU/SNCU admissions (or PICU admissions under 1 year) are recorded in NeoLink for this selection yet.'}
+            No NICU/SNCU admissions (or PICU admissions under 1 year) are recorded in NeoLink for this selection yet.
           </p>
         </Card>
       );
     }
     if (section === 'watchlist') return <Watchlist cases={cases} areas={data!.areas} />;
-    if (dataset === 'live') {
-      return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
-    }
-    return (
-      <SummaryDashboard
-        cases={cases} areas={data!.areas} period={period} placeName={placeName ?? ''} zoneLevel="block"
-        dataLabel="Sample districts: fictional data made up for demonstration, not real patients"
-      />
-    );
+    return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
   };
 
   return (
@@ -187,19 +163,6 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
             <p className="truncate text-xs text-slate-500">Newborn and infant mortality reduction</p>
           </div>
           <div className="flex w-full items-center gap-2 sm:w-auto">
-            <div className="inline-flex shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-sm" role="group" aria-label="Data">
-              {(['sample', 'live'] as Dataset[]).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDataset(d)}
-                  aria-pressed={dataset === d}
-                  className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium sm:px-3 ${dataset === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-                >
-                  {d === 'sample' ? 'Sample data' : 'Real data'}
-                </button>
-              ))}
-            </div>
             <select
               value={districtId}
               onChange={(e) => setDistrictId(e.target.value)}
@@ -257,12 +220,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, canManageData, onBa
         </nav>
 
         <main className="min-w-0 flex-1 space-y-4">
-          {dataset === 'sample' && section !== 'manage' && (
-            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              <strong>Sample data:</strong> fictional districts and made-up cases, for trying out the analysis. Not real patients.
-            </p>
-          )}
-          {BUILT.includes(section) && section !== 'manage' && cases.length > 0 && (
+          {BUILT.includes(section) && cases.length > 0 && (
             <p className="text-sm text-slate-500">
               {placeName} · {cases.length.toLocaleString('en-IN')} records · {period}
             </p>

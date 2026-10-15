@@ -76,9 +76,6 @@ const Watchlist: React.FC<Props> = ({ cases, areas }) => {
         subtitle="Chance of dying in the unit, learned from finished stays in this data · High = at least twice the usual risk"
       >
         <ModelQuality model={unit.model} unit="%" per={100} />
-        {unit.showingRecent && (
-          <p className="mt-3 text-xs text-slate-500">Sample data has no babies still admitted, so the latest admissions are scored to show how the list works.</p>
-        )}
         {unit.model.usable && (
           unit.scores.length ? (
             <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">

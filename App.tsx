@@ -619,7 +619,6 @@ function App() {
       <Suspense fallback={<DashboardSkeleton title="AI Analysis" />}>
         <AIAnalysisPage
           scope={scope}
-          canManageData={userProfile.role === UserRole.SuperAdmin}
           onBack={closeAIAnalysis}
         />
       </Suspense>

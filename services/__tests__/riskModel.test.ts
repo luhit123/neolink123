@@ -52,7 +52,7 @@ describe('AI risk score on the sample districts', () => {
   });
 
   it('watchlist: scores recent admissions and flags pregnancies by linked risk factors', () => {
-    const unit = unitWatchlist(ds.cases, ctx);
+    const unit = unitWatchlist(ds.cases, ctx, { fallbackToRecent: true });
     expect(unit.showingRecent).toBe(true);
     expect(unit.scores.length).toBeGreaterThan(0);
     expect(unit.scores[0].risk).toBeGreaterThanOrEqual(unit.scores[unit.scores.length - 1].risk);

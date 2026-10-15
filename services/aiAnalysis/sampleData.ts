@@ -1,5 +1,8 @@
 /**
- * Built-in SAMPLE data: three fictional districts, ~3,300 births over 24 months.
+ * TEST DATA ONLY: not used by the app (AI Analysis shows real NeoLink patients).
+ * The automated tests use it to check that the analysis finds known patterns.
+ *
+ * Three fictional districts, ~3,300 births over 24 months.
  *
  * Outcomes come from a risk model in which every risk factor plays a part, so the
  * analysis can rediscover each one. Patterns deliberately built in (and checked by

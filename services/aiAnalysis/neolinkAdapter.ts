@@ -90,7 +90,7 @@ export const classifyDeath = (p: Patient): { main: CauseOfDeath; contributing: C
 
 // ------------------------------------------------------------------ helpers
 
-const HOURS_PER: Record<string, number> = { days: 24, weeks: 24 * 7, months: 24 * 30.44, years: 24 * 365.25 };
+const HOURS_PER: Record<string, number> = { hours: 1, days: 24, weeks: 24 * 7, months: 24 * 30.44, years: 24 * 365.25 };
 const ageHours = (value?: number, unit?: string): number | undefined =>
   value === undefined || value === null || !unit || !(unit in HOURS_PER) ? undefined : value * HOURS_PER[unit];
 
@@ -206,8 +206,12 @@ export const patientToCase = (p: Patient): AnalysisCase | null => {
   const admittedAt = validIso(p.admissionDateTime) ?? validIso(p.admissionDate) ?? validIso(p.dateOfAdmission);
   if (!admittedAt) return null;
 
-  const ageAtAdmission = ageHours(p.ageOnAdmission ?? p.age, p.ageOnAdmissionUnit ?? p.ageUnit);
-  const birthAt = validIso(p.dateOfBirth)
+  // Exact age in hours when date/time of birth is recorded; otherwise from the age field (often whole days).
+  const dob = validIso(p.dateOfBirth);
+  const ageAtAdmission = dob && Date.parse(dob) <= Date.parse(admittedAt)
+    ? (Date.parse(admittedAt) - Date.parse(dob)) / 3600_000
+    : ageHours(p.ageOnAdmission ?? p.age, p.ageOnAdmissionUnit ?? p.ageUnit);
+  const birthAt = dob
     ?? (ageAtAdmission !== undefined ? new Date(Date.parse(admittedAt) - ageAtAdmission * 3600_000).toISOString() : admittedAt);
   const outcome = outcomeFrom(p);
   const inborn = inbornFrom(p);
@@ -233,6 +237,10 @@ export const patientToCase = (p: Patient): AnalysisCase | null => {
       visits: [{ facilityId: p.institutionId, arrivedAt: admittedAt }],
       transport: p.modeOfTransport === 'Government Provided' ? 'ambulance-108'
         : p.modeOfTransport === 'Self Arranged' ? 'private-vehicle' : undefined,
+      fromFacilityName: (p.referringHospital || p.referredFrom || '').trim() || undefined,
+      fromDistrictId: p.referringDistrict ? districtIdFor(p.referringDistrict) : undefined,
+      referralType: p.admissionType === AdmissionType.OutbornHealthFacility ? 'facility'
+        : p.admissionType === AdmissionType.OutbornCommunity ? 'community' : undefined,
     }
     : undefined;
 
@@ -244,6 +252,8 @@ export const patientToCase = (p: Patient): AnalysisCase | null => {
     diagnoses: [p.diagnosis, ...(p.indicationsForAdmission ?? []), p.customIndication].filter((x): x is string => !!x),
     outcome,
     endedAt: validIso(p.dateOfDeath) ?? validIso(p.dischargeDateTime) ?? validIso(p.releaseDate) ?? validIso(p.finalDischargeDate),
+    referredTo: outcome === 'referred' ? p.referredTo?.trim() || undefined : undefined,
+    referralReason: outcome === 'referred' ? p.referralReason?.trim() || undefined : undefined,
   };
 
   let death: AnalysisCase['death'];

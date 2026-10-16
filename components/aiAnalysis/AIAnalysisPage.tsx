@@ -16,6 +16,7 @@ import AreaProfiles from './AreaProfiles';
 import CausesView from './CausesView';
 import RiskFactorsView from './RiskFactorsView';
 import AnemiaView from './AnemiaView';
+import ReferralView from './ReferralView';
 import DateRangeFields from '../common/DateRangeFields';
 import { inPeriod, PERIOD_OPTIONS, periodLabel, periodRange, PeriodPreset } from '../../services/aiAnalysis/period';
 import { Card, ComingNext } from './ui';
@@ -40,9 +41,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'causes', label: 'Causes of death', icon: HeartPulse, step: 3 },
   { id: 'risk-factors', label: 'Risk factors', icon: Activity, step: 3 },
   { id: 'anemia', label: 'Anemia & any factor', icon: Droplet, step: 4 },
-  { id: 'referral', label: 'Referral & delays', icon: Ambulance, step: 5, plan: [
-    'The three delays, the travel time at which risk rises, arrival temperature and sugar, journey flow and unnecessary referrals.',
-  ] },
+  { id: 'referral', label: 'Referral & delays', icon: Ambulance, step: 5 },
   { id: 'facilities', label: 'Facilities', icon: Hospital, step: 6, plan: [
     'Facility performance adjusted for how sick their babies are: time to antibiotics, KMC, breastfeeding, steroids, overcrowding.',
   ] },
@@ -63,7 +62,7 @@ const SECTIONS: SectionDef[] = [
   ] },
 ];
 
-const BUILT: SectionId[] = ['summary', 'map', 'areas', 'causes', 'risk-factors', 'anemia', 'watchlist'];
+const BUILT: SectionId[] = ['summary', 'map', 'areas', 'causes', 'risk-factors', 'anemia', 'referral', 'watchlist'];
 
 interface Props {
   scope: AnalysisScope;
@@ -159,6 +158,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
     if (section === 'causes') return <CausesView cases={cases} areas={data!.areas} />;
     if (section === 'risk-factors') return <RiskFactorsView cases={cases} areas={data!.areas} />;
     if (section === 'anemia') return <AnemiaView cases={cases} areas={data!.areas} />;
+    if (section === 'referral') return <ReferralView cases={cases} />;
     return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
   };
 

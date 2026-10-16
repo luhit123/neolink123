@@ -14,6 +14,7 @@ import type { WeightBand } from './derive';
 import type { FactorAnalysis, CombinationResult } from './riskAnalysis';
 import type { AreaRate, AreaDriver } from './areas';
 import type { CauseMatrix, CauseDimension } from './causeAnalysis';
+import type { GroupRow, OutgoingSummary } from './referralAnalysis';
 import type { Actor } from './riskFactors';
 import { relativeRisk, Reliability } from './stats';
 import { RATE_TARGETS } from './targets';
@@ -516,5 +517,84 @@ export const factorExplorerInsight = (
     who: `${joinActors(factor.actors)}.`,
     basis: `Based on ${fmtInt(assessed)} babies with this factor recorded.`,
     caution: assessed < 100 ? 'Small numbers: one or two babies more or less would change these figures noticeably.' : undefined,
+  };
+};
+
+// ------------------------------------------------------------------ referral and arrival (step 5)
+
+const totalOf = (rows: GroupRow[]) => rows.reduce((s, r) => s + r.babies, 0);
+
+export const arrivalInsight = (rows: GroupRow[], danger: GroupRow | null): Insight | null => {
+  const n = totalOf(rows);
+  if (!n || !danger) return null;
+  const early = rows.filter((r) => r.label === '< 24 h');
+  const earlyShare = early.reduce((s, r) => s + r.babies, 0) / n;
+  return {
+    headline: `Danger point: babies arriving at ${danger.label} old die most (${fmt(danger.deathRate.value)}%)`,
+    what: `Babies born elsewhere, by age when they reached the unit. ${fmt(earlyShare * 100, 0)}% arrived within their first day. `
+      + `The highest death rate is at ${danger.label} (${danger.deaths} of ${danger.babies}).`,
+    why: 'Babies who arrive late are often cold, low on sugar or already infected; how fast sick newborns reach the unit matters.',
+    action: 'Refer sick newborns early, keep them warm and fed on the way, and phone ahead so the unit is ready.',
+    who: 'Medical officers at referring facilities, district officers (ambulances) and facility in-charges.',
+    basis: `Based on ${n} babies born elsewhere with age on arrival recorded.`,
+    caution: danger.deathRate.reliability !== 'ok' ? 'Small numbers: one or two babies more or less would change these figures noticeably.' : undefined,
+  };
+};
+
+export const sourcesInsight = (rows: GroupRow[]): Insight | null => {
+  const named = rows.filter((r) => r.key !== 'not-recorded');
+  const clear = named.filter((r) => r.babies >= 10 && r.vsRest?.clearlyHigher);
+  const busiest = named[0];
+  const missing = rows.find((r) => r.key === 'not-recorded');
+  const n = totalOf(rows);
+  if (!n) return null;
+  return {
+    headline: clear.length
+      ? `Babies from ${clear[0].label} die more often: ${fmt(clear[0].deathRate.value)}% (${times(clear[0].vsRest?.relativeRisk ?? null)} others)`
+      : busiest ? `Most babies come from ${busiest.label} (${busiest.babies}); no sender stands out yet` : 'The sending facility is rarely recorded',
+    what: `${named.length} facilities sent babies. ${busiest ? `${busiest.label} sent the most (${busiest.babies}, ${fmt(busiest.deathRate.value)}% died).` : ''}`,
+    why: 'A sender whose babies die more often may need help with newborn care, stabilising before transfer, or earlier referral.',
+    action: clear.length
+      ? `Visit ${clear[0].label}: review its referred babies who died, train staff in stabilisation (warmth, sugar, oxygen) and early referral.`
+      : 'Keep recording "Referred from" for every outborn baby so senders can be compared.',
+    who: 'District officers and facility in-charges.',
+    basis: `Based on ${n} babies born elsewhere.`,
+    caution: missing && missing.babies / n > 0.2 ? `The sending facility is missing for ${fmt((missing.babies / n) * 100, 0)}% of these babies.` : undefined,
+  };
+};
+
+export const transportInsight = (rows: GroupRow[]): Insight | null => {
+  const amb = rows.find((r) => r.key === 'ambulance');
+  const own = rows.find((r) => r.key === 'own');
+  if (!amb && !own) return null;
+  const n = totalOf(rows);
+  const worse = amb && own && (own.deathRate.value ?? 0) > (amb.deathRate.value ?? 0) ? 'own' : 'ambulance';
+  return {
+    headline: amb && own
+      ? `Died: ${fmt(amb.deathRate.value)}% after ambulance vs ${fmt(own.deathRate.value)}% after self-arranged transport`
+      : `${fmt(((amb ?? own)!.babies / n) * 100, 0)}% came by ${amb ? 'government ambulance' : 'self-arranged transport'}`,
+    what: 'Babies born elsewhere, by how they travelled to the unit.',
+    why: worse === 'own'
+      ? 'Families arranging their own transport often travel without warmth, oxygen or a health worker.'
+      : 'Ambulances often carry the sickest babies, so a higher rate does not by itself mean ambulances are worse.',
+    action: 'Promote 102/108 for every sick newborn; equip ambulances for newborns (warmth, oxygen) and phone ahead.',
+    who: 'District officers and ASHAs.',
+    basis: `Based on ${n} babies born elsewhere.`,
+    caution: 'Sicker babies are more likely to get an ambulance, so compare with care.',
+  };
+};
+
+export const outgoingInsight = (o: OutgoingSummary): Insight | null => {
+  if (!o.referredOut.denominator) return null;
+  const top = o.destinations[0];
+  return {
+    headline: `${fmt(o.referredOut.value, 0)}% of babies were referred on${top ? `, most to ${top.name}` : ''}`,
+    what: `${o.referredOut.events} of ${o.referredOut.denominator} finished stays ended in referral to another facility.`,
+    why: 'Referring on is right when the unit cannot provide the care, but every transfer carries risk for a sick baby.',
+    action: o.reasons[0]
+      ? `The commonest reason is "${o.reasons[0].reason}". Check whether that care could be provided here (equipment, staff, training).`
+      : 'Record the reason for every referral so avoidable referrals can be found.',
+    who: 'Facility in-charges and district officers.',
+    basis: `Based on ${o.referredOut.denominator} finished stays.`,
   };
 };

@@ -202,6 +202,11 @@ export interface ReferralJourney {
   arrivalSpo2?: number;
   /** Clinician judgement: could have been managed at the referring facility. */
   couldHaveBeenManagedLocally?: boolean;
+  /** Who sent the baby, as written in the record (facility name, not a person). */
+  fromFacilityName?: string;
+  fromDistrictId?: string;
+  /** Sent by a health facility, or brought from home / the community. */
+  referralType?: 'facility' | 'community';
 }
 
 // ============================================================================
@@ -236,6 +241,9 @@ export interface UnitStay {
   /** Undefined while the baby is still admitted. */
   outcome?: UnitOutcome;
   endedAt?: string;
+  /** For babies referred on from this unit. */
+  referredTo?: string;
+  referralReason?: string;
 }
 
 // ============================================================================

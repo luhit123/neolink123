@@ -18,6 +18,7 @@ import RiskFactorsView from './RiskFactorsView';
 import AnemiaView from './AnemiaView';
 import ReferralView from './ReferralView';
 import FacilitiesView from './FacilitiesView';
+import CaseTimeline from './CaseTimeline';
 import DateRangeFields from '../common/DateRangeFields';
 import { inPeriod, PERIOD_OPTIONS, periodLabel, periodRange, PeriodPreset } from '../../services/aiAnalysis/period';
 import { Card, ComingNext } from './ui';
@@ -45,9 +46,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'referral', label: 'Referral & delays', icon: Ambulance, step: 5 },
   { id: 'facilities', label: 'Facilities', icon: Hospital, step: 6 },
   { id: 'watchlist', label: 'Watchlist & alerts', icon: Bell, step: 7 },
-  { id: 'timeline', label: 'Case timeline', icon: Clock, step: 8, plan: [
-    'One case from pregnancy to outcome, with red flags at each step.',
-  ] },
+  { id: 'timeline', label: 'Case timeline', icon: Clock, step: 8 },
   { id: 'data-entry', label: 'Data entry', icon: ClipboardList, step: 9, plan: [
     'Mobile forms that work offline, with checks for impossible values.',
   ] },
@@ -59,7 +58,7 @@ const SECTIONS: SectionDef[] = [
   ] },
 ];
 
-const BUILT: SectionId[] = ['summary', 'map', 'areas', 'causes', 'risk-factors', 'anemia', 'referral', 'facilities', 'watchlist'];
+const BUILT: SectionId[] = ['summary', 'map', 'areas', 'causes', 'risk-factors', 'anemia', 'referral', 'facilities', 'watchlist', 'timeline'];
 
 interface Props {
   scope: AnalysisScope;
@@ -157,6 +156,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
     if (section === 'anemia') return <AnemiaView cases={cases} areas={data!.areas} />;
     if (section === 'referral') return <ReferralView cases={cases} />;
     if (section === 'facilities') return <FacilitiesView cases={cases} facilities={data!.facilities} />;
+    if (section === 'timeline') return <CaseTimeline cases={cases} />;
     return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
   };
 

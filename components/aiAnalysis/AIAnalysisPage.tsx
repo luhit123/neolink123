@@ -11,6 +11,8 @@ import type { LucideIcon } from 'lucide-react';
 import { AnalysisData, AnalysisScope, loadAnalysisData } from '../../services/aiAnalysis/repository';
 import HospitalSummary from './HospitalSummary';
 import Watchlist from './Watchlist';
+import MapView from './MapView';
+import AreaProfiles from './AreaProfiles';
 import DateRangeFields from '../common/DateRangeFields';
 import { inPeriod, PERIOD_OPTIONS, periodLabel, periodRange, PeriodPreset } from '../../services/aiAnalysis/period';
 import { Card, ComingNext } from './ui';
@@ -30,13 +32,8 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: 'summary', label: 'Summary', icon: LayoutDashboard, step: 1 },
-  { id: 'map', label: 'Map', icon: MapIcon, step: 2, plan: [
-    'Map of districts, blocks and villages coloured red / amber / green by any rate.',
-    'Clusters of deaths, a gap map of distance to the nearest working SNCU, and the top 10 zones.',
-  ] },
-  { id: 'areas', label: 'Area profiles', icon: MapPin, step: 2, plan: [
-    'One page per district, block or village: rates, causes, risk factors and facilities, compared with the rest.',
-  ] },
+  { id: 'map', label: 'Map', icon: MapIcon, step: 2 },
+  { id: 'areas', label: 'Area profiles', icon: MapPin, step: 2 },
   { id: 'causes', label: 'Causes of death', icon: HeartPulse, step: 3, plan: [
     'Causes by age at death, place of death, area and season, with the factors behind each cause.',
   ] },
@@ -71,7 +68,7 @@ const SECTIONS: SectionDef[] = [
   ] },
 ];
 
-const BUILT: SectionId[] = ['summary', 'watchlist'];
+const BUILT: SectionId[] = ['summary', 'map', 'areas', 'watchlist'];
 
 interface Props {
   scope: AnalysisScope;
@@ -88,6 +85,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
   const [section, setSection] = useState<SectionId>('summary');
   const [districtId, setDistrictId] = useState<string>('all');
   const [preset, setPreset] = useState<PeriodPreset>('all');
+  const [profileDistrict, setProfileDistrict] = useState<string | null>(null);
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [data, setData] = useState<AnalysisData | null>(null);
@@ -120,6 +118,8 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
   // Time period, by admission date. An unfinished custom range shows everything until both dates are set.
   const range = useMemo(() => periodRange(preset, customFrom, customTo) ?? { start: null, end: null }, [preset, customFrom, customTo]);
   const cases = useMemo(() => placeCases.filter((c) => inPeriod(c.unitStay?.admittedAt, range)), [placeCases, range]);
+  // The map and area profiles compare districts, so they ignore the district filter.
+  const periodCases = useMemo(() => (data?.cases ?? []).filter((c) => inPeriod(c.unitStay?.admittedAt, range)), [data, range]);
   const period = useMemo(() => {
     const chosen = periodLabel(range);
     if (chosen) return chosen;
@@ -144,6 +144,12 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
     if (error) return <Card title="Could not load the data"><p className="text-sm text-red-700">{error}</p></Card>;
     // The watchlist is about babies in the unit now; its score learns from every finished stay.
     if (section === 'watchlist' && placeCases.length) return <Watchlist cases={placeCases} areas={data!.areas} />;
+    if (section === 'map' && periodCases.length) {
+      return <MapView cases={periodCases} areas={data!.areas} onOpenProfile={(id) => { setProfileDistrict(id); setSection('areas'); }} />;
+    }
+    if (section === 'areas' && periodCases.length) {
+      return <AreaProfiles cases={periodCases} areas={data!.areas} districtId={profileDistrict} onSelect={setProfileDistrict} />;
+    }
     if (!cases.length) {
       return (
         <Card title={placeCases.length ? 'No admissions in this period' : 'No admissions yet'}>

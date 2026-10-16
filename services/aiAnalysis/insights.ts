@@ -8,7 +8,7 @@
  */
 import type { CauseOfDeath } from './types';
 import type { CoreRates, MonthPoint, CauseCount, FacilityRate } from './metrics';
-import type { HospitalRates, BandRow, UnitMonth, FactorCompleteness } from './hospitalMetrics';
+import type { HospitalRates, BandRow, UnitMonth, FactorCompleteness, DistrictRow } from './hospitalMetrics';
 import { WEIGHT_BAND_LABEL } from './hospitalMetrics';
 import type { WeightBand } from './derive';
 import type { FactorAnalysis } from './riskAnalysis';
@@ -357,5 +357,46 @@ export const completenessInsight = (rows: FactorCompleteness[]): Insight | null 
     caution: never.length
       ? 'Factors about villages, travel and the three delays need field data entry (step 9); hospital records do not hold them.'
       : undefined,
+  };
+};
+
+// ------------------------------------------------------------------ map and area profiles
+
+export const districtMapInsight = (rows: DistrictRow[]): Insight | null => {
+  const known = rows.filter((r) => r.districtId !== 'district:other' && r.rates.deathRate.reliability !== 'insufficient');
+  const total = rows.reduce((s, r) => s + r.rates.admissions, 0);
+  if (!known.length) return null;
+  const top = known[0];
+  const clear = known.filter((r) => r.vsRest.clearlyHigher);
+  return {
+    headline: clear.length
+      ? `${clear.map((r) => r.name).slice(0, 3).join(', ')}: clearly more deaths than elsewhere`
+      : `Highest: ${top.name} at ${fmt(top.rates.deathRate.value)}% (not clearly above the rest)`,
+    what: `Babies' home districts, coloured by deaths per 100 finished stays. ${top.name} is highest at ${fmt(top.rates.deathRate.value)}% `
+      + `(${top.rates.deaths} of ${top.rates.admissions}), ${times(top.vsRest.relativeRisk)} the rate for babies from elsewhere.`,
+    why: 'Where babies come from shapes their risk: distance, transport and care before arrival differ by district.',
+    action: clear.length
+      ? `Look at how babies from ${clear[0].name} reach the unit: referral delays, transport and warmth on the way. Open its profile below.`
+      : 'Keep watching; a district needs about 30 finished stays before its rate means much.',
+    who: 'District officers and facility in-charges.',
+    basis: `Based on ${fmtInt(total)} finished stays from ${rows.length} home districts.`,
+    caution: known.length < rows.length ? 'Districts with too few babies are shown grey.' : undefined,
+  };
+};
+
+export const districtProfileInsight = (row: DistrictRow, drivers: AreaDriver[]): Insight => {
+  const reasons = drivers.map((d) => `${lowerFirst(d.factor.label)} (${fmt(d.inside, 0)}% vs ${fmt(d.outside, 0)}% elsewhere)`);
+  const lead = drivers[0]?.factor;
+  return {
+    headline: row.vsRest.clearlyHigher
+      ? `Babies from ${row.name} die more often: ${times(row.vsRest.relativeRisk)} the rate elsewhere`
+      : `${row.name}: ${fmt(row.rates.deathRate.value)}% died, not clearly different from elsewhere`,
+    what: `${row.rates.deaths} of ${row.rates.admissions} babies from ${row.name} died in the unit (${fmt(row.rates.deathRate.value)}%).`
+      + (reasons.length ? ` More common here than elsewhere: ${reasons.join('; ')}.` : ''),
+    why: 'Factors that are more common in one district point to what to fix there first.',
+    action: lead ? lead.action : 'Review deaths of babies from this district together to find a shared reason.',
+    who: lead ? `${joinActors(lead.actors)}.` : 'District officers.',
+    basis: `Based on ${row.rates.admissions} finished stays of babies from ${row.name}.`,
+    caution: smallNumbers(row.rates.deathRate.reliability),
   };
 };

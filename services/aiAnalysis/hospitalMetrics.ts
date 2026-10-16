@@ -3,9 +3,9 @@
  * babies whose stay has ended; babies still admitted are reported separately
  * because their outcome is not known yet.
  */
-import type { AnalysisCase } from './types';
+import type { AnalysisCase, Area } from './types';
 import { monthKey, weightBand, WeightBand, gestationBand, GestationBand } from './derive';
-import { rate, RateResult } from './stats';
+import { rate, RateResult, relativeRisk, RelativeRiskResult } from './stats';
 import { RISK_FACTORS, RiskFactor, FactorContext } from './riskFactors';
 
 const finished = (c: AnalysisCase) => !!c.unitStay?.outcome;
@@ -143,4 +143,37 @@ export const factorCompleteness = (cases: AnalysisCase[], ctx: FactorContext, fa
     }
     return { factor, recorded: rate(known, applicable, 100) };
   });
+};
+
+export interface DistrictRow {
+  districtId: string;
+  name: string;
+  rates: HospitalRates;
+  /** Death in the unit for babies from this district vs babies from everywhere else. */
+  vsRest: RelativeRiskResult;
+  outborn: RateResult;
+}
+
+/** Results by the baby's home district (finished stays). Worst first. */
+export const districtRows = (cases: AnalysisCase[], areas: Area[]): DistrictRow[] => {
+  const names = new Map(areas.filter((a) => a.level === 'district').map((a) => [a.id, a.name]));
+  const all = hospitalRates(cases);
+  const ids = [...new Set(cases.map((c) => c.districtId))];
+  return ids
+    .map((id) => {
+      const subset = cases.filter((c) => c.districtId === id);
+      const r = hospitalRates(subset);
+      const done = subset.filter(finished);
+      const outb = done.filter((c) => c.unitStay!.inborn === false).length;
+      const knownOrigin = done.filter((c) => c.unitStay!.inborn !== undefined).length;
+      return {
+        districtId: id,
+        name: names.get(id) ?? 'Outside Assam or not recorded',
+        rates: r,
+        vsRest: relativeRisk(r.deaths, r.admissions, all.deaths - r.deaths, all.admissions - r.admissions),
+        outborn: rate(outb, knownOrigin, 100),
+      };
+    })
+    .filter((d) => d.rates.admissions > 0 || d.rates.stillAdmitted > 0)
+    .sort((x, y) => (y.rates.deathRate.value ?? -1) - (x.rates.deathRate.value ?? -1));
 };

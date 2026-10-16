@@ -14,6 +14,7 @@
  */
 import type { Patient, Institution, MaternalHistory } from '../../types';
 import { AdmissionType, MaternalRiskFactor, ModeOfDelivery, PlaceOfDelivery, Unit } from '../../types';
+import { matchAssamDistrict } from './assamDistricts';
 import type {
   AnalysisCase, Area, CauseOfDeath, DeliveryDetails, Facility, MotherDetails, PlaceOfBirth, ReferralJourney,
   SteroidCoverage, UnitOutcome, UnitStay,
@@ -106,9 +107,13 @@ const validIso = (v?: unknown): string | undefined => {
 const NEWBORN_UNITS: string[] = [Unit.NICU, Unit.SNCU];
 
 const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const titleCase = (s: string) => s.trim().toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase());
 
-export const districtIdFor = (name?: string): string => (name && slug(name) ? `district:${slug(name)}` : 'district:unknown');
+/** Canonical Assam district id; everything else (outside Assam, misspelt, blank) is "other". */
+export const OTHER_DISTRICT_ID = 'district:other';
+export const districtIdFor = (name?: string): string => {
+  const d = matchAssamDistrict(name);
+  return d ? `district:${d.id}` : OTHER_DISTRICT_ID;
+};
 
 const parseApgar = (v?: string | number): { apgar1?: number; apgar5?: number } => {
   if (v === undefined || v === null || v === '') return {};
@@ -284,7 +289,10 @@ export const patientToCase = (p: Patient): AnalysisCase | null => {
 /** Home districts that appear in the cases, as areas for the area view. */
 export const districtsFromPatients = (patients: Patient[]): Area[] => {
   const names = new Map<string, string>();
-  for (const p of patients) if (p.district?.trim()) names.set(districtIdFor(p.district), titleCase(p.district));
+  for (const p of patients) {
+    const d = matchAssamDistrict(p.district);
+    names.set(d ? `district:${d.id}` : OTHER_DISTRICT_ID, d ? d.name : 'Outside Assam or not recorded');
+  }
   return [...names.entries()].map(([id, name]) => ({
     id, dataset: 'live', level: 'district', name, parentId: null, stateId: 'state:unknown',
     districtId: id, blockId: null, lat: 0, lng: 0,

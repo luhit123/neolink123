@@ -93,7 +93,8 @@ export const ComingNext: React.FC<{ step: number; title: string; points: string[
 export const Panel: React.FC<{ title: string; subtitle?: string; right?: React.ReactNode; insight?: Insight | null; children: React.ReactNode; className?: string }> = ({
   title, subtitle, right, insight, children, className = '',
 }) => (
-  <section className={`flex flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-16px_rgba(15,23,42,0.18)] sm:p-5 ${className}`}>
+  // min-w-0: a wide table inside scrolls within the panel instead of stretching the page.
+  <section className={`flex min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-16px_rgba(15,23,42,0.18)] sm:p-5 ${className}`}>
     <header className="mb-3 flex items-start justify-between gap-3">
       <div className="min-w-0">
         <h3 className="text-[15px] font-semibold tracking-tight text-slate-900">{title}</h3>
@@ -170,7 +171,7 @@ export const Stat: React.FC<{ label: string; value: string; hint?: string; tone?
  * "Forest" chart: for each risk factor, the dot is how many times the risk
  * rises and the line is the 95% range. Log scale, 1 = no difference.
  */
-export const RiskForest: React.FC<{ rows: Array<{ id: string; label: string; rr: number; low: number; high: number; detail?: string }> }> = ({ rows }) => {
+export const RiskForest: React.FC<{ rows: Array<{ id: string; label: string; rr: number; low: number; high: number; detail?: string; muted?: boolean }> }> = ({ rows }) => {
   if (!rows.length) return null;
   const maxHigh = Math.min(50, Math.max(10, ...rows.map((r) => r.high)));
   const min = 0.5;
@@ -182,14 +183,14 @@ export const RiskForest: React.FC<{ rows: Array<{ id: string; label: string; rr:
         {rows.map((r) => (
           <li key={r.id} title={r.detail}>
             <div className="flex items-baseline justify-between gap-2 text-[13px]">
-              <span className="truncate font-medium text-slate-800">{r.label}</span>
-              <span className="shrink-0 tabular-nums font-semibold text-red-700">{r.rr.toFixed(1)}×</span>
+              <span className={`truncate font-medium ${r.muted ? 'text-slate-500' : 'text-slate-800'}`}>{r.label}</span>
+              <span className={`shrink-0 tabular-nums font-semibold ${r.muted ? 'text-slate-400' : r.rr >= 1 ? 'text-red-700' : 'text-emerald-700'}`}>{r.rr.toFixed(1)}×</span>
             </div>
             <div className="relative mt-1 h-3">
               <div className="absolute inset-y-1/2 left-0 right-0 h-px bg-slate-200" />
               <div className="absolute top-0 h-3 w-px bg-slate-400" style={{ left: `${pos(1)}%` }} />
-              <div className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-red-200" style={{ left: `${pos(r.low)}%`, width: `${Math.max(1, pos(r.high) - pos(r.low))}%` }} />
-              <div className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-red-600 shadow" style={{ left: `${pos(r.rr)}%` }} />
+              <div className={`absolute top-1/2 h-1 -translate-y-1/2 rounded-full ${r.muted ? 'bg-slate-200' : 'bg-red-200'}`} style={{ left: `${pos(r.low)}%`, width: `${Math.max(1, pos(r.high) - pos(r.low))}%` }} />
+              <div className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow ${r.muted ? 'bg-slate-400' : 'bg-red-600'}`} style={{ left: `${pos(r.rr)}%` }} />
             </div>
           </li>
         ))}
@@ -200,6 +201,58 @@ export const RiskForest: React.FC<{ rows: Array<{ id: string; label: string; rr:
         ))}
       </div>
       <p className="mt-1 text-[11px] text-slate-500">Dot = how many times the risk of death rises · line = 95% range · 1× = no difference</p>
+    </div>
+  );
+};
+
+/**
+ * Heat table: counts shaded by size, rows and columns totalled.
+ * Scrolls sideways inside its panel on narrow screens.
+ */
+export const HeatTable: React.FC<{
+  columns: string[];
+  rows: Array<{ key: string; label: string; counts: number[]; total: number }>;
+  columnTotals: number[];
+  total: number;
+}> = ({ columns, rows, columnTotals, total }) => {
+  const max = Math.max(1, ...rows.flatMap((r) => r.counts));
+  return (
+    <div className="-mx-1 overflow-x-auto">
+      <table className="w-full min-w-[460px] border-separate border-spacing-1 text-center text-[12px]">
+        <thead>
+          <tr>
+            <th className="sticky left-0 bg-white" />
+            {columns.map((c) => <th key={c} className="px-1 pb-1 align-bottom text-[11px] font-medium leading-tight text-slate-500">{c}</th>)}
+            <th className="px-1 pb-1 align-bottom text-[11px] font-semibold text-slate-600">All</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key}>
+              <th className="sticky left-0 max-w-[9rem] truncate bg-white pr-2 text-left font-medium text-slate-700" title={r.label}>{r.label}</th>
+              {r.counts.map((n, i) => (
+                <td
+                  key={i}
+                  className="rounded-md py-1.5 tabular-nums"
+                  style={{
+                    background: n ? `rgba(220, 38, 38, ${0.08 + 0.72 * (n / max)})` : '#f8fafc',
+                    color: n / max > 0.55 ? '#fff' : n ? '#7f1d1d' : '#cbd5e1',
+                    fontWeight: n ? 600 : 400,
+                  }}
+                >
+                  {n || '·'}
+                </td>
+              ))}
+              <td className="rounded-md bg-slate-100 py-1.5 font-semibold tabular-nums text-slate-700">{r.total}</td>
+            </tr>
+          ))}
+          <tr>
+            <th className="sticky left-0 bg-white pr-2 text-left font-semibold text-slate-600">All deaths</th>
+            {columnTotals.map((n, i) => <td key={i} className="rounded-md bg-slate-100 py-1.5 font-semibold tabular-nums text-slate-700">{n}</td>)}
+            <td className="rounded-md bg-slate-800 py-1.5 font-semibold tabular-nums text-white">{total}</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 };

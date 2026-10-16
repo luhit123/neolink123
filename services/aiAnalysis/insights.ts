@@ -11,8 +11,9 @@ import type { CoreRates, MonthPoint, CauseCount, FacilityRate } from './metrics'
 import type { HospitalRates, BandRow, UnitMonth, FactorCompleteness, DistrictRow } from './hospitalMetrics';
 import { WEIGHT_BAND_LABEL } from './hospitalMetrics';
 import type { WeightBand } from './derive';
-import type { FactorAnalysis } from './riskAnalysis';
+import type { FactorAnalysis, CombinationResult } from './riskAnalysis';
 import type { AreaRate, AreaDriver } from './areas';
+import type { CauseMatrix, CauseDimension } from './causeAnalysis';
 import type { Actor } from './riskFactors';
 import { relativeRisk, Reliability } from './stats';
 import { RATE_TARGETS } from './targets';
@@ -398,5 +399,122 @@ export const districtProfileInsight = (row: DistrictRow, drivers: AreaDriver[]):
     who: lead ? `${joinActors(lead.actors)}.` : 'District officers.',
     basis: `Based on ${row.rates.admissions} finished stays of babies from ${row.name}.`,
     caution: smallNumbers(row.rates.deathRate.reliability),
+  };
+};
+
+// ------------------------------------------------------------------ causes and risk factors (step 3)
+
+const DIMENSION_ACTION: Record<CauseDimension, (col: string) => { action: string; actors: Actor[] }> = {
+  age: (col) => col === 'First day'
+    ? { action: 'Strengthen care around birth: resuscitation, warmth and early breastfeeding, and early transfer of sick babies.', actors: ['Medical officer', 'Facility in-charge'] }
+    : { action: 'Prevent later deaths: infection control, feeding support, KMC and follow-up after discharge.', actors: ['Facility in-charge', 'ASHA'] },
+  afterArrival: (col) => col === 'Within 24 h'
+    ? { action: 'Babies arrive very sick: stabilise before transfer (warmth, sugar, oxygen), phone ahead, and triage at the door.', actors: ['Facility in-charge', 'District officer'] }
+    : { action: 'Deaths later in the stay point to care inside the unit: infection control, nursing ratios and equipment.', actors: ['Facility in-charge'] },
+  weight: () => ({ action: 'Care for small babies: kangaroo mother care, warmth, breast milk, CPAP and infection control.', actors: ['Facility in-charge', 'Medical officer'] }),
+  origin: (col) => col === 'Born elsewhere'
+    ? { action: 'Improve care before and during referral: delivery at facilities with a newborn unit, warm transport, early referral.', actors: ['District officer', 'Facility in-charge'] }
+    : { action: 'Review labour-room and newborn care for babies born here.', actors: ['Medical officer', 'Facility in-charge'] },
+  season: (col) => col.startsWith('Winter')
+    ? { action: 'Winter plan: room warmers, KMC, warm transport and warmth advice for families.', actors: ['District officer', 'ASHA'] }
+    : { action: 'Plan staffing and supplies for the busiest season.', actors: ['District officer', 'Facility in-charge'] },
+};
+
+export const causeMatrixInsight = (m: CauseMatrix, dim: CauseDimension): Insight | null => {
+  if (!m.total) return null;
+  const cols = m.columns.filter((c) => c !== 'Not recorded');
+  const idx = cols.map((c) => m.columns.indexOf(c));
+  const best = idx.reduce((b, i) => (m.columnTotals[i] > m.columnTotals[b] ? i : b), idx[0]);
+  const col = m.columns[best];
+  const topRow = [...m.rows].sort((a, b) => b.counts[best] - a.counts[best])[0];
+  const share = (m.columnTotals[best] / m.total) * 100;
+  const { action, actors } = DIMENSION_ACTION[dim](col);
+  const notRecorded = m.columns.includes('Not recorded') ? m.columnTotals[m.columns.indexOf('Not recorded')] : 0;
+  return {
+    headline: `Most deaths: ${lowerFirst(col)} (${fmt(share, 0)}%), mostly ${CAUSE_INFO[topRow.cause].label.toLowerCase()}`,
+    what: `${m.columnTotals[best]} of ${m.total} deaths fall in "${col}"; the commonest cause there is ${CAUSE_INFO[topRow.cause].label.toLowerCase()} (${topRow.counts[best]}).`,
+    why: 'Where deaths bunch together shows which stage of care to strengthen first.',
+    action,
+    who: `${joinActors(actors)}.`,
+    basis: `Based on ${m.total} deaths in the unit.`,
+    caution: notRecorded / m.total > 0.15
+      ? `${notRecorded} deaths are missing this detail; filling it in sharpens the picture.`
+      : m.total < 30 ? 'Small numbers: one or two deaths more or less would change these figures noticeably.' : undefined,
+  };
+};
+
+export const behindCauseInsight = (cause: CauseOfDeath, rows: FactorAnalysis[], deaths: number): Insight => {
+  const top = rows[0];
+  const info = CAUSE_INFO[cause];
+  return {
+    headline: top
+      ? `${info.label}: most linked with ${lowerFirst(top.factor.label)} (${times(top.relativeRisk)} the risk)`
+      : `${info.label}: no factor stands out yet`,
+    what: top
+      ? `Among babies whose death was from ${info.label.toLowerCase()}, these factors were much more common than among other babies. Strongest: ${top.factor.label} (${times(top.relativeRisk)}).`
+      : `With ${deaths} deaths from this cause, no recorded factor is clearly more common yet.`,
+    why: 'Knowing what lies behind a cause shows which prevention will cut that cause.',
+    action: top ? `${info.action} ${top.factor.action}` : info.action,
+    who: `${joinActors(top ? [...info.actors, ...top.factor.actors] : info.actors)}.`,
+    basis: `Based on ${deaths} deaths from this cause.`,
+    caution: deaths < 20 ? 'Small numbers: one or two deaths more or less would change these figures noticeably.' : undefined,
+  };
+};
+
+export const riskExplorerInsight = (rows: FactorAnalysis[], outcomeLabel: string, analysable: number): Insight | null => {
+  const linked = rows.filter((r) => r.clearlyHigher);
+  const top = [...linked].sort((a, b) => (b.relativeRisk ?? 0) - (a.relativeRisk ?? 0))[0];
+  if (!analysable) return null;
+  return {
+    headline: top
+      ? `${linked.length} of ${analysable} factors clearly raise the risk; strongest: ${lowerFirst(top.factor.label)} (${times(top.relativeRisk)})`
+      : `None of ${analysable} recorded factors clearly raises the risk yet`,
+    what: `Each factor compared: ${lowerFirst(outcomeLabel)} among babies with it vs without it. Red dots: the whole 95% range is above 1 (clearly higher).`,
+    why: 'Factors that clearly raise the risk, and are common, are where prevention saves the most babies.',
+    action: top ? top.factor.action : 'Record more details (maternal history, birth weight, gestation) so links can be found.',
+    who: top ? `${joinActors(top.factor.actors)}.` : 'Medical officers and data operators.',
+    basis: `Based on ${analysable} factors with enough records.`,
+    caution: 'Links, not proven causes. Factors often come together, so one can look risky because of another.',
+  };
+};
+
+export const combinationsInsight = (combos: CombinationResult[]): Insight | null => {
+  const top = combos[0];
+  if (!top) return null;
+  return {
+    headline: `${top.a.label} + ${lowerFirst(top.b.label)}: ${times(top.relativeRiskBoth)} the risk together`,
+    what: `Babies with both ${lowerFirst(top.a.label)} and ${lowerFirst(top.b.label)} had ${times(top.relativeRiskBoth)} the risk of babies with neither, more than the two risks added up `
+      + `(${times(top.relativeRiskAOnly)} and ${times(top.relativeRiskBOnly)} alone).`,
+    why: 'Some risks multiply. Babies with both need the most attention.',
+    action: `Flag babies with both at admission for senior review. ${top.a.action}`,
+    who: `${joinActors([...top.a.actors, ...top.b.actors])}.`,
+    basis: `Based on ${top.both.n} babies with both factors and ${top.neither.n} with neither.`,
+    caution: top.reliability !== 'ok' ? 'Small numbers: one or two deaths more or less would change these figures noticeably.' : undefined,
+  };
+};
+
+// ------------------------------------------------------------------ any-factor explorer and anemia (step 4)
+
+export const factorExplorerInsight = (
+  factor: { label: string; action: string; actors: Actor[] },
+  prevalence: number | null,
+  links: FactorAnalysis[],
+  assessed: number,
+): Insight | null => {
+  if (!assessed) return null;
+  const clear = links.filter((l) => l.clearlyHigher);
+  const strongest = [...clear].sort((a, b) => (b.relativeRisk ?? 0) - (a.relativeRisk ?? 0))[0];
+  return {
+    headline: strongest
+      ? `${factor.label}: ${fmt(prevalence, 0)}% of babies; linked with ${lowerFirst(strongest.outcome.label)} (${times(strongest.relativeRisk)})`
+      : `${factor.label}: ${fmt(prevalence, 0)}% of babies; no clear link yet`,
+    what: `Recorded for ${fmtInt(assessed)} babies. ${clear.length
+      ? clear.map((l) => `${l.outcome.label}: ${times(l.relativeRisk)} the risk`).join('; ') + '.'
+      : 'None of the outcomes is clearly more common with this factor so far.'}`,
+    why: 'A factor that is common and linked with bad outcomes is where prevention helps most.',
+    action: factor.action,
+    who: `${joinActors(factor.actors)}.`,
+    basis: `Based on ${fmtInt(assessed)} babies with this factor recorded.`,
+    caution: assessed < 100 ? 'Small numbers: one or two babies more or less would change these figures noticeably.' : undefined,
   };
 };

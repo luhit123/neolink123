@@ -266,6 +266,8 @@ export interface DeathDetails {
   mainCause: CauseOfDeath;
   contributingCauses: CauseOfDeath[];
   verbalAutopsyDone: boolean;
+  /** A death certificate (MCCD) is saved for this death. */
+  certified?: boolean;
   review?: {
     preventable: 'yes' | 'possibly' | 'no';
     family: boolean;

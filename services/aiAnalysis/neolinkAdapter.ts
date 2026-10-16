@@ -258,6 +258,7 @@ export const patientToCase = (p: Patient): AnalysisCase | null => {
       mainCause: cause.main,
       contributingCauses: cause.contributing,
       verbalAutopsyDone: false,
+      certified: !!p.savedDeathCertificate,
     };
   }
 

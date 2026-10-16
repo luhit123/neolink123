@@ -396,6 +396,14 @@ export const OUTCOMES: OutcomeDef[] = [
   { id: 'asphyxia', label: 'Birth asphyxia', population: 'live-births', test: hadAsphyxia },
   { id: 'infection', label: 'Newborn infection', population: 'live-births', test: hadInfection },
   { id: 'death-in-unit', label: 'Death in the newborn unit', population: 'admitted', test: (c) => c.unitStay?.outcome === 'died' },
+  {
+    id: 'death-within-24h-of-arrival', label: 'Death within 24 h of arrival', population: 'admitted',
+    test: (c) => {
+      if (c.unitStay?.outcome !== 'died') return false;
+      const h = (Date.parse(c.death?.diedAt ?? c.unitStay.endedAt ?? '') - Date.parse(c.unitStay.admittedAt)) / 3600_000;
+      return Number.isFinite(h) && h < 24;
+    },
+  },
 ];
 
 export const OUTCOME_BY_ID: Record<string, OutcomeDef> = Object.fromEntries(OUTCOMES.map((o) => [o.id, o]));

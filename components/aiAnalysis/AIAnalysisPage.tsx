@@ -17,6 +17,7 @@ import CausesView from './CausesView';
 import RiskFactorsView from './RiskFactorsView';
 import AnemiaView from './AnemiaView';
 import ReferralView from './ReferralView';
+import FacilitiesView from './FacilitiesView';
 import DateRangeFields from '../common/DateRangeFields';
 import { inPeriod, PERIOD_OPTIONS, periodLabel, periodRange, PeriodPreset } from '../../services/aiAnalysis/period';
 import { Card, ComingNext } from './ui';
@@ -42,9 +43,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'risk-factors', label: 'Risk factors', icon: Activity, step: 3 },
   { id: 'anemia', label: 'Anemia & any factor', icon: Droplet, step: 4 },
   { id: 'referral', label: 'Referral & delays', icon: Ambulance, step: 5 },
-  { id: 'facilities', label: 'Facilities', icon: Hospital, step: 6, plan: [
-    'Facility performance adjusted for how sick their babies are: time to antibiotics, KMC, breastfeeding, steroids, overcrowding.',
-  ] },
+  { id: 'facilities', label: 'Facilities', icon: Hospital, step: 6 },
   { id: 'watchlist', label: 'Watchlist (AI risk)', icon: Bell, step: 7, plan: [
     'Pregnancies and babies at high risk now, with the reasons listed; trend alerts when a rate rises.',
   ] },
@@ -62,7 +61,7 @@ const SECTIONS: SectionDef[] = [
   ] },
 ];
 
-const BUILT: SectionId[] = ['summary', 'map', 'areas', 'causes', 'risk-factors', 'anemia', 'referral', 'watchlist'];
+const BUILT: SectionId[] = ['summary', 'map', 'areas', 'causes', 'risk-factors', 'anemia', 'referral', 'facilities', 'watchlist'];
 
 interface Props {
   scope: AnalysisScope;
@@ -159,6 +158,7 @@ const AIAnalysisPage: React.FC<Props> = ({ scope: scopeProp, onBack }) => {
     if (section === 'risk-factors') return <RiskFactorsView cases={cases} areas={data!.areas} />;
     if (section === 'anemia') return <AnemiaView cases={cases} areas={data!.areas} />;
     if (section === 'referral') return <ReferralView cases={cases} />;
+    if (section === 'facilities') return <FacilitiesView cases={cases} facilities={data!.facilities} />;
     return <HospitalSummary cases={cases} areas={data!.areas} facilities={data!.facilities} period={period} placeName={placeName ?? ''} />;
   };
 

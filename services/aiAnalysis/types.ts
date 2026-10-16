@@ -219,6 +219,8 @@ export type UnitOutcome = 'discharged' | 'died' | 'referred' | 'left-against-adv
 
 export interface UnitStay {
   facilityId: string;
+  /** Unit within the hospital: NICU, SNCU, PICU, HDU or Ward. */
+  unitName?: string;
   inborn?: boolean;
   admittedAt: string;
   ageAtAdmissionHours?: number;

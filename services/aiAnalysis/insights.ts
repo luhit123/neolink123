@@ -15,6 +15,7 @@ import type { FactorAnalysis, CombinationResult } from './riskAnalysis';
 import type { AreaRate, AreaDriver } from './areas';
 import type { CauseMatrix, CauseDimension } from './causeAnalysis';
 import type { GroupRow, OutgoingSummary } from './referralAnalysis';
+import type { PerformanceRow, CrowdingResult } from './facilityAnalysis';
 import type { Actor } from './riskFactors';
 import { relativeRisk, Reliability } from './stats';
 import { RATE_TARGETS } from './targets';
@@ -596,5 +597,48 @@ export const outgoingInsight = (o: OutgoingSummary): Insight | null => {
       : 'Record the reason for every referral so avoidable referrals can be found.',
     who: 'Facility in-charges and district officers.',
     basis: `Based on ${o.referredOut.denominator} finished stays.`,
+  };
+};
+
+// ------------------------------------------------------------------ facilities (step 6)
+
+export const performanceInsight = (rows: PerformanceRow[], what: 'hospital' | 'unit'): Insight | null => {
+  if (!rows.length) return null;
+  const higher = rows.filter((r) => r.verdict === 'higher');
+  const lower = rows.filter((r) => r.verdict === 'lower');
+  const noun = what === 'hospital' ? 'hospital' : 'unit';
+  const top = higher[0];
+  return {
+    headline: top
+      ? `${top.label}: ${fmt(top.ratio, 1)}× the deaths expected for its babies`
+      : `Every ${noun} is within the range expected for its babies`,
+    what: `Deaths compared with what each ${noun}'s babies would be expected to have, given their birth weight, gestation, `
+      + `whether born elsewhere and age on arrival. ${higher.length} above expected, ${lower.length} below, the rest as expected.`,
+    why: 'This is a fairer comparison than raw death rates: a referral centre takes sicker babies and should not look worse just for that.',
+    action: top
+      ? `Review deaths at ${top.label} together with its staff: infection control, nursing per baby, equipment, and time to first treatment.`
+      : `Keep comparing every quarter; learn from ${lower[0]?.label ?? `the best ${noun}`} where deaths are below expected.`,
+    who: what === 'hospital' ? 'District officers and facility in-charges.' : 'Facility in-charges.',
+    basis: `Based on ${fmtInt(rows.reduce((s, r) => s + r.babies, 0))} finished stays in ${rows.length} ${noun}s.`,
+    caution: 'The expected deaths only account for what NeoLink records. Other differences (how sick on arrival, illnesses) are not yet included.',
+  };
+};
+
+export const crowdingInsight = (c: CrowdingResult, name: string): Insight => {
+  const pct = (c.daysOver / Math.max(1, c.days.length)) * 100;
+  const worse = c.vsCrowded?.clearlyHigher;
+  return {
+    headline: c.daysOver
+      ? `${name}: over its ${c.beds} newborn beds on ${fmt(pct, 0)}% of days (peak ${c.peak} babies)`
+      : `${name}: never over its ${c.beds} newborn beds`,
+    what: `Babies in the unit each day compared with the beds set up in NeoLink.`
+      + (c.vsCrowded ? ` Babies admitted on crowded days died ${times(c.vsCrowded.relativeRisk)} as often as on other days.` : ''),
+    why: 'Crowding stretches nurses and equipment and spreads infection.',
+    action: worse
+      ? 'Add step-down or KMC beds, move stable babies on sooner, and ask for more nurses on crowded days.'
+      : c.daysOver ? 'Plan step-down or KMC beds for busy weeks; keep the bed count in NeoLink up to date.' : 'Keep the bed count in NeoLink up to date.',
+    who: 'Facility in-charges and district officers.',
+    basis: `Based on ${c.days.length} days.`,
+    caution: c.vsCrowded && c.vsCrowded.reliability !== 'ok' ? 'Small numbers: one or two deaths more or less would change these figures noticeably.' : undefined,
   };
 };

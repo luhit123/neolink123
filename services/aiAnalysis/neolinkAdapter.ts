@@ -105,6 +105,9 @@ const validIso = (v?: unknown): string | undefined => {
 };
 
 const NEWBORN_UNITS: string[] = [Unit.NICU, Unit.SNCU];
+const UNIT_SHORT: Record<string, string> = {
+  [Unit.NICU]: 'NICU', [Unit.SNCU]: 'SNCU', [Unit.PICU]: 'PICU', [Unit.HDU]: 'HDU', [Unit.GENERAL_WARD]: 'Ward',
+};
 
 const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -246,6 +249,7 @@ export const patientToCase = (p: Patient): AnalysisCase | null => {
 
   const unitStay: UnitStay = {
     facilityId: p.institutionId,
+    unitName: UNIT_SHORT[p.unit] ?? undefined,
     inborn,
     admittedAt,
     ageAtAdmissionHours: ageAtAdmission,

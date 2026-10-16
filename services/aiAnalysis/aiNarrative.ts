@@ -1,5 +1,6 @@
 /**
- * AI-written summary of an analysis page (Gemini, through NeoLink's server).
+ * AI-written summary of an analysis page, through NeoLink's server: OpenAI
+ * first (the provider NeoLink's other AI features use), Gemini as a fallback.
  *
  * - Only totals, rates and ranges computed by the statistics engine are sent:
  *   never patient-level records, names or contact details.
@@ -9,7 +10,7 @@
  */
 import { doc, getDoc } from 'firebase/firestore';
 import { db, auth } from '../../firebaseConfig';
-import { callGeminiProxy } from '../aiProxyClient';
+import { callGeminiProxy, callOpenAIProxy } from '../aiProxyClient';
 
 export type SummaryLanguage = 'English' | 'Assamese' | 'Hindi';
 
@@ -29,11 +30,14 @@ export interface AISummary {
   caution?: string;
   /** Numbers in the text that do not appear in the facts. Empty = all checked. */
   unverifiedNumbers: string[];
+  /** Who wrote it, e.g. "OpenAI GPT-4o". */
+  provider: string;
   model: string;
   language: SummaryLanguage;
 }
 
-const MODEL = 'gemini-2.5-flash';
+const OPENAI_MODEL = 'gpt-4o';
+const GEMINI_MODEL = 'gemini-2.5-flash';
 
 // ------------------------------------------------------------------ number checking
 
@@ -106,13 +110,45 @@ export const hasAIConsent = async (): Promise<boolean> => {
   }
 };
 
-export const writeAISummary = async (facts: SummaryFacts, language: SummaryLanguage = 'English'): Promise<AISummary> => {
+const askOpenAI = async (facts: SummaryFacts, language: SummaryLanguage): Promise<string> => {
+  const { text } = await callOpenAIProxy({
+    model: OPENAI_MODEL,
+    messages: [
+      { role: 'system', content: instructions(language) },
+      { role: 'user', content: `FACTS:\n${JSON.stringify(facts, null, 1)}` },
+    ],
+    temperature: 0.2,
+    maxTokens: 1500,
+    jsonMode: true,
+  });
+  return text ?? '';
+};
+
+const askGemini = async (facts: SummaryFacts, language: SummaryLanguage): Promise<string> => {
   const response = await callGeminiProxy({
-    model: MODEL,
+    model: GEMINI_MODEL,
     contents: [{ role: 'user', parts: [{ text: `${instructions(language)}\n\nFACTS:\n${JSON.stringify(facts, null, 1)}` }] }],
     generationConfig: { temperature: 0.2, maxOutputTokens: 1500, responseMimeType: 'application/json' },
   });
-  const text: string = response?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') ?? '';
+  return response?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') ?? '';
+};
+
+export const writeAISummary = async (facts: SummaryFacts, language: SummaryLanguage = 'English'): Promise<AISummary> => {
+  let text = '';
+  let provider = 'OpenAI GPT-4o';
+  let model = OPENAI_MODEL;
+  try {
+    text = await askOpenAI(facts, language);
+  } catch (openAiError) {
+    // Fall back to Gemini; if both fail, report the first (main) failure.
+    try {
+      text = await askGemini(facts, language);
+      provider = 'Google Gemini';
+      model = GEMINI_MODEL;
+    } catch {
+      throw openAiError;
+    }
+  }
   if (!text.trim()) throw new Error('The AI service returned no text.');
   const parsed = parseJson(text);
   const summary: AISummary = {
@@ -123,7 +159,8 @@ export const writeAISummary = async (facts: SummaryFacts, language: SummaryLangu
       : [],
     caution: parsed.caution ? String(parsed.caution) : undefined,
     unverifiedNumbers: [],
-    model: MODEL,
+    provider,
+    model,
     language,
   };
   const allText = [summary.headline, ...summary.findings, ...summary.priorities.flatMap((p) => [p.action, p.who, p.why]), summary.caution ?? ''].join(' \n ');

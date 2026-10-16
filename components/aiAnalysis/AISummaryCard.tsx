@@ -105,7 +105,7 @@ const AISummaryCard: React.FC<Props> = ({ facts }) => {
             </p>
           )}
           <p className="text-[11px] text-slate-500">
-            Written by Google Gemini ({summary.model}) from the totals on this page. It can miss things; the charts below are the reference.
+            Written by {summary.provider} from the totals on this page. It can miss things; the charts below are the reference.
           </p>
         </div>
       )}

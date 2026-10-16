@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../aiProxyClient', () => ({ callGeminiProxy: vi.fn() }));
+vi.mock('../aiProxyClient', () => ({ callGeminiProxy: vi.fn(), callOpenAIProxy: vi.fn() }));
 
-import { callGeminiProxy } from '../aiProxyClient';
+import { callGeminiProxy, callOpenAIProxy } from '../aiProxyClient';
 import { findUnverifiedNumbers, writeAISummary } from '../aiAnalysis/aiNarrative';
 import { hospitalFacts } from '../aiAnalysis/summaryFacts';
 import { hospitalRates, weightBandMortality, monthlyUnitTrend, factorCompleteness } from '../aiAnalysis/hospitalMetrics';
@@ -38,21 +38,37 @@ describe('checking the numbers an AI summary writes', () => {
 });
 
 describe('writing the summary', () => {
-  it('parses the model reply and checks every number', async () => {
-    vi.mocked(callGeminiProxy).mockResolvedValueOnce({
-      candidates: [{ content: { parts: [{ text: JSON.stringify({
-        headline: '12.4% of admitted babies died; 42% of deaths came within a day.',
-        findings: ['Deaths reached 31 of 250.', 'A made-up figure of 77 appears here.'],
-        priorities: [{ action: 'Stabilise before transfer', who: 'Facility in-charge', why: 'Early deaths' }],
-        caution: 'Small numbers.',
-      }) }] } }],
-    });
+  const reply = JSON.stringify({
+    headline: '12.4% of admitted babies died; 42% of deaths came within a day.',
+    findings: ['Deaths reached 31 of 250.', 'A made-up figure of 77 appears here.'],
+    priorities: [{ action: 'Stabilise before transfer', who: 'Facility in-charge', why: 'Early deaths' }],
+    caution: 'Small numbers.',
+  });
+
+  it('uses OpenAI, parses the reply and checks every number', async () => {
+    vi.mocked(callOpenAIProxy).mockResolvedValueOnce({ text: reply });
     const s = await writeAISummary(facts, 'English');
+    expect(s.provider).toBe('OpenAI GPT-4o');
     expect(s.headline).toContain('12.4%');
     expect(s.priorities).toHaveLength(1);
     expect(s.unverifiedNumbers).toEqual(['77']);
-    const sent = JSON.stringify(vi.mocked(callGeminiProxy).mock.calls[0][0]);
+    const sent = JSON.stringify(vi.mocked(callOpenAIProxy).mock.calls[0][0]);
     expect(sent).toContain('Use ONLY numbers that appear in FACTS');
+    expect(sent).toContain('"jsonMode":true');
+  });
+
+  it('falls back to Gemini when OpenAI fails', async () => {
+    vi.mocked(callOpenAIProxy).mockRejectedValueOnce(new Error('down'));
+    vi.mocked(callGeminiProxy).mockResolvedValueOnce({ candidates: [{ content: { parts: [{ text: reply }] } }] });
+    const s = await writeAISummary(facts, 'Hindi');
+    expect(s.provider).toBe('Google Gemini');
+    expect(s.language).toBe('Hindi');
+  });
+
+  it('reports the failure when both providers fail', async () => {
+    vi.mocked(callOpenAIProxy).mockRejectedValueOnce(new Error('openai down'));
+    vi.mocked(callGeminiProxy).mockRejectedValueOnce(new Error('402'));
+    await expect(writeAISummary(facts)).rejects.toThrow('openai down');
   });
 });
 

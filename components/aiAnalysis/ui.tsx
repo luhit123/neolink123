@@ -171,7 +171,10 @@ export const Stat: React.FC<{ label: string; value: string; hint?: string; tone?
  * "Forest" chart: for each risk factor, the dot is how many times the risk
  * rises and the line is the 95% range. Log scale, 1 = no difference.
  */
-export const RiskForest: React.FC<{ rows: Array<{ id: string; label: string; rr: number; low: number; high: number; detail?: string; muted?: boolean }> }> = ({ rows }) => {
+export const RiskForest: React.FC<{
+  rows: Array<{ id: string; label: string; rr: number; low: number; high: number; detail?: string; muted?: boolean }>;
+  footnote?: string;
+}> = ({ rows, footnote = 'Dot = how many times the risk of death rises · line = 95% range · 1× = no difference' }) => {
   if (!rows.length) return null;
   const maxHigh = Math.min(50, Math.max(10, ...rows.map((r) => r.high)));
   const min = 0.5;
@@ -200,7 +203,7 @@ export const RiskForest: React.FC<{ rows: Array<{ id: string; label: string; rr:
           <span key={t} className="absolute -translate-x-1/2" style={{ left: `${pos(t)}%` }}>{t}×</span>
         ))}
       </div>
-      <p className="mt-1 text-[11px] text-slate-500">Dot = how many times the risk of death rises · line = 95% range · 1× = no difference</p>
+      <p className="mt-1 text-[11px] text-slate-500">{footnote}</p>
     </div>
   );
 };

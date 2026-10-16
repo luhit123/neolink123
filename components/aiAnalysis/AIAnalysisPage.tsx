@@ -44,9 +44,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'anemia', label: 'Anemia & any factor', icon: Droplet, step: 4 },
   { id: 'referral', label: 'Referral & delays', icon: Ambulance, step: 5 },
   { id: 'facilities', label: 'Facilities', icon: Hospital, step: 6 },
-  { id: 'watchlist', label: 'Watchlist (AI risk)', icon: Bell, step: 7, plan: [
-    'Pregnancies and babies at high risk now, with the reasons listed; trend alerts when a rate rises.',
-  ] },
+  { id: 'watchlist', label: 'Watchlist & alerts', icon: Bell, step: 7 },
   { id: 'timeline', label: 'Case timeline', icon: Clock, step: 8, plan: [
     'One case from pregnancy to outcome, with red flags at each step.',
   ] },

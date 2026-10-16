@@ -1,5 +1,7 @@
-import React, { useMemo } from 'react';
-import { Brain } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Brain, Siren } from 'lucide-react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { buildAlerts, controlChart } from '../../services/aiAnalysis/alerts';
 import type { AnalysisCase, Area } from '../../services/aiAnalysis/types';
 import { makeContext } from '../../services/aiAnalysis/riskAnalysis';
 import { pregnancyWatchlist, unitWatchlist } from '../../services/aiAnalysis/watchlist';
@@ -61,6 +63,82 @@ const ModelQuality: React.FC<{ model: RiskModel; unit: string; per: number }> = 
   </div>
 );
 
+const monthShort = (ym: string) => {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+};
+
+/** Alerts: unusual months and clusters of deaths, newest first. */
+const AlertsPanel: React.FC<{ cases: AnalysisCase[] }> = ({ cases }) => {
+  const [showAll, setShowAll] = useState(false);
+  const { alerts, chart } = useMemo(() => ({ alerts: buildAlerts(cases), chart: controlChart(cases) }), [cases]);
+  const shown = showAll ? alerts : alerts.slice(0, 4);
+  const red = alerts.filter((x) => x.level === 'red').length;
+  return (
+    <Panel
+      title="Alerts"
+      subtitle="Unusual months and clusters of deaths · prompts to review, not conclusions"
+      right={alerts.length ? (
+        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${red ? 'bg-red-600 text-white' : 'bg-amber-100 text-amber-900'}`}>
+          {alerts.length} {alerts.length === 1 ? 'alert' : 'alerts'}
+        </span>
+      ) : undefined}
+    >
+      {alerts.length ? (
+        <ul className="space-y-2">
+          {shown.map((x) => (
+            <li key={x.id} className={`rounded-xl p-3 ring-1 ${x.level === 'red' ? 'bg-red-50 ring-red-200' : 'bg-amber-50 ring-amber-200'}`}>
+              <p className={`flex items-start gap-1.5 text-[13px] font-semibold ${x.level === 'red' ? 'text-red-800' : 'text-amber-900'}`}>
+                {x.level === 'red' ? <Siren className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+                {x.title}
+              </p>
+              <p className="mt-1 text-[12px] text-slate-700">{x.detail}</p>
+              <p className="mt-1 text-[12px] text-slate-700"><span className="font-semibold text-sky-700">Do: </span>{x.action}</p>
+              <p className="mt-1 text-[11px] text-slate-500">{x.who}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-xl bg-emerald-50 px-3 py-4 text-center text-sm font-medium text-emerald-800">No alerts: no unusual month and no cluster of deaths.</p>
+      )}
+      {alerts.length > 4 && (
+        <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-xs font-semibold text-sky-700 hover:text-sky-900">
+          {showAll ? 'Show fewer' : `Show all ${alerts.length}`}
+        </button>
+      )}
+      {chart.length > 2 && (
+        <div className="mt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Deaths per 100 by month, with the normal range</p>
+          <div className="mt-2 h-44">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={chart.map((p) => ({ ...p, month: monthShort(p.month) }))} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+                <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} unit="%" />
+                <Tooltip contentStyle={{ borderRadius: 12, fontSize: 12 }} formatter={(v: number, name) => [`${fmt(v, 1)}%`, name === 'rate' ? 'Died' : name === 'upper3' ? 'Alarm line' : name === 'upper2' ? 'Warning line' : 'Usual']} />
+                <Line dataKey="centre" stroke="#94a3b8" strokeDasharray="4 4" dot={false} strokeWidth={1.5} />
+                <Line dataKey="upper2" stroke="#f59e0b" strokeDasharray="4 4" dot={false} strokeWidth={1.5} type="stepAfter" />
+                <Line dataKey="upper3" stroke="#dc2626" strokeDasharray="4 4" dot={false} strokeWidth={1.5} type="stepAfter" />
+                <Line
+                  dataKey="rate"
+                  stroke="#0f172a"
+                  strokeWidth={2}
+                  dot={(props: { cx?: number; cy?: number; index?: number }) => {
+                    const pt = chart[props.index ?? 0];
+                    const fill = pt?.flag === 'red' ? '#dc2626' : pt?.flag === 'amber' ? '#f59e0b' : '#0f172a';
+                    return <circle key={props.index} cx={props.cx} cy={props.cy} r={pt?.flag ? 4.5 : 2.5} fill={fill} stroke="#fff" strokeWidth={1} />;
+                  }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="text-[11px] text-slate-500">Grey dashes = usual rate · amber = warning line · red = alarm line. Months with few babies have wider lines.</p>
+        </div>
+      )}
+    </Panel>
+  );
+};
+
 const Watchlist: React.FC<Props> = ({ cases, areas }) => {
   const w = useMemo(() => {
     const ctx = makeContext(areas);
@@ -71,6 +149,7 @@ const Watchlist: React.FC<Props> = ({ cases, areas }) => {
 
   return (
     <div className="space-y-5">
+      <AlertsPanel cases={cases} />
       <Panel
         title={unit.showingRecent ? 'Babies admitted in the last 30 days: AI risk score' : 'Babies in the unit now: AI risk score'}
         subtitle="Chance of dying in the unit, learned from finished stays in this data · High = at least twice the usual risk"

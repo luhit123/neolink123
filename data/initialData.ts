@@ -1,56 +1,58 @@
 import { Patient, Unit, AgeUnit, AdmissionType } from '../types';
 import { generateSeptemberPatients } from './septemberPatients';
 
+// SYNTHETIC DEMO DATA ONLY.
+// Every name, date, place and clinical detail in this file is invented and
+// does not describe any real patient. Never put real patient records (names,
+// dates of birth, addresses, hospital/MRD numbers, case narratives) in this
+// repository: use the Firestore emulator seed (scripts/seedEmulatorDemo.mjs).
+
 // Placeholder institution for seed/demo data
 const SEED_INSTITUTION = { institutionId: 'demo', institutionName: 'Demo Institution' };
 
 export const initialPatients: Patient[] = [
-  // Generate all anonymous September 2025 patients (194 patients)
+  // Randomly generated placeholder patients (194 patients)
   ...generateSeptemberPatients(),
 
-  // DETAILED MORTALITY CASES (3 patients)
+  // DETAILED MORTALITY CASES (3 synthetic patients)
   // MORTALITY CASE 1 - Inborn NICU
   {
     id: 'death-001',
-    name: 'B/O Anjuwara Begum',
-    age: 2,
+    name: 'B/O Demo Mother Alpha',
+    age: 3,
     ageUnit: AgeUnit.Days,
     gender: 'Male',
-    admissionDate: new Date('2025-09-04T20:52:00+05:30').toISOString(),
-    releaseDate: new Date('2025-09-06T05:40:00+05:30').toISOString(),
-    diagnosis: 'S/T/M/LSCS/AFD, Early Onset Neonatal Sepsis (EONS)',
+    admissionDate: new Date('2024-03-11T06:40:00+05:30').toISOString(),
+    releaseDate: new Date('2024-03-14T02:10:00+05:30').toISOString(),
+    diagnosis: 'Term/M/NVD/AGA, Meconium Aspiration Syndrome with Persistent Pulmonary Hypertension (PPHN)',
     progressNotes: [
       {
-        date: new Date('2025-09-04T19:24:00+05:30').toISOString(),
-        note: 'Birth Details: DOB: 04/09/2025 at 7:24 PM, Birth Weight: 3.5 kg, Mode: LSCS (Indication: Respiratory Distress), Place: NMCH, Address: Rangia Pitambar, Assam'
+        date: new Date('2024-03-11T06:15:00+05:30').toISOString(),
+        note: 'Birth Details (synthetic): Term male, Birth Weight: 2.9 kg, Mode: NVD, Liquor: thick meconium-stained, Place: Demo Institution, District: Demo District'
       },
       {
-        date: new Date('2025-09-04T20:52:00+05:30').toISOString(),
-        note: 'Admission: Chief Complaint - Respiratory distress since birth. Baby cried at birth but developed respiratory distress. Examination: Cry-Feeble, Color-Peripheral cyanosis, CRT <3 sec, Sucking-Poor, Temp-36.8°C, HR-128/min, RR-62/min, SpO₂-83% (room air), RBS-56 mg/dL, Chest: B/L Air Entry+, SCR+, Downes Score-3/10, CNS-Lethargic. No congenital anomaly.'
+        date: new Date('2024-03-11T06:40:00+05:30').toISOString(),
+        note: 'Admission: Not vigorous at birth, tracheal suction done, PPV for 60 sec. Examination: Cry-Weak, Color-Central cyanosis, CRT 3 sec, Temp-36.5°C, HR-152/min, RR-74/min, SpO₂-78% (room air), RBS-64 mg/dL, Chest: Coarse crepitations B/L, Downes Score-6/10, CNS-Lethargic. No congenital anomaly.'
       },
       {
-        date: new Date('2025-09-04T20:52:00+05:30').toISOString(),
-        note: 'Initial Management: Oxygen under nasal prongs, IVF D10, Inj. Cefotaxime, Inj. Amikacin, Vitals and RBS monitoring'
+        date: new Date('2024-03-11T06:40:00+05:30').toISOString(),
+        note: 'Initial Management: CPAP (PEEP 6, FiO₂ 60%), IVF D10, Inj. Ampicillin, Inj. Gentamicin, vitals and RBS monitoring'
       },
       {
-        date: new Date('2025-09-04T23:15:00+05:30').toISOString(),
-        note: 'Clinical Deterioration: Poor CRT >3 sec, Seizure +, Cyanosis +. Management: Intubated, MV started (FiO₂ 60%, PEEP 5cmH₂O), NS bolus given, Inj. Phenobarbitone LD, Cefotaxime continued, IVF D10, Dopamine @10 mcg/kg/min started'
+        date: new Date('2024-03-11T13:30:00+05:30').toISOString(),
+        note: 'Clinical Deterioration: Pre/post-ductal SpO₂ difference 12%, worsening distress. Management: Intubated, MV started (FiO₂ 80%, PEEP 6cmH₂O), NS bolus, Dopamine @10 mcg/kg/min, Inj. Sildenafil started'
       },
       {
-        date: new Date('2025-09-05T08:00:00+05:30').toISOString(),
-        note: 'Morning Review: HR 121/min, SpO₂ 92% under MV. Continued antibiotics, Dopamine infusion'
+        date: new Date('2024-03-12T09:00:00+05:30').toISOString(),
+        note: 'Morning Review: HR 140/min, SpO₂ 86% under MV. Antibiotics, inotropes and sedation continued'
       },
       {
-        date: new Date('2025-09-06T01:45:00+05:30').toISOString(),
-        note: 'Night Assessment: HR 104/min, SpO₂ 79% under MV. Increased Dopamine to 20 mcg/kg/min'
+        date: new Date('2024-03-13T21:00:00+05:30').toISOString(),
+        note: 'Night Assessment: HR 98/min, SpO₂ 70% under MV, BP low. Added Adrenaline @0.3 mcg/kg/min'
       },
       {
-        date: new Date('2025-09-06T03:30:00+05:30').toISOString(),
-        note: 'Critical Condition: HR 78/min, SpO₂ 64% under MV. Added Dobutamine and Adrenaline infusions'
-      },
-      {
-        date: new Date('2025-09-06T05:40:00+05:30').toISOString(),
-        note: 'Outcome: Baby went into cardiopulmonary arrest at 5:40 AM. Despite resuscitation efforts, HR and SpO₂ were not recordable. Declared dead at 5:40 AM on 06/09/2025.'
+        date: new Date('2024-03-14T02:10:00+05:30').toISOString(),
+        note: 'Outcome: Bradycardia progressing to cardiac arrest. Resuscitation as per NRP unsuccessful. Declared dead (synthetic case).'
       }
     ],
     outcome: 'Deceased',
@@ -62,101 +64,89 @@ export const initialPatients: Patient[] = [
   // MORTALITY CASE 2 - Outborn NICU
   {
     id: 'death-002',
-    name: 'B/O Ashma Begum',
-    age: 2,
+    name: 'B/O Demo Mother Beta',
+    age: 1,
     ageUnit: AgeUnit.Days,
     gender: 'Female',
-    admissionDate: new Date('2025-09-06T21:51:00+05:30').toISOString(),
-    releaseDate: new Date('2025-09-08T00:15:00+05:30').toISOString(),
-    diagnosis: 'S/T/F/NVD/AFD, Birth Asphyxia / HIE Stage III, Early Onset Neonatal Sepsis',
+    admissionDate: new Date('2024-03-19T15:25:00+05:30').toISOString(),
+    releaseDate: new Date('2024-03-21T04:50:00+05:30').toISOString(),
+    diagnosis: 'Preterm (32 wk)/F/NVD/AGA, Respiratory Distress Syndrome, Early Onset Neonatal Sepsis',
     progressNotes: [
       {
-        date: new Date('2025-09-05T09:08:00+05:30').toISOString(),
-        note: 'Birth Details: DOB: 05/09/2025 at 9:08 AM, Birth Weight: 3.1 kg, Mode: NVD, Indication: Birth Asphyxia, Place: Sushrusha Hospital, Address: Kendukuchi, Nalbari, Assam'
+        date: new Date('2024-03-19T01:30:00+05:30').toISOString(),
+        note: 'Birth Details (synthetic): Preterm female, 32 weeks, Birth Weight: 1.6 kg, Mode: NVD, Antenatal steroids: not given, Place: Demo District Hospital, District: Demo District'
       },
       {
-        date: new Date('2025-09-06T21:51:00+05:30').toISOString(),
-        note: 'Admission to NMCH: Chief Complaint - Did not cry at birth. Received gasping on oxygen support. Examination: Cry-Absent, Color-Peripheral cyanosis, CRT >3 sec, HR-116/min, SpO₂-35% (room air), Downes Score-7/10, CNS-Lethargic'
+        date: new Date('2024-03-19T15:25:00+05:30').toISOString(),
+        note: 'Admission (referred): Grunting and retractions since birth, transported without oxygen. Examination: Cry-Weak, Color-Pale, CRT 4 sec, Temp-35.4°C, HR-170/min, SpO₂-81% (room air), Silverman Score-7/10, CNS-Hypotonic'
       },
       {
-        date: new Date('2025-09-06T21:51:00+05:30').toISOString(),
-        note: 'Initial Management: MV support started (FiO₂ 60%, PEEP 5cmH₂O), Inj. Cefotaxime, Inj. Amikacin, IVF D10, Adrenaline infusion'
+        date: new Date('2024-03-19T15:25:00+05:30').toISOString(),
+        note: 'Initial Management: Rewarming, CPAP (PEEP 6, FiO₂ 50%), Inj. Surfactant (LISA), Inj. Ampicillin, Inj. Gentamicin, IVF D10'
       },
       {
-        date: new Date('2025-09-06T23:00:00+05:30').toISOString(),
-        note: 'First Assessment: HR 150/min, SpO₂ 77%. NS bolus given, Cefotaxime, D10, Adrenaline @0.5 mcg/kg/min'
+        date: new Date('2024-03-20T08:00:00+05:30').toISOString(),
+        note: 'Morning Review: HR 162/min, SpO₂ 90% on CPAP. CRP positive, blood culture sent. Antibiotics escalated to Piperacillin-Tazobactam and Amikacin'
       },
       {
-        date: new Date('2025-09-07T08:00:00+05:30').toISOString(),
-        note: 'Morning Review: HR 106/min, SpO₂ 89%. Cefotaxime, Amikacin continued, Adrenaline increased to @1 mcg/kg/min'
+        date: new Date('2024-03-20T19:30:00+05:30').toISOString(),
+        note: 'Evening Assessment: Apnoeic episodes, SpO₂ 74%. Intubated, MV started (FiO₂ 70%, PEEP 6cmH₂O), Dopamine @10 mcg/kg/min'
       },
       {
-        date: new Date('2025-09-07T18:00:00+05:30').toISOString(),
-        note: 'Evening Assessment: HR 107/min, SpO₂ 87%. Added Dopamine @10 mcg/kg/min'
+        date: new Date('2024-03-21T03:40:00+05:30').toISOString(),
+        note: 'Critical Status: HR 82/min, SpO₂ 62%, prolonged CRT. Dobutamine and Adrenaline added'
       },
       {
-        date: new Date('2025-09-07T22:00:00+05:30').toISOString(),
-        note: 'Critical Status: HR 79/min, SpO₂ 71%, RBS 78 mg/dL. Continued inotropes, added Dobutamine'
-      },
-      {
-        date: new Date('2025-09-07T23:45:00+05:30').toISOString(),
-        note: 'Cardiac Arrest: Baby developed cardiac arrest at 11:45 PM. Resuscitation initiated.'
-      },
-      {
-        date: new Date('2025-09-08T00:15:00+05:30').toISOString(),
-        note: 'Outcome: Resuscitation unsuccessful. Declared dead at 12:15 AM on 08/09/2025.'
+        date: new Date('2024-03-21T04:50:00+05:30').toISOString(),
+        note: 'Outcome: Cardiac arrest, resuscitation unsuccessful. Declared dead (synthetic case).'
       }
     ],
     outcome: 'Deceased',
     unit: Unit.NICU,
     admissionType: AdmissionType.Outborn,
-    referringHospital: 'Sushrusha Hospital',
-    referringDistrict: 'Nalbari',
+    referringHospital: 'Demo District Hospital',
+    referringDistrict: 'Demo District',
     ...SEED_INSTITUTION,
   },
 
   // MORTALITY CASE 3 - PICU
   {
     id: 'death-003',
-    name: 'Rijuwa Jannat',
-    age: 7,
+    name: 'Demo Child Gamma',
+    age: 10,
     ageUnit: AgeUnit.Months,
     gender: 'Female',
-    admissionDate: new Date('2025-09-17T14:10:00+05:30').toISOString(),
-    releaseDate: new Date('2025-09-17T20:27:00+05:30').toISOString(),
-    diagnosis: 'Cardiorespiratory Arrest due to Congenital Heart Disease with Severe Pneumonia and Shock',
+    admissionDate: new Date('2024-03-26T10:05:00+05:30').toISOString(),
+    releaseDate: new Date('2024-03-27T01:35:00+05:30').toISOString(),
+    diagnosis: 'Severe Pneumonia with Septic Shock and Acute Respiratory Failure',
     progressNotes: [
       {
-        date: new Date('2025-09-17T14:10:00+05:30').toISOString(),
-        note: 'Patient Details: Age: 7 months, Father: Rijul Ali, Hospital No.: 94033, MRD No.: 15626, IRN: 620/24'
+        date: new Date('2024-03-26T10:05:00+05:30').toISOString(),
+        note: 'Patient Details (synthetic): Age: 10 months, District: Demo District. No hospital or record numbers recorded for demo data.'
       },
       {
-        date: new Date('2025-09-17T14:10:00+05:30').toISOString(),
-        note: 'Chief Complaints: Excessive crying since 1 day, Breathing difficulty since 1 day. History: Sudden progressive breathing difficulty. No fever, vomiting, or abnormal movements. Birth History: Normal vaginal delivery, cried at birth, no prior NICU admission. Feeding: Exclusive breastfeeding. Immunization: BCG scar present.'
+        date: new Date('2024-03-26T10:05:00+05:30').toISOString(),
+        note: 'Chief Complaints: Fever for 4 days, fast breathing for 2 days, poor feeding since 1 day. Birth History: Term, cried at birth. Feeding: Breastfed with complementary feeds. Immunization: Up to date for age.'
       },
       {
-        date: new Date('2025-09-17T14:10:00+05:30').toISOString(),
-        note: 'Examination: Temp-36.8°C, PR-152/min, RR-56/min, SpO₂-84% (room air), Cyanosis present, Hepatomegaly (3 cm), Splenomegaly (5 cm), Pupils: Bilaterally reactive. Investigations Advised: CBC, Serum Electrolytes, RFT, CRP, Chest X-ray, 2D Echo'
+        date: new Date('2024-03-26T10:05:00+05:30').toISOString(),
+        note: 'Examination: Temp-39.1°C, PR-176/min, RR-68/min, SpO₂-82% (room air), Chest indrawing, B/L crepitations, CRT 4 sec, cold peripheries. Investigations Advised: CBC, CRP, Blood culture, Serum Electrolytes, RFT, Chest X-ray'
       },
       {
-        date: new Date('2025-09-17T14:10:00+05:30').toISOString(),
-        note: 'Initial Management: HR 89/min, SpO₂ 76%. HFNC started (FiO₂ 60%, PEEP 5), Inj. Amoxyclav, IVF, 3% NaCl neb, Salbutamol neb'
+        date: new Date('2024-03-26T10:20:00+05:30').toISOString(),
+        note: 'Initial Management: HFNC (FiO₂ 60%), NS bolus 20 mL/kg x2, Inj. Ceftriaxone, Inj. Vancomycin, Paracetamol'
       },
       {
-        date: new Date('2025-09-17T14:30:00+05:30').toISOString(),
-        note: 'Rapid Deterioration: Poor respiratory effort, gasping. Intubated, MV started, Inj. Pipzo, Lasix, Dobutamine @20 mcg/kg/min'
+        date: new Date('2024-03-26T14:45:00+05:30').toISOString(),
+        note: 'Deterioration: Fluid-refractory shock, worsening work of breathing. Intubated, MV started, Adrenaline @0.2 mcg/kg/min'
       },
       {
-        date: new Date('2025-09-17T19:40:00+05:30').toISOString(),
-        note: 'Critical Status: HR 77/min, SpO₂ 46%. Added Dopamine and Adrenaline infusions'
+        date: new Date('2024-03-26T22:30:00+05:30').toISOString(),
+        note: 'Critical Status: HR 70/min, SpO₂ 55%, metabolic acidosis on ABG. Noradrenaline added'
       },
       {
-        date: new Date('2025-09-17T20:15:00+05:30').toISOString(),
-        note: 'Cardiopulmonary Arrest: Baby went into sudden cardiopulmonary arrest at 8:15 PM. Full resuscitation initiated.'
-      },
-      {
-        date: new Date('2025-09-17T20:27:00+05:30').toISOString(),
-        note: 'Outcome: No response to resuscitation efforts. Declared dead at 8:27 PM on 17/09/2025.'
+        date: new Date('2024-03-27T01:35:00+05:30').toISOString(),
+        note: 'Outcome: Cardiopulmonary arrest, no response to resuscitation. Declared dead (synthetic case).'
       }
     ],
     outcome: 'Deceased',

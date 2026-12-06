@@ -1,8 +1,23 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Copy, Moon, Printer, Sun } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Moon, Printer, Sun } from 'lucide-react';
 import { Button, Dialog, SegmentedControl } from './ui';
 import { Patient } from '../types';
 import { generateHandoffNote, generateRoundingSheet } from '../services/openaiService';
+import { alertDialog } from '../utils/confirmDialog';
+
+/** One handoff: each S / B / A / R line with its letter in bold. */
+const HandoffText: React.FC<{ text: string }> = ({ text }) => (
+  <div className="space-y-1 text-sm leading-relaxed text-ink-muted">
+    {text.split('\n').map((line, i) => {
+      const m = /^([SBAR]):\s*(.*)$/.exec(line);
+      return (
+        <p key={i}>
+          {m ? <><span className="font-semibold text-ink">{m[1]}</span>{' '}{m[2]}</> : line}
+        </p>
+      );
+    })}
+  </div>
+);
 
 interface SmartHandoffProps {
   patients: Patient[];
@@ -17,6 +32,7 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
   const [roundingSheet, setRoundingSheet] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [activeView, setActiveView] = useState<'individual' | 'rounding'>('individual');
+  const [copied, setCopied] = useState<string | null>(null);
 
   const activePatients = patients.filter(p => p.outcome === 'In Progress');
 
@@ -73,10 +89,17 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
     setLoading(false);
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    alert('Copied to clipboard!');
+  const copyToClipboard = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      window.setTimeout(() => setCopied((c) => (c === key ? null : c)), 2000);
+    } catch {
+      void alertDialog('Could not copy. Select the text and copy it instead.');
+    }
   };
+  const copyLabel = (key: string, label = 'Copy') => (copied === key ? 'Copied' : label);
+  const copyIcon = (key: string) => (copied === key ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />);
 
   const copyAllHandoffs = () => {
     const allHandoffs = Object.entries(generatedHandoffs)
@@ -86,7 +109,7 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
       })
       .join('\n');
 
-    copyToClipboard(allHandoffs);
+    void copyToClipboard(allHandoffs, 'all');
   };
 
   const printHandoffs = () => {
@@ -185,7 +208,7 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
             {Object.keys(generatedHandoffs).length > 0 && (
               <div className="space-y-3">
                 <div className="flex gap-2">
-                  <Button variant="secondary" size="sm" leadingIcon={<Copy className="h-4 w-4" />} onClick={copyAllHandoffs}>Copy all</Button>
+                  <Button variant="secondary" size="sm" leadingIcon={copyIcon('all')} onClick={copyAllHandoffs}>{copyLabel('all', 'Copy all')}</Button>
                   <Button variant="secondary" size="sm" leadingIcon={<Printer className="h-4 w-4" />} onClick={printHandoffs}>Print</Button>
                 </div>
                 {Object.entries(generatedHandoffs).map(([patientId, handoff]) => {
@@ -194,9 +217,9 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
                     <article key={patientId} className="rounded-lg border border-line p-4">
                       <div className="mb-2 flex items-start justify-between gap-3">
                         <h4 className="text-sm font-semibold text-ink">{patient?.name}</h4>
-                        <Button variant="ghost" size="sm" leadingIcon={<Copy className="h-4 w-4" />} onClick={() => copyToClipboard(handoff)}>Copy</Button>
+                        <Button variant="ghost" size="sm" leadingIcon={copyIcon(patientId)} onClick={() => void copyToClipboard(handoff, patientId)}>{copyLabel(patientId)}</Button>
                       </div>
-                      <div className="whitespace-pre-line text-sm leading-relaxed text-ink-muted">{handoff}</div>
+                      <HandoffText text={handoff} />
                     </article>
                   );
                 })}
@@ -212,7 +235,7 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
             {roundingSheet && (
               <div className="space-y-3">
                 <div className="flex gap-2">
-                  <Button variant="secondary" size="sm" leadingIcon={<Copy className="h-4 w-4" />} onClick={() => copyToClipboard(roundingSheet)}>Copy</Button>
+                  <Button variant="secondary" size="sm" leadingIcon={copyIcon('rounds')} onClick={() => void copyToClipboard(roundingSheet, 'rounds')}>{copyLabel('rounds')}</Button>
                   <Button variant="secondary" size="sm" leadingIcon={<Printer className="h-4 w-4" />} onClick={printHandoffs}>Print</Button>
                 </div>
                 <article className="rounded-lg border border-line p-4">

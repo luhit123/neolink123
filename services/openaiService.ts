@@ -2,6 +2,7 @@
 import { Patient, Unit } from "../types";
 import { callOpenAIProxy } from './aiProxyClient';
 import { calculatePatientSurveillance } from './operationsIntelligenceService';
+import { HANDOFF_SYSTEM_PROMPT, handoffPrompt, nameRoundsLabels, roundsPrompt, tidyAIText } from './handoff/handoffFacts';
 
 // ============================================================================
 // OPENAI API CONFIGURATION - GPT-5.2
@@ -536,57 +537,31 @@ export const generateEarlyWarningScore = async (patient: Patient): Promise<strin
 // DOCUMENTATION AI
 // ============================================================================
 
+/**
+ * A few lines per baby (S, B, A, R) from the facts that matter for the next
+ * shift. Only those facts are sent, never the name or the whole record.
+ */
 export const generateHandoffNote = async (patient: Patient, shiftType: 'day' | 'night'): Promise<string> => {
-  const notes = patient.progressNotes.slice(-3).map(n => `${new Date(n.date).toLocaleString()}: ${n.note}`).join('\n');
-
-  const prompt = `Generate a ${shiftType} shift handoff note in SBAR format.
-
-Patient: ${patient.name} (${patient.age} ${patient.ageUnit})
-Unit: ${patient.unit}
-Diagnosis: ${patient.diagnosis}
-Current Status: ${patient.outcome}
-Recent Events:
-${notes}
-
-Generate a concise SBAR handoff:
-**Situation**: One-line patient summary
-**Background**: Key history and diagnosis
-**Assessment**: Current clinical status and trends
-**Recommendation**: Key actions needed in next 12 hours
-
-Be specific about time-sensitive tasks and concerns.`;
-
   try {
-    const result = await callOpenAI(prompt, MEDICAL_SYSTEM_PROMPT);
-    return result;
+    const result = await callOpenAI(handoffPrompt(patient, shiftType), HANDOFF_SYSTEM_PROMPT, { temperature: 0.2, maxTokens: 350 });
+    return tidyAIText(result, 5, 240) || 'Unable to generate handoff note at this time.';
   } catch (error) {
     console.error("Error generating handoff note:", error);
     return "Unable to generate handoff note at this time.";
   }
 };
 
+/** Rounds order, one line per patient. Names are put back in the browser after the AI answers. */
 export const generateRoundingSheet = async (patients: Patient[], unit: string): Promise<string> => {
-  const patientSummaries = patients
-    .filter(p => p.outcome === 'In Progress')
-    .map(p => `- ${p.name} (${p.age} ${p.ageUnit}): ${p.diagnosis}`)
-    .join('\n');
-
-  const prompt = `Prepare a rounds sheet for the ${unit} team.
-
-Active Patients:
-${patientSummaries}
-
-Create a prioritized rounding list with:
-1. Highest priority patients first (most unstable/complex)
-2. Brief one-liner for each patient
-3. Key decision points for today
-4. Estimated time per patient
-
-Format as a numbered list ready for morning rounds.`;
+  const active = patients.filter(p => p.outcome === 'In Progress');
+  if (!active.length) return 'No patients in the unit.';
+  const { prompt, labels } = roundsPrompt(active, unit);
+  const names = new Map(active.map((p) => [p.id, p.name || 'Patient']));
 
   try {
-    const result = await callOpenAI(prompt, MEDICAL_SYSTEM_PROMPT);
-    return result;
+    const result = await callOpenAI(prompt, HANDOFF_SYSTEM_PROMPT, { temperature: 0.2, maxTokens: Math.min(1500, 150 + 45 * active.length) });
+    const text = tidyAIText(result, active.length + 2, 200);
+    return text ? nameRoundsLabels(text, labels, (id) => names.get(id) ?? 'Patient') : 'Unable to generate rounding sheet at this time.';
   } catch (error) {
     console.error("Error generating rounding sheet:", error);
     return "Unable to generate rounding sheet at this time.";

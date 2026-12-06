@@ -116,7 +116,8 @@ const SmartHandoff: React.FC<SmartHandoffProps> = ({ patients, unit, onClose }) 
     window.print();
   };
 
-  const checkClass = 'h-5 w-5 cursor-pointer rounded border-line-strong accent-[var(--color-primary-600)]';
+  // The ! utilities undo the global input rule in styles/native.css (unlayered, so it beats plain utilities), which hides tick boxes.
+  const checkClass = 'h-5 w-5 min-h-0! shrink-0 cursor-pointer appearance-auto! rounded border-line-strong accent-[var(--color-primary-600)]';
 
   return (
     <Dialog

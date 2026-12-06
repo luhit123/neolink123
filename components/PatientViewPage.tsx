@@ -60,7 +60,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
   const latestPatientRef = useRef(localPatient);
 
   // Background save context
-  const { addSavingNote, updateNoteStatus } = useBackgroundSave();
+  const { addSavingNote, startProcessing, updateNoteStatus, updateNoteContent } = useBackgroundSave();
 
   useEffect(() => {
     setLocalPatient(patient);
@@ -112,6 +112,36 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
       updateNoteStatus(saveId, 'error', (err as Error).message);
     }
   }, [localPatient.name, addSavingNote, updateNoteStatus, onPatientUpdate]);
+
+  // Voice notes: the screen closes the moment Done is tapped; the note is
+  // written, checked and saved in the background with a progress indicator.
+  const handleNoteProcessingStart = useCallback((patientId: string, patientName: string): string => {
+    setShowNoteForm(false);
+    return startProcessing(patientId, patientName);
+  }, [startProcessing]);
+
+  const handleNoteProcessingComplete = useCallback(async (saveId: string, _patientId: string, note: ProgressNote) => {
+    updateNoteStatus(saveId, 'saving');
+    updateNoteContent(saveId, note);
+    try {
+      const currentPatient = latestPatientRef.current;
+      if (note.id && currentPatient.progressNotes?.some((n) => n.id === note.id)) {
+        updateNoteStatus(saveId, 'saved');
+        return;
+      }
+      const updatedPatient = { ...currentPatient, progressNotes: [...(currentPatient.progressNotes || []), note] };
+      updatePatientState(updatedPatient);
+      await onPatientUpdate?.(updatedPatient);
+      updateNoteStatus(saveId, 'saved');
+    } catch (err) {
+      console.error('Background save failed:', err);
+      updateNoteStatus(saveId, 'error', (err as Error).message);
+    }
+  }, [updateNoteStatus, updateNoteContent, onPatientUpdate]);
+
+  const handleNoteProcessingError = useCallback((saveId: string, error: string) => {
+    updateNoteStatus(saveId, 'error', error);
+  }, [updateNoteStatus]);
 
   const handleUpdateMedications = (medications: Medication[]) => {
     // Use ref to get the LATEST patient state
@@ -698,6 +728,9 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
                   onSave={editingNote ? handleUpdateNote : handleSaveNote}
                   onCancel={() => { setShowNoteForm(false); setEditingNote(null); setEditingNoteIndex(null); }}
                   onBackgroundSave={editingNote ? undefined : handleBackgroundSave}
+                  onProcessingStart={editingNote ? undefined : handleNoteProcessingStart}
+                  onProcessingComplete={editingNote ? undefined : handleNoteProcessingComplete}
+                  onProcessingError={editingNote ? undefined : handleNoteProcessingError}
                   onUpdatePatient={(updatedPatient) => {
                     // Use updatePatientState to sync ref immediately (prevents race condition)
                     updatePatientState(updatedPatient);

@@ -16,6 +16,19 @@ export interface PendingNoteOrders {
   pending: Proposal[];
 }
 
+/**
+ * Orders are written in the plan. In a note with a PLAN heading (the standard
+ * layout), only the plan is read, so findings such as "EBM 20 mL every 2 hours"
+ * under Feeds are not taken for new orders.
+ */
+export const planText = (note: string): string => {
+  const heading = note.match(/^[ \t]*PLAN[ \t]*:?[ \t]*$/im);
+  if (!heading || heading.index === undefined) return note;
+  const rest = note.slice(heading.index + heading[0].length);
+  const end = rest.search(/^[ \t]*(?:Author|Signed)\b/im);
+  return (end === -1 ? rest : rest.slice(0, end)).trim();
+};
+
 export const pendingNoteOrders = (
   patient: Partial<Patient> | undefined,
   meds: Medication[],
@@ -29,7 +42,7 @@ export const pendingNoteOrders = (
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
     .slice(-6);
   if (!notes.length) return null;
-  const text = notes.map((n) => n.note!).join('\n\n');
+  const text = notes.map((n) => planText(n.note!)).filter(Boolean).join('\n\n');
   const pending = reconcileOrders(extractOrdersOnDevice(text), meds)
     .filter((p) => p.kind === 'start' || p.kind === 'change' || p.kind === 'stop');
   return pending.length ? { text, newest: notes[notes.length - 1].date, pending } : null;

@@ -1,8 +1,6 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ProgressNote, Patient } from '../../types';
-import { generateFastClinicalNote } from '../../services/clinicalNoteAIService';
-import { audioRecorder } from '../../utils/audioRecorder';
+import { ProgressNote, Patient, VoiceNoteSource } from '../../types';
 import {
   isElevenLabsConfigured,
   startLiveTranscription,
@@ -18,12 +16,19 @@ import {
   Mic, Square, FileText, RefreshCw, X, Plus, Edit3,
   Volume2, Pause, Play, Trash2, Save, Wand2, Stethoscope, Radio, Loader2
 } from 'lucide-react';
-import { extractMedicationsFromNote } from '../../services/medicationExtractionService';
-import { reconcileMedications, getMedicationsAfterReconciliation } from '../../services/medicationReconciliationService';
 import { showToast } from '../../utils/toast';
-import { db } from '../../firebaseConfig';
-import { doc, updateDoc } from 'firebase/firestore';
-import { calculateAgeFromBirthDate } from '../../utils/ageCalculator';
+import {
+  buildVoiceSource,
+  draftNoteFromDictation,
+  progressNoteFrom,
+  recheckEditedNote,
+  warmNoteWriter,
+} from '../../services/clinicalNote/voiceNote';
+import NoteCheckPanel from './NoteCheckPanel';
+
+/** A note that keeps the dictation as spoken, when the AI note writer is unavailable. */
+const dictationOnlyNote = (transcript: string): string =>
+  `CLINICAL PROGRESS NOTE\nDictation, saved as spoken (the AI note writer was unavailable)\n\n${transcript.trim()}`;
 
 interface VoiceClinicalNoteProps {
   patient?: Patient;
@@ -47,11 +52,6 @@ interface RecordingSession {
   timestamp: Date;
 }
 
-// AI-extracted medications must never silently change an active medication
-// chart. Medication orders remain an explicit clinician-confirmed workflow.
-const ENABLE_AI_MEDICATION_AUTO_APPLY = false;
-const createClinicalNoteId = (): string =>
-  globalThis.crypto?.randomUUID?.() || `note-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 /**
  * VoiceClinicalNote - World-Class Voice Clinical Documentation
@@ -97,6 +97,9 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
   const [formattedNote, setFormattedNote] = useState<string>(existingNote?.note || '');
   const [isEditing, setIsEditing] = useState(false);
   const [editableNote, setEditableNote] = useState('');
+  // Where the note under review came from, and what to check in it.
+  const [draftVoice, setDraftVoice] = useState<VoiceNoteSource | undefined>(existingNote?.voice);
+  const author = { name: userName || userEmail || '', email: userEmail || '' };
 
   // UI states
   const [error, setError] = useState('');
@@ -122,8 +125,10 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
 
   // Check ElevenLabs configuration on mount
   useEffect(() => {
-    // Fetch the live-transcription token now, so tapping record starts instantly.
+    // Fetch the live-transcription token now, so tapping record starts instantly,
+    // and wake the note writer so the note is ready soon after Done.
     prefetchRealtimeToken();
+    warmNoteWriter();
 
     return () => {
       if (animationFrameRef.current) {
@@ -189,70 +194,12 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Get current date/time formatted
+  // Current date and time (24-hour clock).
   const getCurrentDateTime = () => {
     const now = new Date();
-    const date = now.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric'
-    });
-    const time = now.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    });
+    const date = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     return { date, time };
-  };
-
-  // Calculate day of admission
-  const getDayOfAdmission = (): number => {
-    if (!patient?.admissionDateTime || patient?.admissionDate) return 0;
-    const admission = new Date(patient.admissionDateTime || patient.admissionDate);
-    const now = new Date();
-    const diffTime = Math.abs(now.getTime() - admission.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    return diffDays;
-  };
-
-  // Format admission date and time
-  const getAdmissionDateTime = (): string => {
-    if (!patient?.admissionDateTime || patient?.admissionDate) return 'N/A';
-    const admission = new Date(patient.admissionDateTime || patient.admissionDate);
-    const date = admission.toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric'
-    });
-    const time = admission.toLocaleTimeString('en-IN', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    });
-    return `${date}, ${time}`;
-  };
-
-  // Calculate current age dynamically from DOB
-  const getCurrentAge = useMemo(() => {
-    if (patient?.dateOfBirth) {
-      const { age, ageUnit } = calculateAgeFromBirthDate(patient.dateOfBirth);
-      return `${age} ${ageUnit}`;
-    }
-    // Fallback to stored age if no DOB
-    return `${patient?.age || 0} ${patient?.ageUnit || 'days'}`;
-  }, [patient?.dateOfBirth, patient?.age, patient?.ageUnit]);
-
-  // Calculate age in days for neonates (up to 30 days)
-  const getAgeInDays = (): string => {
-    if (!patient?.dateOfBirth) return '';
-    const birthDate = new Date(patient.dateOfBirth);
-    const now = new Date();
-    const diffMs = now.getTime() - birthDate.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24)) + 1; // Day 1 is birth day
-    if (diffDays <= 30) {
-      return `${diffDays} days old`;
-    }
-    return ''; // Don't show for babies older than 30 days
   };
 
   // Start recording with real-time ElevenLabs transcription
@@ -348,308 +295,31 @@ const VoiceClinicalNote: React.FC<VoiceClinicalNoteProps> = ({
     setIsPaused(false);
   };
 
-  // Background processing function - runs after modal is closed
-  const processNoteInBackground = async (transcript: string, saveId: string) => {
-    console.log('🔄 Processing note in background...');
-
-    const { date, time } = getCurrentDateTime();
-    const dayOfAdmission = getDayOfAdmission();
-    const ageInfo = getAgeInDays();
-    const admissionDateTime = getAdmissionDateTime();
-
-    const prompt = `You are an elite NICU/PICU intensivist creating world-class clinical documentation.
-
-PATIENT: ${patient?.name || 'N/A'} | ${ageInfo || getCurrentAge} | ${patient?.unit || 'NICU'} | Dx: ${patient?.diagnosis || 'N/A'}
-ADMITTED: ${admissionDateTime}${dayOfAdmission ? ` (Day ${dayOfAdmission})` : ''}
-
-VOICE DICTATION:
-"${transcript}"
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                    CLINICAL PROGRESS NOTE
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Name: ${patient?.name || 'N/A'}
-Age: ${ageInfo || getCurrentAge}
-Diagnosis: ${patient?.diagnosis || 'N/A'}
-Admitted: ${admissionDateTime}${dayOfAdmission ? ` (Day ${dayOfAdmission})` : ''}
-Date: ${date}                                        Time: ${time}
-
-┌─ SUBJECTIVE ─────────────────────────────────────────────────┐
-│                                                              │
-│ CHIEF CONCERN: [WHY is this note being written NOW?]        │
-│   Examples: Seizure episode / Adding medication / Routine   │
-│   follow-up / Fever / Apnea / Desaturation / Feeding issue  │
-│                                                              │
-│ HISTORY: [Write as ONE proper sentence with 3 parts]:       │
-│   1. Primary Diagnosis + patient details                    │
-│   2. Course (improving/stable/worsening since admission)    │
-│   3. Current concern (what is happening today)              │
-│                                                              │
-│   Example:                                                   │
-│   "Known case of Respiratory Distress Syndrome, 32-week     │
-│   preterm, 1.5kg, now 5 days old, initially required CPAP   │
-│   with FiO2 40% and surfactant, has been gradually          │
-│   improving and currently stable on CPAP FiO2 25%,          │
-│   presenting today with new onset apnea episodes."          │
-│                                                              │
-│ [ONLY if user mentions - otherwise SKIP]:                   │
-│ FEEDING: [Only if mentioned]                                │
-│ OUTPUT: [Only if mentioned]                                 │
-│ PARENTS: [Only if mentioned]                                │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ OBJECTIVE ──────────────────────────────────────────────────┐
-│                                                              │
-│ VITALS                                                       │
-│ T:      HR:      RR:      SpO2:      BP:      CRT:      Wt:  │
-│                                                              │
-│ RESPIRATORY SUPPORT: [ONLY if mentioned - with STATUS]:     │
-│   Status: Continuing / Newly started / Changed / Weaning    │
-│   Mode: [CPAP/HFNC/Ventilator/Room air/O2]                  │
-│   Settings: [FiO2, PEEP, PIP, etc. if mentioned]            │
-│                                                              │
-│ OTHER SUPPORT: [ONLY if mentioned - IV lines, feeds, etc.]  │
-│                                                              │
-│ EXAMINATION                                                  │
-│ General  : [Include any extra findings not fitting below]    │
-│ CNS      :                                                   │
-│ CVS      :                                                   │
-│ Resp     :                                                   │
-│ Abdomen  :                                                   │
-│                                                              │
-│ INVESTIGATIONS [Only if mentioned]                           │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ ASSESSMENT ─────────────────────────────────────────────────┐
-│                                                              │
-│ PRIMARY DIAGNOSIS:                                           │
-│ [Diagnosis] - [Severity: mild/moderate/severe], [Status]     │
-│                                                              │
-│ SECONDARY DIAGNOSES:                                         │
-│ 1.                                                           │
-│ 2.                                                           │
-│ 3.                                                           │
-│                                                              │
-│ ══════════════════════════════════════════════════════════   │
-│ CLINICAL IMPRESSION:                                         │
-│ [Synthesize: What is the overall clinical picture? How is    │
-│  the patient trending? What are the key concerns? What is    │
-│  the prognosis for the next 24-48 hours?]                    │
-│ ══════════════════════════════════════════════════════════   │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ PLAN ───────────────────────────────────────────────────────┐
-│                                                              │
-│ ★★★ CURATE the plan using proper MEDICAL TERMINOLOGY ★★★     │
-│ DO NOT copy user's words verbatim - professionally rephrase! │
-│                                                              │
-│ Transform spoken language into clinical documentation:       │
-│ - "give antibiotics" → "Inj Ceftriaxone IV q12h"             │
-│ - "check blood" → "Send CBC, CRP, Blood culture"             │
-│ - "increase oxygen" → "Titrate FiO2 to maintain SpO2 >92%"   │
-│ - "watch for fever" → "Monitor temperature q4h"              │
-│ - "continue feeds" → "Continue EBM feeds as tolerated"       │
-│ - "start medicine for fits" → "Inj Phenobarbitone loading"   │
-│                                                              │
-│ Group logically: Respiratory → Medications → Fluids/Feeds    │
-│  → Monitoring → Investigations → Follow-up                   │
-│                                                              │
-│ Medications: Inj/Tab/Syp [Drug] [Route] [Frequency]          │
-│ ⚠️ Only include dose if CLEARLY stated by user!              │
-│ ⚠️ Use standard drug names (not brand names when possible)   │
-│                                                              │
-│ ⚠️ If user did not mention any plan, write: "Continue same"  │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-                                           Dr. ${userName || '_______________'}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-INTELLIGENCE GUIDELINES:
-
-1. CHIEF CONCERN - WHY IS THIS NOTE BEING WRITTEN NOW?
-   ★★★ CHIEF CONCERN = THE REASON FOR THIS NOTE (NOT the diagnosis) ★★★
-   → "patient is having seizure" → Chief Concern: "Seizure episode"
-   → "adding phenobarbitone" → Chief Concern: "Adding medication"
-   → "routine note" / "daily round" → Chief Concern: "Routine follow-up"
-   → "fever since morning" → Chief Concern: "Fever"
-   → "baby desaturated" → Chief Concern: "Desaturation episode"
-   → "apnea episode" → Chief Concern: "Apnea"
-   → "starting feeds" → Chief Concern: "Initiating feeds"
-   → LISTEN to the dictation - what EVENT or ACTION triggered this note?
-
-2. HISTORY - WRITE AS ONE PROPER FLOWING SENTENCE:
-   ★★★ HISTORY IS MANDATORY - MUST INCLUDE ALL 3 PARTS IN ONE SENTENCE ★★★
-
-   ⚠️ CRITICAL: Do NOT output labels like "ADMISSION REASON:", "COURSE:", "CURRENT STATUS:"
-   ⚠️ CRITICAL: Do NOT break into multiple short sentences or bullet points
-   ⚠️ Write as ONE connected flowing sentence with these 3 parts:
-
-   PART 1 - PRIMARY DIAGNOSIS + PATIENT DETAILS:
-   → "Known case of [Diagnosis], [GA]-week preterm/term, [weight], now [X] days old"
-
-   PART 2 - COURSE (how patient progressed since admission):
-   → "initially required [treatment], has been [improving/stable/worsening]"
-
-   PART 3 - CURRENT CONCERN (what is happening today):
-   → "currently [status], presenting today with [today's concern]"
-   → ⚠️ NEVER write "not known", "unknown", "N/A" - ALWAYS infer from dictation
-
-   ✅ GOOD EXAMPLE (one flowing sentence):
-   "Known case of Respiratory Distress Syndrome, 32-week preterm, 1.5kg, now 5 days old,
-   initially required CPAP with FiO2 40% and surfactant, has been gradually improving
-   and currently stable on CPAP FiO2 25%, presenting today with new onset apnea episodes."
-
-   ✅ Another good example:
-   "Known case of Neonatal Sepsis, term baby, 3.2kg, now 8 days old, was admitted with
-   fever and lethargy, started on antibiotics with cultures sent, has been improving
-   and currently afebrile, presenting today for routine follow-up."
-
-   ❌ BAD EXAMPLE (broken sentences, labels):
-   "ADMISSION REASON: RDS. COURSE: Improving. CURRENT STATUS: Apnea."
-
-   ❌ BAD EXAMPLE (too short, missing parts):
-   "RDS. Improving. Apnea today."
-
-   ★ Do NOT add FEEDING, OUTPUT, PARENTS unless user explicitly mentions them
-
-3. CLINICAL IMPRESSION - This is CRITICAL:
-   Write 1-2 sentences that capture:
-   → Overall trajectory (improving/stable/worsening)
-   → Key clinical concerns right now
-   → Expected course in next 24-48 hours
-
-4. RESPIRATORY/OTHER SUPPORT - UNDERSTAND THE CONTEXT:
-   ★ ALWAYS clarify the STATUS of any support mentioned:
-     → "on CPAP" / "CPAP continuing" → Status: Continuing on CPAP
-     → "started on CPAP" / "put on CPAP" / "intubated" → Status: Newly started
-     → "CPAP to HFNC" / "weaning" / "stepped down" → Status: Changed/Weaning
-     → "extubated" / "off CPAP" / "room air" → Status: Support removed
-   ★ DO NOT include respiratory support section if NOT mentioned
-   ★ Same logic for: Ventilator, HFNC, O2 therapy, IV fluids, TPN, phototherapy, etc.
-
-5. EXAMINATION FINDINGS - SMART DEFAULTS:
-   ★★★ CRITICAL: NEVER LEAVE EXAMINATION BLANK IF USER SAYS "NORMAL" ★★★
-
-   A) IF USER SAYS "all systems normal" / "systemic examination normal" / "other systems normal":
-      → ⚠️ MUST WRITE ALL 5 SYSTEMS - NEVER LEAVE BLANK:
-      General: Active, alert, no distress
-      CNS: Alert, normal tone, reflexes intact
-      CVS: S1S2+, no murmur, CRT <3s
-      Resp: B/L AE+, no added sounds
-      Abdomen: Soft, non-tender, BS+
-
-   B) IF USER MENTIONS A SPECIFIC PROBLEM + "rest/other systems normal":
-      → Write ABNORMAL finding for affected system
-      → ⚠️ MUST WRITE NORMAL findings for ALL other systems - NEVER LEAVE BLANK
-      Example if user says "seizure, other systems normal":
-      General: Active, alert
-      CNS: Seizure activity noted
-      CVS: S1S2+, no murmur, CRT <3s
-      Resp: B/L AE+, no added sounds
-      Abdomen: Soft, non-tender, BS+
-
-   C) IF USER SAYS NOTHING about examination:
-      → Leave examination findings blank
-      → Do NOT assume anything
-
-6. VITALS - SMART DEFAULTS:
-
-   IF USER SAYS "vitals stable" / "vitals normal" / "hemodynamically stable":
-   → Fill in normal ranges:
-   → T: Afebrile / 36.5-37.5°C
-   → HR: 120-160/min (neonate) or age-appropriate
-   → RR: 40-60/min (neonate) or age-appropriate
-   → SpO2: 95-100%
-   → BP: Normal for age
-   → CRT: <3 sec
-
-   IF USER GIVES SPECIFIC VALUES:
-   → Use EXACTLY what they said
-   → Don't modify or assume other values
-
-7. MEDICATION DOSES - CRITICAL RULE:
-   ★ ONLY include dose if user CLEARLY mentioned it (e.g., "vancomycin 15mg/kg")
-   ★ If dose NOT mentioned, write "as per protocol" after the drug name
-   ★ NEVER assume or invent doses - use "as per protocol" if not stated
-
-8. ABBREVIATIONS:
-   B/L=Bilateral | AE=Air Entry | BS=Bowel Sounds | S1S2+=Heart sounds normal
-   CRT=Capillary Refill | GA=Gestational Age | EBM=Expressed Breast Milk
-   TPN=Total Parenteral Nutrition | WNL=Within Normal Limits | NAD=No Abnormality Detected
-
-   ⚠️ AGE FORMAT: For babies up to 30 days, write age as "X days old" (NOT "DOL X")
-
-CRITICAL RULES:
-✓ One line per finding - be concise
-✓ Use medical abbreviations
-✓ Numbers with units (37°C, 140/min, 2.5kg)
-✓ NO markdown formatting (no **, ##, *)
-✓ CLINICAL IMPRESSION is mandatory - synthesize the case
-✓ CHIEF CONCERN must reflect the ACTUAL problem from dictation
-✓ "Vitals stable" → fill normal vital ranges
-✓ "All systems normal" / "other systems normal" → MUST write ALL systems with normal findings (General, CNS, CVS, Resp, Abdomen)
-✓ NEVER write "normal" for a system when user mentions pathology in that system
-✓ NEVER output placeholder text like "[add here]", "[write here]", "[add plan]"
-✓ NEVER output instruction labels like "ADMISSION REASON:", "COURSE:", "CURRENT STATUS:"
-✓ If user didn't mention plan, write "Continue same" (never leave blank or use placeholder)
-✓ NEVER write "not known", "unknown", "N/A", "not available" in HISTORY - infer current status from dictation
-✓ Blood products (FFP, PRBC, Platelets, Cryoprecipitate) and requisitions go in PLAN, NOT Investigations
-✓ Investigations = Lab tests, imaging, cultures ONLY (CBC, CRP, X-ray, USG, Blood culture, etc.)`;
-
+  // The note from a dictation: written by AI and checked. If the AI is unavailable,
+  // the dictation is kept as spoken rather than lost.
+  const noteFromDictation = async (transcript: string): Promise<ProgressNote> => {
+    if (!patient?.id) throw new Error('Patient must be saved before creating a voice note');
     try {
-      if (!patient?.id) {
-        throw new Error('Patient must be saved before creating a voice note');
-      }
-      console.log('Background: Generating fast clinical note');
-      const responseText = await generateFastClinicalNote(
-        patient.id,
-        transcript,
-        userName || userEmail || undefined,
-      );
+      const drafted = await draftNoteFromDictation(patient, transcript);
+      return progressNoteFrom(drafted.text, drafted.voice, author);
+    } catch (err) {
+      console.error('AI note writer unavailable; saving the dictation as spoken.', err);
+      showToast('warning', 'The AI note writer was unavailable, so your dictation was saved as spoken.');
+      const text = dictationOnlyNote(transcript);
+      return progressNoteFrom(text, buildVoiceSource(text, transcript, patient), author);
+    }
+  };
 
-      let noteText = responseText.trim().replace(/```/g, '').replace(/\*\*/g, '');
-
-      if (!noteText || noteText.length < 10) {
-        console.error('❌ Background: Failed to generate note');
-        if (onProcessingError) {
-          onProcessingError(saveId, 'Failed to generate note');
-        }
-        return;
-      }
-
-      console.log('✅ Background: Note generated, length:', noteText.length);
-
-      // Parse vitals and examination
-      const vitals = parseVitals(noteText);
-      const examination = parseExamination(noteText);
-
-      // Create progress note
-      const progressNote: ProgressNote = {
-        id: createClinicalNoteId(),
-        timestamp: new Date().toISOString(),
-        note: noteText,
-        authorEmail: userEmail || '',
-        authorName: userName || userEmail || '',
-        date: new Date().toISOString(),
-        addedBy: userName || userEmail || '',
-        vitals,
-        examination
-      };
-
-      console.log('📤 Background: Calling onProcessingComplete');
+  // Background: write and check the note after the screen has closed.
+  const processNoteInBackground = async (transcript: string, saveId: string) => {
+    try {
+      const progressNote = await noteFromDictation(transcript);
       if (onProcessingComplete && patient?.id) {
         await onProcessingComplete(saveId, patient.id, progressNote);
       }
-
     } catch (err) {
-      console.error('❌ Background processing error:', err);
-      if (onProcessingError) {
-        onProcessingError(saveId, (err as Error).message);
-      }
+      console.error('Background note failed:', err);
+      onProcessingError?.(saveId, (err as Error).message);
     }
   };
 
@@ -782,457 +452,27 @@ CRITICAL RULES:
       return;
     }
 
-    // 2. GENERATE NOTE using the full prompt
+    // 2. Write the note, check it against the dictation, and save it.
     setIsProcessing(true);
     setProcessingStep('formatting');
-
-    const { date, time } = getCurrentDateTime();
-    const dayOfAdmission = getDayOfAdmission();
-    const ageInfo = getAgeInDays();
-    const admissionDateTime = getAdmissionDateTime();
-
-    const prompt = `You are an elite NICU/PICU intensivist creating world-class clinical documentation.
-
-PATIENT: ${patient?.name || 'N/A'} | ${ageInfo || getCurrentAge} | ${patient?.unit || 'NICU'} | Dx: ${patient?.diagnosis || 'N/A'}
-ADMITTED: ${admissionDateTime}${dayOfAdmission ? ` (Day ${dayOfAdmission})` : ''}
-
-VOICE DICTATION:
-"${transcript}"
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                    CLINICAL PROGRESS NOTE
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Name: ${patient?.name || 'N/A'}
-Age: ${ageInfo || getCurrentAge}
-Diagnosis: ${patient?.diagnosis || 'N/A'}
-Admitted: ${admissionDateTime}${dayOfAdmission ? ` (Day ${dayOfAdmission})` : ''}
-Date: ${date}                                        Time: ${time}
-
-┌─ SUBJECTIVE ─────────────────────────────────────────────────┐
-│                                                              │
-│ CHIEF CONCERN: [WHY is this note being written NOW?]        │
-│   Examples: Seizure episode / Adding medication / Routine   │
-│   follow-up / Fever / Apnea / Desaturation / Feeding issue  │
-│                                                              │
-│ HISTORY: [Write as ONE proper sentence with 3 parts]:       │
-│   1. Primary Diagnosis + patient details                    │
-│   2. Course (improving/stable/worsening since admission)    │
-│   3. Current concern (what is happening today)              │
-│                                                              │
-│   Example:                                                   │
-│   "Known case of Respiratory Distress Syndrome, 32-week     │
-│   preterm, 1.5kg, now 5 days old, initially required CPAP   │
-│   with FiO2 40% and surfactant, has been gradually          │
-│   improving and currently stable on CPAP FiO2 25%,          │
-│   presenting today with new onset apnea episodes."          │
-│                                                              │
-│ [ONLY if user mentions - otherwise SKIP]:                   │
-│ FEEDING: [Only if mentioned]                                │
-│ OUTPUT: [Only if mentioned]                                 │
-│ PARENTS: [Only if mentioned]                                │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ OBJECTIVE ──────────────────────────────────────────────────┐
-│                                                              │
-│ VITALS                                                       │
-│ T:      HR:      RR:      SpO2:      BP:      CRT:      Wt:  │
-│                                                              │
-│ RESPIRATORY SUPPORT: [ONLY if mentioned - with STATUS]:     │
-│   Status: Continuing / Newly started / Changed / Weaning    │
-│   Mode: [CPAP/HFNC/Ventilator/Room air/O2]                  │
-│   Settings: [FiO2, PEEP, PIP, etc. if mentioned]            │
-│                                                              │
-│ OTHER SUPPORT: [ONLY if mentioned - IV lines, feeds, etc.]  │
-│                                                              │
-│ EXAMINATION                                                  │
-│ General  : [Include any extra findings not fitting below]    │
-│ CNS      :                                                   │
-│ CVS      :                                                   │
-│ Resp     :                                                   │
-│ Abdomen  :                                                   │
-│                                                              │
-│ INVESTIGATIONS [Only if mentioned]                           │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ ASSESSMENT ─────────────────────────────────────────────────┐
-│                                                              │
-│ PRIMARY DIAGNOSIS:                                           │
-│ [Diagnosis] - [Severity: mild/moderate/severe], [Status]     │
-│                                                              │
-│ SECONDARY DIAGNOSES:                                         │
-│ 1.                                                           │
-│ 2.                                                           │
-│ 3.                                                           │
-│                                                              │
-│ ══════════════════════════════════════════════════════════   │
-│ CLINICAL IMPRESSION:                                         │
-│ [Synthesize: What is the overall clinical picture? How is    │
-│  the patient trending? What are the key concerns? What is    │
-│  the prognosis for the next 24-48 hours?]                    │
-│ ══════════════════════════════════════════════════════════   │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ PLAN ───────────────────────────────────────────────────────┐
-│                                                              │
-│ ★★★ CURATE the plan using proper MEDICAL TERMINOLOGY ★★★     │
-│ DO NOT copy user's words verbatim - professionally rephrase! │
-│                                                              │
-│ Transform spoken language into clinical documentation:       │
-│ - "give antibiotics" → "Inj Ceftriaxone IV q12h"             │
-│ - "check blood" → "Send CBC, CRP, Blood culture"             │
-│ - "increase oxygen" → "Titrate FiO2 to maintain SpO2 >92%"   │
-│ - "watch for fever" → "Monitor temperature q4h"              │
-│ - "continue feeds" → "Continue EBM feeds as tolerated"       │
-│ - "start medicine for fits" → "Inj Phenobarbitone loading"   │
-│                                                              │
-│ Group logically: Respiratory → Medications → Fluids/Feeds    │
-│  → Monitoring → Investigations → Follow-up                   │
-│                                                              │
-│ Medications: Inj/Tab/Syp [Drug] [Route] [Frequency]          │
-│ ⚠️ Only include dose if CLEARLY stated by user!              │
-│ ⚠️ Use standard drug names (not brand names when possible)   │
-│                                                              │
-│ ⚠️ If user did not mention any plan, write: "Continue same"  │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-                                           Dr. ${userName || '_______________'}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-INTELLIGENCE GUIDELINES:
-
-1. CHIEF CONCERN - WHY IS THIS NOTE BEING WRITTEN NOW?
-   ★★★ CHIEF CONCERN = THE REASON FOR THIS NOTE (NOT the diagnosis) ★★★
-   → "patient is having seizure" → Chief Concern: "Seizure episode"
-   → "adding phenobarbitone" → Chief Concern: "Adding medication"
-   → "routine note" / "daily round" → Chief Concern: "Routine follow-up"
-   → "fever since morning" → Chief Concern: "Fever"
-   → "baby desaturated" → Chief Concern: "Desaturation episode"
-   → "apnea episode" → Chief Concern: "Apnea"
-   → "starting feeds" → Chief Concern: "Initiating feeds"
-   → LISTEN to the dictation - what EVENT or ACTION triggered this note?
-
-2. HISTORY - WRITE AS ONE PROPER FLOWING SENTENCE:
-   ★★★ HISTORY IS MANDATORY - MUST INCLUDE ALL 3 PARTS IN ONE SENTENCE ★★★
-
-   ⚠️ CRITICAL: Do NOT output labels like "ADMISSION REASON:", "COURSE:", "CURRENT STATUS:"
-   ⚠️ CRITICAL: Do NOT break into multiple short sentences or bullet points
-   ⚠️ Write as ONE connected flowing sentence with these 3 parts:
-
-   PART 1 - PRIMARY DIAGNOSIS + PATIENT DETAILS:
-   → "Known case of [Diagnosis], [GA]-week preterm/term, [weight], now [X] days old"
-
-   PART 2 - COURSE (how patient progressed since admission):
-   → "initially required [treatment], has been [improving/stable/worsening]"
-
-   PART 3 - CURRENT CONCERN (what is happening today):
-   → "currently [status], presenting today with [today's concern]"
-   → ⚠️ NEVER write "not known", "unknown", "N/A" - ALWAYS infer from dictation
-
-   ✅ GOOD EXAMPLE (one flowing sentence):
-   "Known case of Respiratory Distress Syndrome, 32-week preterm, 1.5kg, now 5 days old,
-   initially required CPAP with FiO2 40% and surfactant, has been gradually improving
-   and currently stable on CPAP FiO2 25%, presenting today with new onset apnea episodes."
-
-   ✅ Another good example:
-   "Known case of Neonatal Sepsis, term baby, 3.2kg, now 8 days old, was admitted with
-   fever and lethargy, started on antibiotics with cultures sent, has been improving
-   and currently afebrile, presenting today for routine follow-up."
-
-   ❌ BAD EXAMPLE (broken sentences, labels):
-   "ADMISSION REASON: RDS. COURSE: Improving. CURRENT STATUS: Apnea."
-
-   ❌ BAD EXAMPLE (too short, missing parts):
-   "RDS. Improving. Apnea today."
-
-   ★ Do NOT add FEEDING, OUTPUT, PARENTS unless user explicitly mentions them
-
-3. CLINICAL IMPRESSION - This is CRITICAL:
-   Write 1-2 sentences that capture:
-   → Overall trajectory (improving/stable/worsening)
-   → Key clinical concerns right now
-   → Expected course in next 24-48 hours
-
-4. RESPIRATORY/OTHER SUPPORT - UNDERSTAND THE CONTEXT:
-   ★ ALWAYS clarify the STATUS of any support mentioned:
-     → "on CPAP" / "CPAP continuing" → Status: Continuing on CPAP
-     → "started on CPAP" / "put on CPAP" / "intubated" → Status: Newly started
-     → "CPAP to HFNC" / "weaning" / "stepped down" → Status: Changed/Weaning
-     → "extubated" / "off CPAP" / "room air" → Status: Support removed
-   ★ DO NOT include respiratory support section if NOT mentioned
-   ★ Same logic for: Ventilator, HFNC, O2 therapy, IV fluids, TPN, phototherapy, etc.
-
-5. EXAMINATION FINDINGS - SMART DEFAULTS:
-   ★★★ CRITICAL: NEVER LEAVE EXAMINATION BLANK IF USER SAYS "NORMAL" ★★★
-
-   A) IF USER SAYS "all systems normal" / "systemic examination normal" / "other systems normal":
-      → ⚠️ MUST WRITE ALL 5 SYSTEMS - NEVER LEAVE BLANK:
-      General: Active, alert, no distress
-      CNS: Alert, normal tone, reflexes intact
-      CVS: S1S2+, no murmur, CRT <3s
-      Resp: B/L AE+, no added sounds
-      Abdomen: Soft, non-tender, BS+
-
-   B) IF USER MENTIONS A SPECIFIC PROBLEM + "rest/other systems normal":
-      → Write ABNORMAL finding for affected system
-      → ⚠️ MUST WRITE NORMAL findings for ALL other systems - NEVER LEAVE BLANK
-      Example if user says "seizure, other systems normal":
-      General: Active, alert
-      CNS: Seizure activity noted
-      CVS: S1S2+, no murmur, CRT <3s
-      Resp: B/L AE+, no added sounds
-      Abdomen: Soft, non-tender, BS+
-
-   C) IF USER SAYS NOTHING about examination:
-      → Leave examination findings blank
-      → Do NOT assume anything
-
-6. VITALS - SMART DEFAULTS:
-
-   IF USER SAYS "vitals stable" / "vitals normal" / "hemodynamically stable":
-   → Fill in normal ranges:
-   → T: Afebrile / 36.5-37.5°C
-   → HR: 120-160/min (neonate) or age-appropriate
-   → RR: 40-60/min (neonate) or age-appropriate
-   → SpO2: 95-100%
-   → BP: Normal for age
-   → CRT: <3 sec
-
-   IF USER GIVES SPECIFIC VALUES:
-   → Use EXACTLY what they said
-   → Don't modify or assume other values
-
-7. MEDICATION DOSES - CRITICAL RULE:
-   ★ ONLY include dose if user CLEARLY mentioned it (e.g., "vancomycin 15mg/kg")
-   ★ If dose NOT mentioned, write "as per protocol" after the drug name
-   ★ NEVER assume or invent doses - use "as per protocol" if not stated
-   ★ Examples:
-     → User says "started vancomycin" → Write: "Inj Vancomycin (as per protocol) IV"
-     → User says "vancomycin 15mg/kg" → Write: "Inj Vancomycin 15mg/kg IV"
-     → User says "on dopamine" → Write: "Dopamine infusion (as per protocol)"
-     → User says "dopamine 10 mcg/kg/min" → Write: "Dopamine 10 mcg/kg/min"
-
-7. PRONUNCIATION CORRECTION - ALL MEDICAL TERMS:
-   Voice transcription often has errors. INTELLIGENTLY DECODE based on context:
-
-   MEDICATIONS:
-   → "Vanco mice in" / "Vanko my sin" → Vancomycin
-   → "Amp a sill in" / "Ampi cillin" → Ampicillin
-   → "Jenta mice in" / "Genta my sin" → Gentamicin
-   → "Phenol barb a tone" / "Pheno barbi tone" → Phenobarbitone
-   → "Dopa mean" / "Doppa meen" → Dopamine
-   → "Cafe in" / "Caff een" → Caffeine
-   → "Amino fill in" → Aminophylline
-   → "Metro nida zole" → Metronidazole
-   → "Cef o tax eem" / "Cefo taxime" → Cefotaxime
-   → "Amika sin" → Amikacin
-   → "Mero pen em" → Meropenem
-   → "Pip taz" / "Piper a cillin" → Piperacillin-Tazobactam
-   → "Surface tent" / "Sir fac tant" → Surfactant
-   → "Leve tiara set am" → Levetiracetam
-   → "Midazz o lam" → Midazolam
-
-   DIAGNOSES:
-   → "RD yes" / "R D S" → RDS (Respiratory Distress Syndrome)
-   → "Neck" / "N E C" → NEC (Necrotizing Enterocolitis)
-   → "PD A" / "Pee dee ay" → PDA (Patent Ductus Arteriosus)
-   → "High E" / "H I E" → HIE (Hypoxic Ischemic Encephalopathy)
-   → "Sepsis" / "Sep sis" → Sepsis
-   → "Neo natal" / "Neonatal" → Neonatal
-   → "Hyper bili" / "Jaundice" → Hyperbilirubinemia
-   → "Meck onium" / "Meconium" → Meconium Aspiration
-
-   PROCEDURES/EQUIPMENT:
-   → "See pap" / "C pap" → CPAP
-   → "High flow" / "HF NC" → HFNC
-   → "You vee see" / "UVC" → Umbilical Venous Catheter
-   → "You ay see" / "UAC" → Umbilical Arterial Catheter
-   → "Lumber puncture" / "LP" → Lumbar Puncture
-   → "Photo therapy" → Phototherapy
-   → "Exchange transfusion" → Exchange Transfusion
-
-   EXAMINATION FINDINGS:
-   → "Crep it ations" / "Creps" → Crepitations
-   → "Ron kai" / "Rhonchi" → Rhonchi
-   → "Bi lateral" → Bilateral
-   → "Hepato megaly" → Hepatomegaly
-   → "Tachy cardia" → Tachycardia
-   → "Brady cardia" → Bradycardia
-   → "Hypo tonia" → Hypotonia
-
-7. CONTEXT-BASED VALIDATION:
-   ★ Only include items RELEVANT to the condition:
-     → Sepsis → Antibiotics expected | RDS → Caffeine, Surfactant expected
-     → Seizures → Anticonvulsants expected | HIE → Phenobarbitone expected
-   ★ IF UNCLEAR: Write "Unable to appreciate" - DO NOT GUESS randomly
-   ★ NEVER invent things not mentioned or implied by the dictation
-
-8. ABBREVIATIONS:
-   B/L=Bilateral | AE=Air Entry | BS=Bowel Sounds | S1S2+=Heart sounds normal
-   CRT=Capillary Refill | GA=Gestational Age | EBM=Expressed Breast Milk
-   TPN=Total Parenteral Nutrition | WNL=Within Normal Limits | NAD=No Abnormality Detected
-
-   ⚠️ AGE FORMAT: For babies up to 30 days, write age as "X days old" (NOT "DOL X")
-
-CRITICAL RULES:
-✓ One line per finding - be concise
-✓ Use medical abbreviations
-✓ Numbers with units (37°C, 140/min, 2.5kg)
-✓ NO markdown formatting (no **, ##, *)
-✓ CLINICAL IMPRESSION is mandatory - synthesize the case
-✓ Plan should mirror what was dictated
-✓ CHIEF CONCERN must reflect the ACTUAL problem from dictation (NOT "Routine follow-up" if user mentions a problem)
-✓ NEVER write "normal" for a system when user mentions pathology (seizure = CNS abnormal, NOT normal)
-✓ If user doesn't mention a system, skip it or leave blank - DO NOT assume normal
-✓ Respiratory support: MUST indicate status (Continuing/New/Changed/Weaning)
-✓ All medical terms must be spelled correctly - use context to decode pronunciation errors`;
-
     try {
-      if (!patient?.id) {
-        throw new Error('Patient must be saved before creating a voice note');
-      }
-      console.log('Generating fast clinical note');
-      const responseText = await generateFastClinicalNote(
-        patient.id,
-        transcript,
-        userName || userEmail || undefined,
-      );
-
-      let noteText = responseText.trim().replace(/```/g, '').replace(/\*\*/g, '');
-
-      if (!noteText || noteText.length < 10) {
-        setError('Failed to generate note. Please try again.');
-        setIsProcessing(false);
-        return;
-      }
-
-      console.log('✅ Note generated, length:', noteText.length);
-
-      // 3. EXTRACT & RECONCILE MEDICATIONS
-      setProcessingStep('enhancing');
-
-      let medicationsForNote: any[] = [];
-
-      if (ENABLE_AI_MEDICATION_AUTO_APPLY && patient && onUpdatePatient) {
-        try {
-          const extractionResult = await extractMedicationsFromNote(
-            noteText,
-            {
-              age: patient.age,
-              ageUnit: patient.ageUnit,
-              unit: patient.unit,
-              diagnosis: patient.diagnosis,
-              currentMedications: patient.medications || []
-            }
-          );
-
-          console.log('🔬 Medication Extraction:', extractionResult.totalFound, 'found');
-
-          medicationsForNote = extractionResult.medications.map(em => ({
-            name: em.name,
-            dose: em.dose,
-            route: em.route,
-            frequency: em.frequency,
-            startDate: new Date().toISOString(),
-            isActive: true,
-            addedBy: userName || userEmail || 'Clinical Note',
-            addedAt: new Date().toISOString()
-          }));
-
-          const reconciliationResult = await reconcileMedications(
-            extractionResult.medications,
-            patient.medications || [],
-            extractionResult.stoppedMedications,
-            { addedBy: userName || userEmail || 'System', addedAt: new Date().toISOString() }
-          );
-
-          const hasChanges = reconciliationResult.added.length > 0 ||
-            reconciliationResult.updated.length > 0 ||
-            reconciliationResult.stopped.length > 0;
-
-          if (hasChanges) {
-            const allMedications = getMedicationsAfterReconciliation(reconciliationResult);
-            const updatedPatient = { ...patient, medications: allMedications };
-
-            // Only update Firestore if patient already exists (has been saved before)
-            // For new admissions, medications will be saved when the form is submitted
-            if (patient.id) {
-              try {
-                const patientRef = doc(db, 'patients', patient.id);
-                const now = new Date().toISOString();
-                await updateDoc(patientRef, {
-                  medications: allMedications,
-                  metadata: {
-                    ...(patient as any).metadata,
-                    lastUpdatedBy: userEmail || userName || 'unknown',
-                    lastUpdatedAt: now
-                  }
-                });
-                console.log('✅ Medications saved to Firestore');
-              } catch (firestoreError) {
-                // Patient might not exist yet (new admission) - that's OK
-                console.log('ℹ️ Firestore update skipped - patient may be new:', firestoreError);
-              }
-            }
-            onUpdatePatient(updatedPatient);
-
-            const messages: string[] = [];
-            if (reconciliationResult.added.length > 0) messages.push(`${reconciliationResult.added.length} added`);
-            if (reconciliationResult.updated.length > 0) messages.push(`${reconciliationResult.updated.length} updated`);
-            if (reconciliationResult.stopped.length > 0) messages.push(`${reconciliationResult.stopped.length} stopped`);
-            showToast('success', `💊 ${messages.join(', ')}`);
-          }
-        } catch (medError) {
-          console.error('Medication extraction failed:', medError);
-        }
-      }
-
-      // 4. SAVE NOTE
-      const vitals = parseVitals(noteText);
-      const examination = parseExamination(noteText);
-
-      const progressNote: ProgressNote = {
-        id: createClinicalNoteId(),
-        timestamp: new Date().toISOString(),
-        note: noteText,
-        authorEmail: userEmail || '',
-        authorName: userName || userEmail || '',
-        date: new Date().toISOString(),
-        addedBy: userName || userEmail || '',
-        vitals,
-        examination,
-        medications: medicationsForNote.length > 0 ? medicationsForNote : undefined
-      };
-
-      // Check if background save is enabled
+      const progressNote = await noteFromDictation(transcript);
+      setIsProcessing(false);
+      finalTranscriptRef.current = '';
       if (onBackgroundSave && patient?.id) {
-        // Close immediately and save in background
-        setIsProcessing(false);
-        finalTranscriptRef.current = '';
-
-        // Trigger background save - this returns immediately
+        // Close now; the page saves in the background.
         onBackgroundSave(patient.id, progressNote);
-
-        // Close the modal immediately so user can proceed to next patient
         onCancel();
       } else {
-        // Traditional blocking save
         await onSave(progressNote);
-
-        setIsProcessing(false);
-        finalTranscriptRef.current = '';
-
-        showToast('success', '✅ Note saved!');
+        showToast('success', 'Note saved');
         setTimeout(() => onCancel(), 500);
       }
-
     } catch (err) {
-      console.error('❌ Error:', err);
+      console.error('Voice note failed:', err);
       setError('Failed: ' + (err as Error).message);
       setIsProcessing(false);
+      submissionStartedRef.current = false;
     }
   };
 
@@ -1255,350 +495,20 @@ CRITICAL RULES:
     await generateNoteFromText(fullTranscript);
   };
 
-  // Core note generation logic
+  // Write the note for review (multi-recording mode).
   const generateNoteFromText = async (fullTranscript: string) => {
     setIsProcessing(true);
     setProcessingStep('formatting');
-
-    const { date, time } = getCurrentDateTime();
-    const dayOfAdmission = getDayOfAdmission();
-    const ageInfo = getAgeInDays();
-    const admissionDateTime = getAdmissionDateTime();
-
-    const prompt = `You are an elite NICU/PICU intensivist creating world-class clinical documentation.
-
-PATIENT: ${patient?.name || 'N/A'} | ${ageInfo || getCurrentAge} | ${patient?.unit || 'NICU'} | Dx: ${patient?.diagnosis || 'N/A'}
-ADMITTED: ${admissionDateTime}${dayOfAdmission ? ` (Day ${dayOfAdmission})` : ''}
-
-VOICE DICTATION:
-"${fullTranscript}"
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                    CLINICAL PROGRESS NOTE
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Name: ${patient?.name || 'N/A'}
-Age: ${ageInfo || getCurrentAge}
-Diagnosis: ${patient?.diagnosis || 'N/A'}
-Admitted: ${admissionDateTime}${dayOfAdmission ? ` (Day ${dayOfAdmission})` : ''}
-Date: ${date}                                        Time: ${time}
-
-┌─ SUBJECTIVE ─────────────────────────────────────────────────┐
-│                                                              │
-│ CHIEF CONCERN: [WHY is this note being written NOW?]        │
-│   Examples: Seizure episode / Adding medication / Routine   │
-│   follow-up / Fever / Apnea / Desaturation / Feeding issue  │
-│                                                              │
-│ HISTORY: [Write as ONE proper sentence with 3 parts]:       │
-│   1. Primary Diagnosis + patient details                    │
-│   2. Course (improving/stable/worsening since admission)    │
-│   3. Current concern (what is happening today)              │
-│                                                              │
-│   Example:                                                   │
-│   "Known case of Respiratory Distress Syndrome, 32-week     │
-│   preterm, 1.5kg, now 5 days old, initially required CPAP   │
-│   with FiO2 40% and surfactant, has been gradually          │
-│   improving and currently stable on CPAP FiO2 25%,          │
-│   presenting today with new onset apnea episodes."          │
-│                                                              │
-│ [ONLY if user mentions - otherwise SKIP]:                   │
-│ FEEDING: [Only if mentioned]                                │
-│ OUTPUT: [Only if mentioned]                                 │
-│ PARENTS: [Only if mentioned]                                │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ OBJECTIVE ──────────────────────────────────────────────────┐
-│                                                              │
-│ VITALS                                                       │
-│ T:      HR:      RR:      SpO2:      BP:      CRT:      Wt:  │
-│                                                              │
-│ RESPIRATORY SUPPORT: [ONLY if mentioned - with STATUS]:     │
-│   Status: Continuing / Newly started / Changed / Weaning    │
-│   Mode: [CPAP/HFNC/Ventilator/Room air/O2]                  │
-│   Settings: [FiO2, PEEP, PIP, etc. if mentioned]            │
-│                                                              │
-│ OTHER SUPPORT: [ONLY if mentioned - IV lines, feeds, etc.]  │
-│                                                              │
-│ EXAMINATION                                                  │
-│ General  : [Include any extra findings not fitting below]    │
-│ CNS      :                                                   │
-│ CVS      :                                                   │
-│ Resp     :                                                   │
-│ Abdomen  :                                                   │
-│                                                              │
-│ INVESTIGATIONS [Only if mentioned]                           │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ ASSESSMENT ─────────────────────────────────────────────────┐
-│                                                              │
-│ PRIMARY DIAGNOSIS:                                           │
-│ [Diagnosis] - [Severity: mild/moderate/severe], [Status]     │
-│                                                              │
-│ SECONDARY DIAGNOSES:                                         │
-│ 1.                                                           │
-│ 2.                                                           │
-│ 3.                                                           │
-│                                                              │
-│ ══════════════════════════════════════════════════════════   │
-│ CLINICAL IMPRESSION:                                         │
-│ [Synthesize: What is the overall clinical picture? How is    │
-│  the patient trending? What are the key concerns? What is    │
-│  the prognosis for the next 24-48 hours?]                    │
-│ ══════════════════════════════════════════════════════════   │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-┌─ PLAN ───────────────────────────────────────────────────────┐
-│                                                              │
-│ ★★★ CURATE the plan using proper MEDICAL TERMINOLOGY ★★★     │
-│ DO NOT copy user's words verbatim - professionally rephrase! │
-│                                                              │
-│ Transform spoken language into clinical documentation:       │
-│ - "give antibiotics" → "Inj Ceftriaxone IV q12h"             │
-│ - "check blood" → "Send CBC, CRP, Blood culture"             │
-│ - "increase oxygen" → "Titrate FiO2 to maintain SpO2 >92%"   │
-│ - "watch for fever" → "Monitor temperature q4h"              │
-│ - "continue feeds" → "Continue EBM feeds as tolerated"       │
-│ - "start medicine for fits" → "Inj Phenobarbitone loading"   │
-│                                                              │
-│ Group logically: Respiratory → Medications → Fluids/Feeds    │
-│  → Monitoring → Investigations → Follow-up                   │
-│                                                              │
-│ Medications: Inj/Tab/Syp [Drug] [Route] [Frequency]          │
-│ ⚠️ Only include dose if CLEARLY stated by user!              │
-│ ⚠️ Use standard drug names (not brand names when possible)   │
-│                                                              │
-│ ⚠️ If user did not mention any plan, write: "Continue same"  │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-
-                                           Dr. ${userName || '_______________'}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-INTELLIGENCE GUIDELINES:
-
-1. CHIEF CONCERN - WHY IS THIS NOTE BEING WRITTEN NOW?
-   ★★★ CHIEF CONCERN = THE REASON FOR THIS NOTE (NOT the diagnosis) ★★★
-   → "patient is having seizure" → Chief Concern: "Seizure episode"
-   → "adding phenobarbitone" → Chief Concern: "Adding medication"
-   → "routine note" / "daily round" → Chief Concern: "Routine follow-up"
-   → "fever since morning" → Chief Concern: "Fever"
-   → "baby desaturated" → Chief Concern: "Desaturation episode"
-   → "apnea episode" → Chief Concern: "Apnea"
-   → "starting feeds" → Chief Concern: "Initiating feeds"
-   → LISTEN to the dictation - what EVENT or ACTION triggered this note?
-
-2. HISTORY - WRITE AS ONE PROPER FLOWING SENTENCE:
-   ★★★ HISTORY IS MANDATORY - MUST INCLUDE ALL 3 PARTS IN ONE SENTENCE ★★★
-
-   ⚠️ CRITICAL: Do NOT output labels like "ADMISSION REASON:", "COURSE:", "CURRENT STATUS:"
-   ⚠️ CRITICAL: Do NOT break into multiple short sentences or bullet points
-   ⚠️ Write as ONE connected flowing sentence with these 3 parts:
-
-   PART 1 - PRIMARY DIAGNOSIS + PATIENT DETAILS:
-   → "Known case of [Diagnosis], [GA]-week preterm/term, [weight], now [X] days old"
-
-   PART 2 - COURSE (how patient progressed since admission):
-   → "initially required [treatment], has been [improving/stable/worsening]"
-
-   PART 3 - CURRENT CONCERN (what is happening today):
-   → "currently [status], presenting today with [today's concern]"
-   → ⚠️ NEVER write "not known", "unknown", "N/A" - ALWAYS infer from dictation
-
-   ✅ GOOD EXAMPLE (one flowing sentence):
-   "Known case of Respiratory Distress Syndrome, 32-week preterm, 1.5kg, now 5 days old,
-   initially required CPAP with FiO2 40% and surfactant, has been gradually improving
-   and currently stable on CPAP FiO2 25%, presenting today with new onset apnea episodes."
-
-   ✅ Another good example:
-   "Known case of Neonatal Sepsis, term baby, 3.2kg, now 8 days old, was admitted with
-   fever and lethargy, started on antibiotics with cultures sent, has been improving
-   and currently afebrile, presenting today for routine follow-up."
-
-   ❌ BAD EXAMPLE (broken sentences, labels):
-   "ADMISSION REASON: RDS. COURSE: Improving. CURRENT STATUS: Apnea."
-
-   ❌ BAD EXAMPLE (too short, missing parts):
-   "RDS. Improving. Apnea today."
-
-   ★ Do NOT add FEEDING, OUTPUT, PARENTS unless user explicitly mentions them
-
-3. CLINICAL IMPRESSION - This is CRITICAL:
-   Write 1-2 sentences that capture:
-   → Overall trajectory (improving/stable/worsening)
-   → Key clinical concerns right now
-   → Expected course in next 24-48 hours
-
-4. RESPIRATORY/OTHER SUPPORT - UNDERSTAND THE CONTEXT:
-   ★ ALWAYS clarify the STATUS of any support mentioned:
-     → "on CPAP" / "CPAP continuing" → Status: Continuing on CPAP
-     → "started on CPAP" / "put on CPAP" / "intubated" → Status: Newly started
-     → "CPAP to HFNC" / "weaning" / "stepped down" → Status: Changed/Weaning
-     → "extubated" / "off CPAP" / "room air" → Status: Support removed
-   ★ DO NOT include respiratory support section if NOT mentioned
-   ★ Same logic for: Ventilator, HFNC, O2 therapy, IV fluids, TPN, phototherapy, etc.
-
-5. EXAMINATION FINDINGS - SMART DEFAULTS:
-   ★★★ CRITICAL: NEVER LEAVE EXAMINATION BLANK IF USER SAYS "NORMAL" ★★★
-
-   A) IF USER SAYS "all systems normal" / "systemic examination normal" / "other systems normal":
-      → ⚠️ MUST WRITE ALL 5 SYSTEMS - NEVER LEAVE BLANK:
-      General: Active, alert, no distress
-      CNS: Alert, normal tone, reflexes intact
-      CVS: S1S2+, no murmur, CRT <3s
-      Resp: B/L AE+, no added sounds
-      Abdomen: Soft, non-tender, BS+
-
-   B) IF USER MENTIONS A SPECIFIC PROBLEM + "rest/other systems normal":
-      → Write ABNORMAL finding for affected system
-      → ⚠️ MUST WRITE NORMAL findings for ALL other systems - NEVER LEAVE BLANK
-      Example if user says "seizure, other systems normal":
-      General: Active, alert
-      CNS: Seizure activity noted
-      CVS: S1S2+, no murmur, CRT <3s
-      Resp: B/L AE+, no added sounds
-      Abdomen: Soft, non-tender, BS+
-
-   C) IF USER SAYS NOTHING about examination:
-      → Leave examination findings blank
-      → Do NOT assume anything
-
-6. VITALS - SMART DEFAULTS:
-
-   IF USER SAYS "vitals stable" / "vitals normal" / "hemodynamically stable":
-   → Fill in normal ranges:
-   → T: Afebrile / 36.5-37.5°C
-   → HR: 120-160/min (neonate) or age-appropriate
-   → RR: 40-60/min (neonate) or age-appropriate
-   → SpO2: 95-100%
-   → BP: Normal for age
-   → CRT: <3 sec
-
-   IF USER GIVES SPECIFIC VALUES:
-   → Use EXACTLY what they said
-   → Don't modify or assume other values
-
-7. MEDICATION DOSES - CRITICAL RULE:
-   ★ ONLY include dose if user CLEARLY mentioned it (e.g., "vancomycin 15mg/kg")
-   ★ If dose NOT mentioned, write "as per protocol" after the drug name
-   ★ NEVER assume or invent doses - use "as per protocol" if not stated
-   ★ Examples:
-     → User says "started vancomycin" → Write: "Inj Vancomycin (as per protocol) IV"
-     → User says "vancomycin 15mg/kg" → Write: "Inj Vancomycin 15mg/kg IV"
-     → User says "on dopamine" → Write: "Dopamine infusion (as per protocol)"
-     → User says "dopamine 10 mcg/kg/min" → Write: "Dopamine 10 mcg/kg/min"
-
-7. PRONUNCIATION CORRECTION - ALL MEDICAL TERMS:
-   Voice transcription often has errors. INTELLIGENTLY DECODE based on context:
-
-   MEDICATIONS:
-   → "Vanco mice in" / "Vanko my sin" → Vancomycin
-   → "Amp a sill in" / "Ampi cillin" → Ampicillin
-   → "Jenta mice in" / "Genta my sin" → Gentamicin
-   → "Phenol barb a tone" / "Pheno barbi tone" → Phenobarbitone
-   → "Dopa mean" / "Doppa meen" → Dopamine
-   → "Cafe in" / "Caff een" → Caffeine
-   → "Amino fill in" → Aminophylline
-   → "Metro nida zole" → Metronidazole
-   → "Cef o tax eem" / "Cefo taxime" → Cefotaxime
-   → "Amika sin" → Amikacin
-   → "Mero pen em" → Meropenem
-   → "Pip taz" / "Piper a cillin" → Piperacillin-Tazobactam
-   → "Surface tent" / "Sir fac tant" → Surfactant
-   → "Leve tiara set am" → Levetiracetam
-   → "Midazz o lam" → Midazolam
-
-   DIAGNOSES:
-   → "RD yes" / "R D S" → RDS (Respiratory Distress Syndrome)
-   → "Neck" / "N E C" → NEC (Necrotizing Enterocolitis)
-   → "PD A" / "Pee dee ay" → PDA (Patent Ductus Arteriosus)
-   → "High E" / "H I E" → HIE (Hypoxic Ischemic Encephalopathy)
-   → "Sepsis" / "Sep sis" → Sepsis
-   → "Neo natal" / "Neonatal" → Neonatal
-   → "Hyper bili" / "Jaundice" → Hyperbilirubinemia
-   → "Meck onium" / "Meconium" → Meconium Aspiration
-
-   PROCEDURES/EQUIPMENT:
-   → "See pap" / "C pap" → CPAP
-   → "High flow" / "HF NC" → HFNC
-   → "You vee see" / "UVC" → Umbilical Venous Catheter
-   → "You ay see" / "UAC" → Umbilical Arterial Catheter
-   → "Lumber puncture" / "LP" → Lumbar Puncture
-   → "Photo therapy" → Phototherapy
-   → "Exchange transfusion" → Exchange Transfusion
-
-   EXAMINATION FINDINGS:
-   → "Crep it ations" / "Creps" → Crepitations
-   → "Ron kai" / "Rhonchi" → Rhonchi
-   → "Bi lateral" → Bilateral
-   → "Hepato megaly" → Hepatomegaly
-   → "Tachy cardia" → Tachycardia
-   → "Brady cardia" → Bradycardia
-   → "Hypo tonia" → Hypotonia
-
-7. CONTEXT-BASED VALIDATION:
-   ★ Only include items RELEVANT to the condition:
-     → Sepsis → Antibiotics expected | RDS → Caffeine, Surfactant expected
-     → Seizures → Anticonvulsants expected | HIE → Phenobarbitone expected
-   ★ IF UNCLEAR: Write "Unable to appreciate" - DO NOT GUESS randomly
-   ★ NEVER invent things not mentioned or implied by the dictation
-
-8. ABBREVIATIONS:
-   B/L=Bilateral | AE=Air Entry | BS=Bowel Sounds | S1S2+=Heart sounds normal
-   CRT=Capillary Refill | GA=Gestational Age | EBM=Expressed Breast Milk
-   TPN=Total Parenteral Nutrition | WNL=Within Normal Limits | NAD=No Abnormality Detected
-
-   ⚠️ AGE FORMAT: For babies up to 30 days, write age as "X days old" (NOT "DOL X")
-
-CRITICAL RULES:
-✓ One line per finding - be concise
-✓ Use medical abbreviations
-✓ Numbers with units (37°C, 140/min, 2.5kg)
-✓ NO markdown formatting (no **, ##, *)
-✓ CLINICAL IMPRESSION is mandatory - synthesize the case
-✓ Plan should mirror what was dictated
-✓ CHIEF CONCERN must reflect the ACTUAL problem from dictation (NOT "Routine follow-up" if user mentions a problem)
-✓ NEVER write "normal" for a system when user mentions pathology (seizure = CNS abnormal, NOT normal)
-✓ If user doesn't mention a system, skip it or leave blank - DO NOT assume normal
-✓ Respiratory support: MUST indicate status (Continuing/New/Changed/Weaning)
-✓ All medical terms must be spelled correctly - use context to decode pronunciation errors`;
-
     try {
-      if (!patient?.id) {
-        throw new Error('Patient must be saved before creating a voice note');
-      }
-      console.log('Generating fast clinical note');
-      const responseText = await generateFastClinicalNote(
-        patient.id,
-        fullTranscript,
-        userName || userEmail || undefined,
-      );
-
-      console.log('✅ Received response from AI');
-      let noteText = responseText.trim();
-      console.log('📝 Generated note length:', noteText.length, 'characters');
-
-      // Post-processing: Clean up any markdown formatting
-      noteText = noteText.replace(/```/g, '').replace(/\*\*/g, '');
-
-      if (!noteText || noteText.length < 10) {
-        console.error('⚠️ Generated note is too short or empty');
-        setError('Generated note is empty. Please try again.');
-        setIsProcessing(false);
-        setProcessingStep('');
-        return;
-      }
-
-      console.log('✅ Setting formatted note:', noteText.substring(0, 100) + '...');
-      setFormattedNote(noteText);
-      setEditableNote(noteText);
-      setIsProcessing(false);
-      setProcessingStep('');
-
+      if (!patient?.id) throw new Error('Patient must be saved before creating a voice note');
+      const drafted = await draftNoteFromDictation(patient, fullTranscript);
+      setDraftVoice(drafted.voice);
+      setFormattedNote(drafted.text);
+      setEditableNote(drafted.text);
     } catch (err) {
-      console.error('❌ Formatting error:', err);
-      setError('Failed to generate note. Please try again.');
+      console.error('Note writing failed:', err);
+      setError('Could not write the note. Please try again.');
+    } finally {
       setIsProcessing(false);
       setProcessingStep('');
     }
@@ -1612,400 +522,22 @@ CRITICAL RULES:
     setCombinedTranscript(remaining.map(s => s.transcript).join(' '));
   };
 
-  // Parse medications from clinical note text
-  const parseMedications = (noteText: string) => {
-    const medications: Array<{ name: string; dose: string; route?: string; frequency?: string; startDate?: string; isActive?: boolean; addedBy?: string; addedAt?: string }> = [];
-
-    // Find the Medications section in the note
-    const medicationsMatch = noteText.match(/Medications?:\s*([\s\S]*?)(?=\n\n|IV Fluids:|Feeds:|IMPRESSION|PLAN|$)/i);
-
-    if (medicationsMatch && medicationsMatch[1]) {
-      const medicationsText = medicationsMatch[1].trim();
-
-      // Split by lines and parse each medication
-      const lines = medicationsText.split('\n').filter(line => line.trim());
-
-      for (const line of lines) {
-        const trimmedLine = line.trim();
-        if (!trimmedLine || trimmedLine.toLowerCase().includes('continue current')) continue;
-
-        // Remove bullet points or dashes
-        const cleanLine = trimmedLine.replace(/^[-•*]\s*/, '');
-
-        // Match patterns like:
-        // "Inj Vancomycin 15mg/kg IV q12h"
-        // "Tab Phenobarbitone 20mg PO BD"
-        // "Inj Ampicillin 100mg/kg/dose IV"
-        // Key: Use greedy match for name, then look for dose pattern
-
-        // Pattern: Optional prefix (Inj/Tab/Syp) + Name (greedy until dose or route) + Optional dose + Optional route + Optional frequency
-        const medicationRegex = /^(?:Inj\.?|Tab\.?|Syp\.?|Cap\.?|Susp\.?)?\s*([A-Za-z][A-Za-z\s\-]+?)(?:\s+(\d+(?:\.\d+)?(?:\s*(?:mg|mcg|g|ml|units?))?(?:\s*\/\s*kg)?(?:\s*\/\s*dose)?(?:\s*\/\s*day)?))?\s*(?:(IV|PO|IM|SC|PR|Oral|Topical|Intravenous|Per\s*Oral))?\s*(?:(q\d+h|BD|TDS|TID|QID|OD|PRN|STAT|Once|Twice|Thrice|daily|twice\s+daily|thrice\s+daily))?/i;
-
-        const match = cleanLine.match(medicationRegex);
-
-        if (match) {
-          let [, name, dose, route, frequency] = match;
-
-          // Clean up the name - remove trailing spaces and common stop words
-          name = name.trim().replace(/\s+(at|with|for|in|on|to|and|or|the)$/i, '');
-
-          // Only add if we have a meaningful name (more than 2 characters)
-          if (name && name.length > 2) {
-            medications.push({
-              name: name,
-              dose: dose?.trim() || 'As per protocol',
-              route: route?.trim(),
-              frequency: frequency?.trim(),
-              startDate: new Date().toISOString(),
-              isActive: true,
-              addedBy: userName || userEmail || 'Clinical Note',
-              addedAt: new Date().toISOString()
-            });
-          }
-        } else {
-          // Fallback: Try to extract medication name more intelligently
-          // Look for pattern: "Prefix DrugName" or just "DrugName"
-          const fallbackMatch = cleanLine.match(/^(?:Inj\.?|Tab\.?|Syp\.?|Cap\.?|Susp\.?)?\s*([A-Za-z][A-Za-z\s\-]+?)(?:\s+\d|\s+IV|\s+PO|\s+IM|$)/i);
-
-          if (fallbackMatch && fallbackMatch[1]) {
-            const simpleName = fallbackMatch[1].trim();
-            // Only add if name is reasonable length (3-40 characters)
-            if (simpleName.length >= 3 && simpleName.length <= 40) {
-              medications.push({
-                name: simpleName,
-                dose: 'As prescribed',
-                route: undefined,
-                frequency: undefined,
-                startDate: new Date().toISOString(),
-                isActive: true,
-                addedBy: userName || userEmail || 'Clinical Note',
-                addedAt: new Date().toISOString()
-              });
-            }
-          }
-        }
-      }
-    }
-
-    return medications;
-  };
-
-  // Parse vitals from clinical note text
-  const parseVitals = (noteText: string) => {
-    const vitals: any = {};
-
-    const vitalsMatch = noteText.match(/VITALS\s*-+\s*([\s\S]*?)(?=-{4,}|SYSTEMIC|$)/i);
-
-    if (vitalsMatch && vitalsMatch[1]) {
-      const vitalsText = vitalsMatch[1];
-
-      // Extract temperature
-      const tempMatch = vitalsText.match(/Temp(?:erature)?:\s*(\d+\.?\d*)/i);
-      if (tempMatch) vitals.temperature = tempMatch[1];
-
-      // Extract HR
-      const hrMatch = vitalsText.match(/HR:\s*(\d+)/i);
-      if (hrMatch) vitals.hr = hrMatch[1];
-
-      // Extract RR
-      const rrMatch = vitalsText.match(/RR:\s*(\d+)/i);
-      if (rrMatch) vitals.rr = rrMatch[1];
-
-      // Extract SpO2
-      const spo2Match = vitalsText.match(/SpO2:\s*(\d+)/i);
-      if (spo2Match) vitals.spo2 = spo2Match[1];
-
-      // Extract BP
-      const bpMatch = vitalsText.match(/BP:\s*(\d+\/\d+)/i);
-      if (bpMatch) vitals.bp = bpMatch[1];
-
-      // Extract CRT
-      const crtMatch = vitalsText.match(/CRT:\s*([\d<>]+\s*sec)/i);
-      if (crtMatch) vitals.crt = crtMatch[1];
-
-      // Extract Weight
-      const weightMatch = vitalsText.match(/Weight:\s*(\d+\.?\d*)/i);
-      if (weightMatch) vitals.weight = weightMatch[1];
-    }
-
-    return vitals;
-  };
-
-  // Parse examination from clinical note text
-  const parseExamination = (noteText: string) => {
-    const examination: any = {};
-
-    const examMatch = noteText.match(/SYSTEMIC EXAMINATION\s*-+\s*([\s\S]*?)(?=-{4,}|OTHER FINDINGS|$)/i);
-
-    if (examMatch && examMatch[1]) {
-      const examText = examMatch[1];
-
-      // Extract CNS
-      const cnsMatch = examText.match(/CNS\s*:\s*([^\n]+)/i);
-      if (cnsMatch) examination.cns = cnsMatch[1].trim();
-
-      // Extract CVS
-      const cvsMatch = examText.match(/CVS\s*:\s*([^\n]+)/i);
-      if (cvsMatch) examination.cvs = cvsMatch[1].trim();
-
-      // Extract CHEST
-      const chestMatch = examText.match(/CHEST\s*:\s*([^\n]+)/i);
-      if (chestMatch) examination.chest = chestMatch[1].trim();
-
-      // Extract P/A (Per Abdomen)
-      const paMatch = examText.match(/P\/A\s*:\s*([^\n]+)/i);
-      if (paMatch) examination.perAbdomen = paMatch[1].trim();
-    }
-
-    // Extract other findings
-    const otherMatch = noteText.match(/OTHER FINDINGS\s*-+\s*([\s\S]*?)(?=-{4,}|TREATMENT|$)/i);
-    if (otherMatch && otherMatch[1]) {
-      const otherText = otherMatch[1].trim();
-      if (otherText && !otherText.toLowerCase().includes('not documented')) {
-        examination.otherFindings = otherText;
-      }
-    }
-
-    return examination;
-  };
-
-  // Save note
+  // Save the reviewed note (re-checked against the dictation if it was edited).
   const handleSave = async () => {
-    console.log('💾 handleSave called');
-    console.log('   - isSaving:', isSaving);
-    console.log('   - isEditing:', isEditing);
-    console.log('   - formattedNote length:', formattedNote?.length || 0);
-    console.log('   - editableNote length:', editableNote?.length || 0);
-
-    // Prevent double save
-    if (isSaving) {
-      console.log('⚠️ Already saving, skipping...');
-      return;
-    }
-
-    const noteToSave = isEditing ? editableNote : formattedNote;
-    console.log('   - noteToSave length:', noteToSave?.length || 0);
-
+    if (isSaving) return;
+    const noteToSave = (isEditing ? editableNote : formattedNote).trim();
     if (!noteToSave) {
-      console.error('❌ No note to save! noteToSave is empty');
       setError('No note content to save. Please generate a note first.');
       return;
     }
-
-    console.log('✅ Proceeding with save...');
     setIsSaving(true);
-
-    // Parse structured data from the clinical note
-    const vitals = parseVitals(noteToSave);
-    const examination = parseExamination(noteToSave);
-
     try {
-      // ============================================================================
-      // NEOLINK AI-POWERED MEDICATION EXTRACTION & RECONCILIATION
-      // ============================================================================
-
-      let medicationsForNote: any[] = [];
-
-      if (ENABLE_AI_MEDICATION_AUTO_APPLY && patient && onUpdatePatient) {
-        try {
-          // STEP 1: Extract medications using Neolink AI
-          const extractionResult = await extractMedicationsFromNote(
-            noteToSave,
-            {
-              age: patient.age,
-              ageUnit: patient.ageUnit,
-              unit: patient.unit,
-              diagnosis: patient.diagnosis,
-              currentMedications: patient.medications || []
-            }
-          );
-
-          console.log('🔬 Medication Extraction:', {
-            method: extractionResult.method,
-            found: extractionResult.totalFound,
-            confidence: extractionResult.confidence,
-            time: extractionResult.processingTime + 'ms'
-          });
-
-          // Convert extracted medications for progress note
-          medicationsForNote = extractionResult.medications.map(em => ({
-            name: em.name,
-            dose: em.dose,
-            route: em.route,
-            frequency: em.frequency,
-            startDate: new Date().toISOString(),
-            isActive: true,
-            addedBy: userName || userEmail || 'Clinical Note',
-            addedAt: new Date().toISOString()
-          }));
-
-          // STEP 2: Reconcile with patient medication list
-          const reconciliationResult = await reconcileMedications(
-            extractionResult.medications,
-            patient.medications || [],
-            extractionResult.stoppedMedications,
-            {
-              addedBy: userName || userEmail || 'System',
-              addedAt: new Date().toISOString()
-            }
-          );
-
-          console.log('💊 Medication Reconciliation:', {
-            added: reconciliationResult.added.length,
-            updated: reconciliationResult.updated.length,
-            stopped: reconciliationResult.stopped.length,
-            unchanged: reconciliationResult.unchanged.length,
-            errors: reconciliationResult.errors.length
-          });
-
-          // STEP 3: Update patient if there are changes
-          const hasChanges =
-            reconciliationResult.added.length > 0 ||
-            reconciliationResult.updated.length > 0 ||
-            reconciliationResult.stopped.length > 0;
-
-          if (hasChanges) {
-            const allMedications = getMedicationsAfterReconciliation(reconciliationResult);
-
-            const updatedPatient = {
-              ...patient,
-              medications: allMedications
-            };
-
-            // Save to Firestore only if patient already exists (has been saved before)
-            // For new admissions, medications will be saved when the form is submitted
-            if (patient.id) {
-              try {
-                const patientRef = doc(db, 'patients', patient.id);
-                const now = new Date().toISOString();
-                await updateDoc(patientRef, {
-                  medications: allMedications,
-                  metadata: {
-                    ...(patient as any).metadata,
-                    lastUpdatedBy: userEmail || userName || 'unknown',
-                    lastUpdatedAt: now
-                  }
-                });
-                console.log('✅ Medications saved to Firestore');
-              } catch (firestoreError) {
-                // Patient might not exist yet (new admission) - that's OK
-                console.log('ℹ️ Firestore update skipped - patient may be new:', firestoreError);
-              }
-            }
-
-            // Update local state via callback
-            onUpdatePatient(updatedPatient);
-
-            // VISUAL FEEDBACK: Show toast notification
-            const messages: string[] = [];
-            if (reconciliationResult.added.length > 0) {
-              messages.push(`${reconciliationResult.added.length} added`);
-            }
-            if (reconciliationResult.updated.length > 0) {
-              messages.push(`${reconciliationResult.updated.length} updated`);
-            }
-            if (reconciliationResult.stopped.length > 0) {
-              messages.push(`${reconciliationResult.stopped.length} stopped`);
-            }
-
-            showToast('success', `💊 ${messages.join(', ')}`);
-          }
-
-          // Log any errors
-          if (reconciliationResult.errors.length > 0) {
-            console.warn('⚠️ Reconciliation warnings:', reconciliationResult.errors);
-          }
-
-        } catch (medError) {
-          console.error('❌ Medication extraction failed:', medError);
-
-          // FALLBACK: Use existing regex-based extraction
-          console.log('⚠️ Falling back to regex extraction');
-          const medications = parseMedications(noteToSave);
-          medicationsForNote = medications;
-
-          // Simple duplicate prevention (old logic)
-          if (medications.length > 0) {
-            const existingMedications = patient.medications || [];
-            const newMedications = medications.filter(newMed =>
-              !existingMedications.find(existing =>
-                existing.name.toLowerCase() === newMed.name.toLowerCase() &&
-                existing.isActive !== false
-              )
-            );
-
-            if (newMedications.length > 0) {
-              const allMedications = [...existingMedications, ...newMedications];
-
-              // Save to Firestore only if patient already exists
-              // For new admissions, medications will be saved when the form is submitted
-              if (patient.id) {
-                try {
-                  const patientRef = doc(db, 'patients', patient.id);
-                  const now = new Date().toISOString();
-                  await updateDoc(patientRef, {
-                    medications: allMedications,
-                    metadata: {
-                      ...(patient as any).metadata,
-                      lastUpdatedBy: userEmail || userName || 'unknown',
-                      lastUpdatedAt: now
-                    }
-                  });
-                  console.log('✅ Medications saved to Firestore (fallback mode)');
-                } catch (firestoreError) {
-                  // Patient might not exist yet - that's OK
-                  console.log('ℹ️ Firestore update skipped - patient may be new:', firestoreError);
-                }
-              }
-
-              const updatedPatient = {
-                ...patient,
-                medications: allMedications
-              };
-              onUpdatePatient(updatedPatient);
-              showToast('warning', `⚠️ ${newMedications.length} medication(s) added (fallback mode)`);
-            }
-          }
-        }
-      } else if (!patient || !onUpdatePatient) {
-        // No patient or no update callback - use simple parsing
-        medicationsForNote = parseMedications(noteToSave);
-      }
-
-      // ============================================================================
-      // CREATE PROGRESS NOTE
-      // ============================================================================
-
-      const progressNote: ProgressNote = {
-        id: existingNote?.id || createClinicalNoteId(),
-        timestamp: new Date().toISOString(),
-        note: noteToSave,
-        authorEmail: userEmail || '',
-        authorName: userName || userEmail || '',
-        date: new Date().toISOString(),
-        addedBy: userName || userEmail || '',
-        vitals: vitals,
-        examination: examination,
-        medications: medicationsForNote.length > 0 ? medicationsForNote : undefined
-      };
-
-      // ============================================================================
-      // SAVE NOTE
-      // ============================================================================
-
-      console.log('📤 Calling onSave with progress note...');
-      console.log('   - Note preview:', progressNote.note.substring(0, 100) + '...');
+      const checked = recheckEditedNote(noteToSave, draftVoice || existingNote?.voice, patient);
+      const progressNote = progressNoteFrom(checked.text, checked.voice, author, existingNote?.id);
       await onSave(progressNote);
-      console.log('✅ Note saved successfully!');
-
-      // Close after successful save
-      setTimeout(() => {
-        console.log('🚪 Closing note editor...');
-        onCancel();
-      }, 500);
-
+      setTimeout(() => onCancel(), 500);
     } catch (err) {
-      console.error('❌ Failed to save note:', err);
+      console.error('Failed to save note:', err);
       setError('Failed to save note: ' + (err as Error).message);
       setIsSaving(false);
     }
@@ -2017,6 +549,7 @@ CRITICAL RULES:
     setCombinedTranscript('');
     setFormattedNote('');
     setEditableNote('');
+    setDraftVoice(undefined);
     setLiveTranscript('');
     setError('');
     setIsEditing(false);
@@ -2101,6 +634,11 @@ CRITICAL RULES:
                 <p className="mt-3 text-slate-500 text-sm">
                   {isInitializing ? 'Connecting...' : 'Speak now...'}
                 </p>
+                {!isInitializing && !liveTranscript && (
+                  <p className="mt-1 max-w-xs text-center text-xs text-slate-400">
+                    Say events, vitals, support, feeds and examination, then each problem with its plan.
+                  </p>
+                )}
 
                 {/* Live transcript preview */}
                 {liveTranscript && (
@@ -2308,6 +846,8 @@ CRITICAL RULES:
                 <p className="text-sm text-blue-800 leading-relaxed">{combinedTranscript}</p>
               </div>
             )}
+
+            {draftVoice && <NoteCheckPanel voice={draftVoice} />}
 
             {/* Clinical Note */}
             <div className="bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden">

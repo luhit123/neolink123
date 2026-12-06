@@ -296,6 +296,21 @@ export interface ProgressNote {
   // Additional structured note fields
   respiratorySupport?: Record<string, unknown>;
   feeding?: Record<string, unknown>;
+
+  /** Present when the note was written by AI from a voice dictation. */
+  voice?: VoiceNoteSource;
+}
+
+/** Where a voice note came from, and what to check in it. */
+export interface VoiceNoteSource {
+  /** What the clinician said, as transcribed (kept so anyone can compare). */
+  dictation: string;
+  model?: string;
+  draftedAt: string;
+  /** Numbers or drugs in the note that were not said, and wording to fix. */
+  issues: Array<{ kind: 'number' | 'drug' | 'heard-as' | 'wording'; text: string; message: string }>;
+  /** Medication-safety wording applied, e.g. "U → units". */
+  fixes: string[];
 }
 
 export interface EditHistory {

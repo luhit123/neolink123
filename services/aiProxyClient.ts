@@ -46,10 +46,18 @@ export const callFastClinicalNote = async (payload: {
   patientId: string;
   transcript: string;
   clinicianName?: string;
+  /** Drug names to spell correctly; the server adds none of them by itself. */
+  vocabulary?: string[];
 }): Promise<{ note: string; model: string; durationMs: number }> => {
-  const fn = httpsCallable(getFnInstance(), 'generateFastClinicalNote');
+  const fn = httpsCallable(getFnInstance(), 'generateFastClinicalNote', { timeout: 45_000 });
   const result = await fn(payload);
   return result.data as { note: string; model: string; durationMs: number };
+};
+
+/** Wakes the note writer (no AI call), so the first note after opening is fast. */
+export const warmFastClinicalNote = async (): Promise<void> => {
+  const fn = httpsCallable(getFnInstance(), 'generateFastClinicalNote', { timeout: 10_000 });
+  await fn({ warmup: true });
 };
 
 // ── Deepgram Batch ────────────────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import { chartAlerts, checkDose, dayOfTherapy, latestWeight, parseDose } from '.
 import { lookupDrug, normalizeFrequency } from '../medications/formulary';
 import { extractOrdersOnDevice, redactText, validateAIOrders, wordsToDigits } from '../medications/orderExtraction';
 import { applyProposals, reconcileOrders } from '../medications/reconcile';
+import { pendingNoteOrders, planText } from '../medications/noteOrders';
 
 const NEWBORN = { weightKg: 1.4, newborn: true };
 const byDrug = (orders: ReturnType<typeof extractOrdersOnDevice>) => Object.fromEntries(orders.map((o) => [o.drugId ?? o.drugName, o]));
@@ -225,5 +226,22 @@ describe('reconciling with the chart', () => {
     expect(next[1].history?.[0].change).toMatch(/dose 5 mcg\/kg\/min → 10 mcg\/kg\/min/);
     expect(next[3]).toMatchObject({ name: 'Meropenem', dose: '20 mg/kg', route: 'IV', frequency: 'q8h', source: 'voice', addedBy: 'Dr Test' });
     expect(next).toHaveLength(4);
+  });
+});
+
+describe('orders in recent notes', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  const standard = 'OBJECTIVE\nFeeds and fluids\nEBM 20 mL every 2 hours.\nRespiratory support\nCPAP PEEP 6.\n\nPLAN\n1. Sepsis: stop ampicillin. Start meropenem 20 mg/kg IV every 8 hours.\n\nAuthor: Dr Test\nWritten from voice dictation with AI assistance.';
+
+  it('reads only the plan of a standard note', () => {
+    expect(planText(standard)).toBe('1. Sepsis: stop ampicillin. Start meropenem 20 mg/kg IV every 8 hours.');
+    expect(planText('Day 3. Plan: stop ampicillin.')).toBe('Day 3. Plan: stop ampicillin.');
+    const r = pendingNoteOrders(
+      { progressNotes: [{ date: '2026-12-06T10:00:00Z', note: standard }] } as never,
+      [{ name: 'Ampicillin', dose: '50 mg/kg', route: 'IV', frequency: 'q12h', isActive: true }],
+      '',
+      now,
+    );
+    expect(r?.pending.map((p) => `${p.kind}:${p.order.drugId}`)).toEqual(['stop:ampicillin', 'start:meropenem']);
   });
 });

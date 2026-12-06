@@ -166,7 +166,67 @@ function withDemoMedications(p, i) {
     addedBy: by,
     addedByEmail: 'doctor@neolink.test',
   };
-  return { ...p, medications: meds, progressNotes: [...(p.progressNotes || []), orderNote] };
+  // A voice note in the standard layout, with what was said and what to check.
+  // Two deliberate slips the check catches: the note's heart rate (148) is not
+  // what was said (184), and "Mira penem" was heard for meropenem.
+  const dictation = 'Day 4 review. No apnoeas overnight, tolerating feeds. Temp thirty six point nine, heart rate 184, resp rate 52, '
+    + 'sats 96 percent in room air. Breastfeeds plus EBM 20 ml two hourly. Active, good cry. S1 S2 normal. Chest clear. Abdomen soft. '
+    + 'Klebsiella sepsis, clinically improving. Plan continue Mira penem 20 mg per kg IV 8 hourly, repeat CRP after 48 hours. Mother counselled.';
+  const voiceNoteText = [
+    'CLINICAL PROGRESS NOTE',
+    `Patient: ${p.name} | ${p.unit}`,
+    'Date and time: (seeded)',
+    '',
+    'SUBJECTIVE',
+    'No apnoeas overnight. Tolerating feeds.',
+    '',
+    'OBJECTIVE',
+    'Vitals',
+    'Temp 36.9 °C; HR 148/min; RR 52/min; SpO2 96%',
+    'Respiratory support',
+    'Room air.',
+    'Feeds and fluids',
+    'Breastfeeds with EBM 20 mL every 2 hours.',
+    'Examination',
+    'CNS: Active, good cry.',
+    'CVS: S1 S2 normal.',
+    'Chest: Clear.',
+    'Abdomen: Soft.',
+    '',
+    'ASSESSMENT',
+    'Impression: Klebsiella sepsis, clinically improving.',
+    'Problems:',
+    '1. Klebsiella sepsis, improving',
+    '',
+    'PLAN',
+    '1. Klebsiella sepsis: continue meropenem 20 mg/kg IV every 8 hours. Repeat CRP after 48 hours.',
+    'Family: mother counselled.',
+    '',
+    `Author: ${by}`,
+    'Written from voice dictation with AI assistance.',
+  ].join('\n');
+  const voiceNote = {
+    id: `note-${i}-voice`,
+    date: h(1),
+    timestamp: h(1),
+    note: voiceNoteText,
+    vitals: { temperature: '36.9 °C', hr: '148', rr: '52', spo2: '96' },
+    examination: { cns: 'Active, good cry.', cvs: 'S1 S2 normal.', chest: 'Clear.', perAbdomen: 'Soft.' },
+    addedBy: by,
+    authorName: by,
+    authorEmail: 'doctor@neolink.test',
+    voice: {
+      dictation,
+      model: 'gpt-5.6-terra',
+      draftedAt: h(1),
+      issues: [
+        { kind: 'heard-as', text: 'Meropenem', message: 'Heard "Mira penem", written as Meropenem.' },
+        { kind: 'number', text: '148', message: '"148" is in the note but was not said.' },
+      ],
+      fixes: [],
+    },
+  };
+  return { ...p, medications: meds, progressNotes: [...(p.progressNotes || []), orderNote, voiceNote] };
 }
 
 // ------------------------------------------------------------------ 15 months of history

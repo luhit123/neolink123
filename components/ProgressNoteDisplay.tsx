@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { ProgressNote, Patient } from '../types';
 import { calculateAgeAtDate } from '../utils/ageCalculator';
+import NoteCheckPanel from './clinical/NoteCheckPanel';
 
 interface ProgressNoteDisplayProps {
     note: ProgressNote;
@@ -56,10 +57,10 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
             month: 'long',
             day: 'numeric'
         });
-        const formattedTime = noteDate.toLocaleTimeString('en-US', {
+        const formattedTime = noteDate.toLocaleTimeString('en-GB', {
             hour: '2-digit',
             minute: '2-digit',
-            hour12: true
+            hourCycle: 'h23'
         });
 
         // Build patient info section
@@ -109,7 +110,7 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
             `;
         }
 
-        if (sections['objective_(o)'] || sections.objective || sections.vital_signs || sections.vitals || sections.physical_examination || sections.examination || sections.labs_imaging) {
+        if (sections['objective_(o)'] || sections.objective || sections.vital_signs || sections.vitals || sections.respiratory_support || sections.feeds_fluids || sections.physical_examination || sections.examination || sections.labs_imaging) {
             soapContent += `
                 <div style="margin-bottom: 20px; page-break-inside: avoid;">
                     <div style="background: linear-gradient(to right, #059669, #10b981); color: white; padding: 8px 12px; margin-bottom: 8px; border-radius: 4px;">
@@ -129,6 +130,16 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
                     </div>
                 `;
             }
+
+            ([['Respiratory support', sections.respiratory_support], ['Feeds and fluids', sections.feeds_fluids]] as const).forEach(([label, content]) => {
+                if (!content) return;
+                soapContent += `
+                    <div style="margin-bottom: 12px;">
+                        <h4 style="font-size: 12px; color: #065f46; margin: 0 0 6px 0; font-weight: 700;">${label}:</h4>
+                        <pre style="font-family: 'Segoe UI', Arial, sans-serif; white-space: pre-wrap; margin: 0; font-size: 13px; padding-left: 10px;">${content}</pre>
+                    </div>
+                `;
+            });
 
             if (sections.physical_examination || sections.examination) {
                 soapContent += `
@@ -333,6 +344,10 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
             { key: 'examination', pattern: /^[#\s]*EXAMINATION\s*:?\s*$/i },
             { key: 'labs_imaging', pattern: /^[#\s]*LABS?\s*(\/|AND)?\s*IMAGING\s*:?\s*$/i },
             { key: 'labs_imaging', pattern: /^[#\s]*INVESTIGATIONS?\s*:?\s*$/i },
+            { key: 'respiratory_support', pattern: /^[#\s]*RESPIRATORY\s*(?:(?:AND|\/)\s*OTHER\s*)?SUPPORT\s*:?\s*$/i },
+            { key: 'feeds_fluids', pattern: /^[#\s]*FEEDS?\s*(?:AND|&)\s*FLUIDS\s*:?\s*$/i },
+            // Signature block: shown separately below the note.
+            { key: 'author', pattern: /^Author\b/i },
             // ASSESSMENT - multiple formats
             { key: 'assessment_(a)', pattern: /^[#\s]*ASSESSMENT\s*\(A\)\s*:?\s*$/i },
             { key: 'assessment', pattern: /^[#\s]*ASSESSMENT\s*:?\s*$/i },
@@ -559,9 +574,10 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
                             })}
                         </p>
                         <p className="text-blue-100 text-xs">
-                            {new Date(note.date).toLocaleTimeString('en-US', {
+                            {new Date(note.date).toLocaleTimeString('en-GB', {
                                 hour: '2-digit',
-                                minute: '2-digit'
+                                minute: '2-digit',
+                                hourCycle: 'h23'
                             })}
                         </p>
                     </div>
@@ -669,10 +685,10 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
                                         <div>
                                             <span className="text-xs font-semibold text-slate-600">Time: </span>
                                             <span className="text-sm text-slate-900 font-medium">
-                                                {new Date(note.date).toLocaleTimeString('en-US', {
+                                                {new Date(note.date).toLocaleTimeString('en-GB', {
                                                     hour: '2-digit',
                                                     minute: '2-digit',
-                                                    hour12: true
+                                                    hourCycle: 'h23'
                                                 })}
                                             </span>
                                         </div>
@@ -686,6 +702,8 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
                                     </div>
                                 </div>
                             )}
+
+                            {note.voice && <NoteCheckPanel voice={note.voice} />}
 
                             {/* SUBJECTIVE */}
                             {(sections['subjective_(s)'] || sections.subjective) && (
@@ -701,7 +719,7 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
                             )}
 
                             {/* OBJECTIVE */}
-                            {(sections['objective_(o)'] || sections.objective || sections.vital_signs || sections.vitals || sections.physical_examination || sections.examination || sections.labs_imaging) && (
+                            {(sections['objective_(o)'] || sections.objective || sections.vital_signs || sections.vitals || sections.respiratory_support || sections.feeds_fluids || sections.physical_examination || sections.examination || sections.labs_imaging) && (
                                 <div className="space-y-1.5">
                                     <h5 className="text-sm font-bold text-emerald-900 border-b-2 border-emerald-400 pb-1 mb-2 flex items-center gap-2">
                                         <span className="bg-emerald-600 text-white text-xs px-2 py-0.5 rounded font-bold">O</span>
@@ -713,6 +731,18 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
                                             <div>
                                                 <h6 className="text-xs font-semibold text-emerald-800 mb-1">Vital Signs:</h6>
                                                 <pre className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed font-sans pl-1 md:pl-2">{sections.vital_signs || sections.vitals}</pre>
+                                            </div>
+                                        )}
+                                        {sections.respiratory_support && (
+                                            <div>
+                                                <h6 className="text-xs font-semibold text-emerald-800 mb-1">Respiratory support:</h6>
+                                                <pre className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed font-sans pl-1 md:pl-2">{sections.respiratory_support}</pre>
+                                            </div>
+                                        )}
+                                        {sections.feeds_fluids && (
+                                            <div>
+                                                <h6 className="text-xs font-semibold text-emerald-800 mb-1">Feeds and fluids:</h6>
+                                                <pre className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed font-sans pl-1 md:pl-2">{sections.feeds_fluids}</pre>
                                             </div>
                                         )}
                                         {/* Physical Examination */}
@@ -730,7 +760,7 @@ const ProgressNoteDisplay: React.FC<ExtendedProgressNoteDisplayProps> = ({ note,
                                             </div>
                                         )}
                                         {/* Full Objective if no subsections */}
-                                        {(sections['objective_(o)'] || sections.objective) && !sections.vital_signs && !sections.vitals && !sections.physical_examination && !sections.examination && (
+                                        {(sections['objective_(o)'] || sections.objective) && !sections.vital_signs && !sections.vitals && !sections.respiratory_support && !sections.feeds_fluids && !sections.physical_examination && !sections.examination && (
                                             <pre className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed font-sans">{sections['objective_(o)'] || sections.objective}</pre>
                                         )}
                                     </div>

@@ -232,3 +232,12 @@ change history on each order.
 
 No Firestore rules changed: `medications` was already in the fields nurses may
 update.
+
+## Voice notes: standard layout and dictation check
+
+- **Layout.** Notes are problem-oriented SOAP: SUBJECTIVE; OBJECTIVE (Vitals, Respiratory support, Feeds and fluids, Examination, Investigations); ASSESSMENT (impression and numbered problems); PLAN (numbered to match). The server (`generateFastClinicalNote`) adds the patient line, the date and time (24-hour, IST) and the author from the record; the AI writes only the body.
+- **Wording.** `services/clinicalNote/noteStandards.ts` applies The Joint Commission "Do Not Use" list and ISMP error-prone abbreviations (U/IU → units, QD → daily, trailing and leading zeros, MS/MSO4/MgSO4, cc, µg, OD in a dose, SQ) and flags "D/C".
+- **Check.** `services/clinicalNote/noteCheck.ts` compares the note with the dictation on the device: a number or a known drug in the note that was not said is listed on the note ("Check N items against the dictation"), and so is a drug name the AI corrected from what speech-to-text heard. The dictation is kept on the note (`note.voice`, capped at 8,000 characters) and shown under "What was said".
+- **Speed.** The voice screen sends a warm-up call when it opens (at most once a minute); the server runs the rate limit and the access check together and reuses its connection to OpenAI. On the patient page the screen closes as soon as Done is tapped; the note is written and saved in the background. If the AI is unavailable, the dictation is saved as spoken rather than lost.
+- **Orders from notes.** For notes with a PLAN heading, the medication chart reads orders only from the plan.
+- **Deploy.** The server part needs `firebase deploy --only functions:generateFastClinicalNote` as well as hosting. Until then the old server prompt keeps working with the new app (the checks still run).

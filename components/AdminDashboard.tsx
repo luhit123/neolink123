@@ -5,12 +5,18 @@ import { BedCapacity, ReportRequest, ReportRequestStatus, ReportResponse, UserRo
 import { SCHEDULED_LANGUAGES } from '../utils/dischargeLanguageService';
 import LoginAccountsManager from './LoginAccountsManager';
 import { confirmDialog } from '../utils/confirmDialog';
+import { BedDouble, ChevronRight, Clock, FileText, Languages, Pencil, Plus, RefreshCw, Trash2, Upload, Users } from 'lucide-react';
+import {
+  Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageContainer, PageHeader, PageLoader, StatTile, Tabs, Textarea, cn,
+} from './ui';
+import type { Tone } from './ui';
 
 interface AdminDashboardProps {
   institutionId: string;
   institutionName: string;
   adminEmail: string;
-  onBack: () => void;
+  /** Optional: inside the app shell the sidebar / bottom bar handles leaving. */
+  onBack?: () => void;
 }
 
 type AdminTab = 'overview' | 'beds' | 'staff' | 'settings' | 'requests';
@@ -51,7 +57,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editDoctorName, setEditDoctorName] = useState('');
 
   // Number of login accounts (reported by LoginAccountsManager) for the overview stat.
-  const [loginAccountCount, setLoginAccountCount] = useState(0);
+  const [loginAccountCount, setLoginAccountCount] = useState<number | null>(null);
 
   const [dischargeLanguage, setDischargeLanguage] = useState('english');
   const [shiftStartTime, setShiftStartTime] = useState('00:00');
@@ -329,506 +335,429 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const tabs: Array<{ id: AdminTab; label: string; badge?: number }> = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'beds', label: 'Beds' },
-    { id: 'staff', label: 'Staff' },
-    { id: 'settings', label: 'Settings' },
-    { id: 'requests', label: 'Requests', badge: pendingRequests || undefined },
+  const tabs: Array<{ value: AdminTab; label: string; badge?: number }> = [
+    { value: 'overview', label: 'Overview' },
+    { value: 'beds', label: 'Beds' },
+    { value: 'staff', label: 'Staff & logins' },
+    { value: 'settings', label: 'Settings' },
+    { value: 'requests', label: 'Report requests', badge: pendingRequests || undefined },
   ];
 
-  const statusTone = (status: ReportRequestStatus) => {
+  const statusTone = (status: ReportRequestStatus): Tone => {
     switch (status) {
       case ReportRequestStatus.Pending:
-        return 'bg-amber-50 text-amber-800 border-amber-200';
+        return 'warning';
       case ReportRequestStatus.InProgress:
-        return 'bg-sky-50 text-sky-800 border-sky-200';
+        return 'primary';
       case ReportRequestStatus.Completed:
-        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+        return 'success';
       default:
-        return 'bg-rose-50 text-rose-800 border-rose-200';
+        return 'critical';
     }
   };
 
-  return (
-    <div className="min-h-screen neolink-app">
-      <header className="sticky top-0 z-40 border-b border-sky-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Institution admin</p>
-              <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Admin dashboard</h1>
-              <p className="mt-1 truncate text-sm text-slate-500">
-                {institutionName} · {adminEmail}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 transition hover:bg-sky-100"
-            >
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-              </svg>
-              Back
-            </button>
-          </div>
+  const openTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    setSelectedReportRequest(null);
+    if (tab === 'requests') loadReportRequests();
+  };
 
-          <div className="mt-4 flex gap-1.5 overflow-x-auto pb-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setSelectedReportRequest(null);
-                  if (tab.id === 'requests') loadReportRequests();
-                }}
-                className={`relative inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
-                  activeTab === tab.id
-                    ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
-                    : 'bg-slate-50 text-slate-600 hover:bg-sky-50 hover:text-sky-700 border border-slate-200'
-                }`}
-              >
-                {tab.label}
-                {tab.badge ? (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      activeTab === tab.id ? 'bg-white/20 text-white' : 'bg-rose-500 text-white'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                ) : null}
-              </button>
-            ))}
+  const ROLE_INFO = [
+    { role: 'Doctor', tone: 'primary' as Tone, text: 'Writes clinical notes, diagnosis, treatment, referrals and mortality records.' },
+    { role: 'Nurse', tone: 'success' as Tone, text: 'Enters patient and bedside data. Cannot create or edit clinical notes.' },
+    { role: 'Data operator', tone: 'warning' as Tone, text: 'Enters administrative and demographic data only. No clinical notes.' },
+  ];
+
+  return (
+    <PageContainer className="space-y-6">
+      <PageHeader
+        eyebrow="Hospital admin"
+        title={institutionName}
+        subtitle={<span className="block truncate">Signed in as {adminEmail}</span>}
+        onBack={onBack}
+      >
+        <Tabs ariaLabel="Admin sections" tabs={tabs} value={activeTab} onChange={openTab} />
+      </PageHeader>
+
+      {success && <Alert tone="success" onDismiss={() => setSuccess('')}>{success}</Alert>}
+      {error && <Alert tone="critical" onDismiss={() => setError('')}>{error}</Alert>}
+
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="At a glance">
+            <StatTile label="Beds configured" value={totalBeds} icon={<BedDouble className="h-4 w-4" />} hint="Across all units" onClick={() => openTab('beds')} />
+            <StatTile label="Login accounts" value={loginAccountCount ?? '—'} icon={<Users className="h-4 w-4" />} tone="info" hint={loginAccountCount === null ? 'Open to count' : 'Staff who can sign in'} onClick={() => openTab('staff')} />
+            <StatTile label="Report requests" value={pendingRequests} icon={<FileText className="h-4 w-4" />} tone={pendingRequests ? 'warning' : 'neutral'} hint={pendingRequests ? 'Waiting for a reply' : 'Nothing waiting'} onClick={() => openTab('requests')} />
+            <StatTile label="Shift starts" value={shiftStartTime} icon={<Clock className="h-4 w-4" />} tone="neutral" hint="Start of the reporting day" onClick={() => openTab('settings')} />
+          </section>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+            <Card padding="none" className="lg:col-span-3">
+              <div className="border-b border-line px-5 py-4">
+                <h2 className="text-base font-semibold text-ink">Set up your hospital</h2>
+                <p className="mt-0.5 text-sm text-ink-muted">The few things every unit relies on each day.</p>
+              </div>
+              <ul className="divide-y divide-line">
+                {[
+                  { id: 'beds' as const, icon: <BedDouble className="h-5 w-5" />, title: 'Bed capacity', desc: `${totalBeds} beds across PICU, NICU, SNCU, HDU and ward` },
+                  { id: 'staff' as const, icon: <Users className="h-5 w-5" />, title: 'Staff and logins', desc: 'Create, disable or remove sign-ins' },
+                  { id: 'settings' as const, icon: <Languages className="h-5 w-5" />, title: 'Language and shift time', desc: `${selectedLanguage?.name || 'English'} discharge advice · shift starts ${shiftStartTime}` },
+                  { id: 'requests' as const, icon: <FileText className="h-5 w-5" />, title: 'Report requests from officials', desc: pendingRequests ? `${pendingRequests} waiting for a reply` : 'Nothing waiting' },
+                ].map((action) => (
+                  <li key={action.id}>
+                    <button
+                      type="button"
+                      onClick={() => openTab(action.id)}
+                      className="flex min-h-[4rem] w-full items-center gap-4 px-5 py-3 text-left transition-colors hover:bg-surface-muted"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-700">{action.icon}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-ink">{action.title}</span>
+                        <span className="block truncate text-sm text-ink-muted">{action.desc}</span>
+                      </span>
+                      <ChevronRight className="h-5 w-5 shrink-0 text-ink-subtle" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+
+            <Card className="lg:col-span-2">
+              <h2 className="text-base font-semibold text-ink">Who can do what</h2>
+              <p className="mt-0.5 text-sm text-ink-muted">Each staff login has one role.</p>
+              <ul className="mt-4 space-y-3">
+                {ROLE_INFO.map((r) => (
+                  <li key={r.role} className="flex flex-col items-start gap-1 sm:flex-row sm:gap-3">
+                    <Badge tone={r.tone} className="sm:mt-0.5 sm:w-28 sm:justify-center">{r.role}</Badge>
+                    <p className="text-sm text-ink-muted">{r.text}</p>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           </div>
         </div>
-      </header>
+      )}
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 pb-[calc(6rem+env(safe-area-inset-bottom))]">
-        {success && (
-          <div className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            <span>{success}</span>
-            <button type="button" onClick={() => setSuccess('')} className="font-semibold">
-              Dismiss
-            </button>
-          </div>
-        )}
-        {error && (
-          <div className="mb-4 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-            <span>{error}</span>
-            <button type="button" onClick={() => setError('')} className="font-semibold">
-              Dismiss
-            </button>
-          </div>
-        )}
+      {activeTab === 'beds' && (
+        <Card padding="lg">
+          <CardHeader
+            title="Bed capacity"
+            description="Used to show how full each unit is."
+            action={!editingBeds ? (
+              <Button variant="secondary" leadingIcon={<Pencil className="h-4 w-4" />} onClick={() => setEditingBeds(true)}>Edit</Button>
+            ) : null}
+          />
 
-        {activeTab === 'overview' && (
-          <div className="space-y-5">
-            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {[
-                { label: 'Configured beds', value: totalBeds, hint: 'Across all units' },
-                { label: 'Login accounts', value: loginAccountCount, hint: 'Admins, doctors, nurses & data operators' },
-                { label: 'Pending requests', value: pendingRequests, hint: 'Official report asks' },
-                { label: 'Shift start', value: shiftStartTime, hint: 'Reporting day boundary' },
-              ].map((stat) => (
-                <div key={stat.label} className="rounded-2xl border border-sky-100 bg-white p-4 shadow-sm">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{stat.label}</p>
-                  <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{stat.value}</p>
-                  <p className="mt-1 text-xs text-slate-500">{stat.hint}</p>
-                </div>
-              ))}
-            </section>
-
-            <section className="grid gap-3 md:grid-cols-2">
-              <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
-                <h2 className="text-base font-bold text-slate-900">Quick actions</h2>
-                <p className="mt-1 text-sm text-slate-500">Configure the essentials for daily clinical operations.</p>
-                <div className="mt-4 grid gap-2">
-                  {[
-                    { id: 'beds' as const, title: 'Manage bed capacity', desc: 'PICU, NICU, SNCU, HDU, ward' },
-                    { id: 'staff' as const, title: 'Manage staff access', desc: 'Create, disable or remove logins' },
-                    { id: 'settings' as const, title: 'Institution settings', desc: 'Language & shift timing' },
-                    { id: 'requests' as const, title: 'Official report requests', desc: pendingRequests ? `${pendingRequests} pending` : 'No pending items' },
-                  ].map((action) => (
-                    <button
-                      key={action.id}
-                      type="button"
-                      onClick={() => setActiveTab(action.id)}
-                      className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-left transition hover:border-sky-300 hover:bg-sky-50"
-                    >
-                      <p className="text-sm font-semibold text-slate-900">{action.title}</p>
-                      <p className="text-xs text-slate-500">{action.desc}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
-                <h2 className="text-base font-bold text-slate-900">Current configuration</h2>
-                <dl className="mt-4 space-y-3 text-sm">
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <dt className="text-slate-500">Discharge language</dt>
-                    <dd className="font-semibold text-slate-900">
-                      {selectedLanguage?.nativeName || 'English'}
-                      <span className="ml-1 text-xs font-normal text-slate-500">({selectedLanguage?.name || 'English'})</span>
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <dt className="text-slate-500">Access model</dt>
-                    <dd className="font-semibold text-slate-900">Shared admin login</dd>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <dt className="text-slate-500">Staff records</dt>
-                    <dd className="max-w-[60%] text-right text-slate-700">
-                      Individual email/password accounts with role-based clinical access
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {activeTab === 'beds' && (
-          <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Bed capacity</h2>
-                <p className="mt-1 text-sm text-slate-500">Used for occupancy tracking across units.</p>
-              </div>
-              {!editingBeds ? (
-                <button
-                  type="button"
-                  onClick={() => setEditingBeds(true)}
-                  className="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-sky-500/20 hover:bg-sky-600"
-                >
-                  Edit capacity
-                </button>
-              ) : (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleUpdateBedCapacity}
-                    className="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingBeds(false);
-                      loadBedCapacity();
-                    }}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {BED_UNITS.map((unit) => (
-                <div key={unit.key} className="rounded-xl border border-sky-100 bg-sky-50/40 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">{unit.label}</p>
-                      {unit.hint && <p className="text-xs text-slate-500">{unit.hint}</p>}
-                    </div>
-                  </div>
-                  <div className="mt-3 flex items-center gap-2">
-                    <input
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {BED_UNITS.map((unit) => (
+              <Field key={unit.key} label={unit.label} hint={unit.hint}>
+                {(control) => (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      {...control}
                       type="number"
+                      inputMode="numeric"
                       min={0}
                       disabled={!editingBeds}
                       value={bedCapacity[unit.key] || 0}
-                      onChange={(e) =>
-                        setBedCapacity({ ...bedCapacity, [unit.key]: parseInt(e.target.value, 10) || 0 })
-                      }
-                      className="w-24 rounded-xl border border-sky-200 bg-white px-3 py-2 text-center text-lg font-bold text-slate-900 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 disabled:opacity-60"
+                      onChange={(e) => setBedCapacity({ ...bedCapacity, [unit.key]: parseInt(e.target.value, 10) || 0 })}
+                      className="w-28 text-center text-lg font-semibold tabular-nums"
                     />
-                    <span className="text-sm text-slate-500">beds</span>
+                    <span className="text-sm text-ink-muted">beds</span>
                   </div>
-                </div>
-              ))}
-            </div>
-            <p className="mt-4 text-sm text-slate-500">
-              Total configured capacity: <span className="font-semibold text-slate-800">{totalBeds}</span> beds
-            </p>
-          </section>
-        )}
+                )}
+              </Field>
+            ))}
+          </div>
 
-        {activeTab === 'staff' && (
-          <div className="space-y-5">
-            <LoginAccountsManager
-              mode={{ kind: 'institution', institutionId, institutionName }}
-              onCountChange={setLoginAccountCount}
+          <div className="mt-6 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-ink-muted">
+              Total: <span className="font-semibold tabular-nums text-ink">{totalBeds}</span> beds
+            </p>
+            {editingBeds && (
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button variant="secondary" onClick={() => { setEditingBeds(false); loadBedCapacity(); }}>Cancel</Button>
+                <Button onClick={handleUpdateBedCapacity}>Save capacity</Button>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {activeTab === 'staff' && (
+        <div className="space-y-6">
+          <LoginAccountsManager
+            mode={{ kind: 'institution', institutionId, institutionName }}
+            onCountChange={setLoginAccountCount}
+          />
+
+          <Card padding="lg">
+            <CardHeader
+              title="Names on clinical forms"
+              description="Shown in the doctor-in-charge and discharge lists. These names do not give anyone access."
             />
 
-            <section className="rounded-2xl border border-sky-100 bg-sky-50/60 p-5">
-              <h2 className="text-base font-bold text-slate-900">Role boundaries</h2>
-              <div className="mt-3 grid gap-3 md:grid-cols-3">
-                <div className="rounded-xl border border-violet-200 bg-white p-3 text-sm"><p className="font-bold text-violet-800">Doctor</p><p className="mt-1 text-slate-600">Can document clinical notes, diagnosis, treatment, referrals, and mortality records.</p></div>
-                <div className="rounded-xl border border-emerald-200 bg-white p-3 text-sm"><p className="font-bold text-emerald-800">Nurse</p><p className="mt-1 text-slate-600">Can enter patient and bedside data, but cannot create or edit clinical notes.</p></div>
-                <div className="rounded-xl border border-amber-200 bg-white p-3 text-sm"><p className="font-bold text-amber-800">Data Operator</p><p className="mt-1 text-slate-600">Can enter administrative and demographic data only; no clinical documentation.</p></div>
-              </div>
-            </section>
+            <form
+              className="mt-5 flex flex-col gap-2 sm:flex-row"
+              onSubmit={(e) => { e.preventDefault(); handleAddDoctor(); }}
+            >
+              <label htmlFor="new-form-name" className="sr-only">New name</label>
+              <Input
+                id="new-form-name"
+                value={newDoctorName}
+                onChange={(e) => setNewDoctorName(e.target.value)}
+                placeholder="e.g. Dr. Ananya Sharma"
+                className="sm:flex-1"
+              />
+              <Button type="submit" disabled={!newDoctorName.trim()} leadingIcon={<Plus className="h-4 w-4" />}>Add name</Button>
+            </form>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-              <div className="mb-5">
-                <h2 className="text-lg font-bold text-slate-900">Clinical form names</h2>
-                <p className="mt-1 text-sm text-slate-500">Optional display names used in doctor-in-charge and discharge dropdowns. These do not grant access.</p>
-              </div>
+            {doctors.length === 0 ? (
+              <EmptyState
+                className="mt-4 rounded-xl border border-dashed border-line-strong"
+                icon={<Users className="h-5 w-5" />}
+                title="No names yet"
+                description="Add the doctors who sign admission and discharge forms."
+              />
+            ) : (
+              <ul className="mt-4 divide-y divide-line overflow-hidden rounded-xl border border-line">
+                {doctors.map((doctor, index) => (
+                  <li key={`${doctor}-${index}`} className="flex min-h-[3.5rem] items-center justify-between gap-3 px-4 py-2">
+                    {editingDoctorIndex === index ? (
+                      <form
+                        className="flex flex-1 flex-col gap-2 py-1 sm:flex-row sm:items-center"
+                        onSubmit={(e) => { e.preventDefault(); handleUpdateDoctor(index); }}
+                      >
+                        <label htmlFor={`edit-name-${index}`} className="sr-only">Name</label>
+                        <Input id={`edit-name-${index}`} value={editDoctorName} onChange={(e) => setEditDoctorName(e.target.value)} autoFocus className="sm:flex-1" />
+                        <div className="flex gap-2">
+                          <Button type="submit" size="sm">Save</Button>
+                          <Button size="sm" variant="secondary" onClick={() => { setEditingDoctorIndex(null); setEditDoctorName(''); }}>Cancel</Button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold text-primary-700">
+                            {doctor.replace(/^dr\.?\s*/i, '').split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
+                          </span>
+                          <p className="truncate text-sm font-medium text-ink">{doctor}</p>
+                        </div>
+                        <div className="flex shrink-0 gap-1">
+                          <Button size="sm" variant="ghost" aria-label={`Edit ${doctor}`} onClick={() => { setEditingDoctorIndex(index); setEditDoctorName(doctor); }}>
+                            <Pencil className="h-4 w-4" /><span className="hidden sm:inline">Edit</span>
+                          </Button>
+                          <Button size="sm" variant="ghost" aria-label={`Remove ${doctor}`} className="text-critical-700 hover:bg-critical-50 hover:text-critical-700" onClick={() => handleDeleteDoctor(index)}>
+                            <Trash2 className="h-4 w-4" /><span className="hidden sm:inline">Remove</span>
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
 
-              <div className="mb-5 flex flex-col gap-2 sm:flex-row">
-                <input type="text" value={newDoctorName} onChange={(e) => setNewDoctorName(e.target.value)} placeholder="e.g. Dr. Ananya Sharma" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddDoctor(); } }} className="flex-1 rounded-xl border border-sky-200 px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" />
-                <button type="button" onClick={handleAddDoctor} disabled={!newDoctorName.trim()} className="rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50">Add name</button>
-              </div>
+            <p className="mt-4 text-sm text-ink-muted">
+              These names appear on the admission form, discharge summary, progress notes and death certificate.
+            </p>
+          </Card>
 
-              {doctors.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">No clinical form names added.</div>
-              ) : (
-                <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-                  {doctors.map((doctor, index) => (
-                    <div key={`${doctor}-${index}`} className="flex items-center justify-between gap-3 px-4 py-3">
-                      {editingDoctorIndex === index ? (
-                        <div className="flex flex-1 items-center gap-2"><input type="text" value={editDoctorName} onChange={(e) => setEditDoctorName(e.target.value)} className="flex-1 rounded-lg border border-sky-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-400/20" autoFocus /><button type="button" onClick={() => handleUpdateDoctor(index)} className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-white">Save</button><button type="button" onClick={() => { setEditingDoctorIndex(null); setEditDoctorName(''); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Cancel</button></div>
-                      ) : (
-                        <><div className="flex min-w-0 items-center gap-3"><div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-sky-100 text-xs font-bold text-sky-700">{doctor.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}</div><p className="truncate font-semibold text-slate-900">{doctor}</p></div><div className="flex gap-1"><button type="button" onClick={() => { setEditingDoctorIndex(index); setEditDoctorName(doctor); }} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50">Edit</button><button type="button" onClick={() => handleDeleteDoctor(index)} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Remove</button></div></>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+          <Card>
+            <h2 className="text-base font-semibold text-ink">Who can do what</h2>
+            <ul className="mt-3 grid gap-3 md:grid-cols-3">
+              {ROLE_INFO.map((r) => (
+                <li key={r.role} className="rounded-lg border border-line p-3">
+                  <Badge tone={r.tone}>{r.role}</Badge>
+                  <p className="mt-2 text-sm text-ink-muted">{r.text}</p>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
 
-              <div className="mt-5 rounded-xl border border-sky-100 bg-sky-50/60 p-4 text-sm text-slate-600"><p className="font-semibold text-slate-800">Where these names appear</p><ul className="mt-2 space-y-1 text-slate-600"><li>Admission form — doctor in charge</li><li>Discharge summary — prepared / verified by</li><li>Progress notes and death certificate</li></ul></div>
-            </section>
-          </div>
-        )}
-
-        {activeTab === 'settings' && (
-          <div className="space-y-5">
-            <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-              <h2 className="text-lg font-bold text-slate-900">Discharge advice language</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                AI discharge advice is generated in English plus the selected scheduled language of India.
-              </p>
-              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                {SCHEDULED_LANGUAGES.map((lang) => (
+      {activeTab === 'settings' && (
+        <div className="space-y-6">
+          <Card padding="lg">
+            <CardHeader
+              icon={<Languages className="h-5 w-5" />}
+              title="Discharge advice language"
+              description="Discharge advice is written in English and in the language you pick here. Saved as soon as you tap one."
+            />
+            <div role="radiogroup" aria-label="Discharge advice language" className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {SCHEDULED_LANGUAGES.map((lang) => {
+                const selected = dischargeLanguage === lang.code;
+                return (
                   <button
                     key={lang.code}
                     type="button"
+                    role="radio"
+                    aria-checked={selected}
                     onClick={() => saveDischargeLanguage(lang.code)}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      dischargeLanguage === lang.code
-                        ? 'border-sky-400 bg-sky-50 ring-1 ring-sky-200'
-                        : 'border-slate-200 bg-white hover:border-sky-300'
-                    }`}
+                    className={cn(
+                      'min-h-[3.25rem] rounded-lg border px-3 py-2 text-left transition-colors',
+                      selected ? 'border-primary-500 bg-primary-50 ring-1 ring-primary-500' : 'border-line bg-white hover:border-line-strong hover:bg-surface-muted',
+                    )}
                   >
-                    <p className="text-sm font-bold text-slate-900">{lang.nativeName}</p>
-                    <p className="text-xs text-slate-500">{lang.name}</p>
+                    <span className="block truncate text-sm font-semibold text-ink">{lang.nativeName}</span>
+                    <span className="block truncate text-xs text-ink-muted">{lang.name}</span>
                   </button>
-                ))}
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-              <h2 className="text-lg font-bold text-slate-900">Shift start time</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Defines the reporting-day boundary for Today / Yesterday admission and discharge metrics.
-              </p>
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <input
-                  type="time"
-                  value={shiftStartTime}
-                  onChange={(e) => setShiftStartTime(e.target.value)}
-                  className="rounded-xl border border-sky-200 bg-white px-4 py-2.5 font-mono text-lg text-slate-900 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
-                />
-                <button
-                  type="button"
-                  onClick={() => saveShiftStartTime(shiftStartTime)}
-                  className="rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-600"
-                >
-                  Save shift time
-                </button>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {activeTab === 'requests' && (
-          <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-            <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Official report requests</h2>
-                <p className="mt-1 text-sm text-slate-500">Respond to requests from government officials.</p>
-              </div>
-              <button
-                type="button"
-                onClick={loadReportRequests}
-                className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-100"
-              >
-                Refresh
-              </button>
+                );
+              })}
             </div>
+          </Card>
 
-            {loadingReportRequests ? (
-              <div className="flex items-center justify-center py-16 text-sm text-slate-500">
-                <div className="mr-3 h-6 w-6 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
-                Loading requests...
+          <Card padding="lg">
+            <CardHeader
+              icon={<Clock className="h-5 w-5" />}
+              title="Shift start time"
+              description="Where one reporting day ends and the next begins, for today / yesterday admission and discharge counts."
+            />
+            <form
+              className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"
+              onSubmit={(e) => { e.preventDefault(); saveShiftStartTime(shiftStartTime); }}
+            >
+              <Field label="Shift starts at" className="sm:w-48">
+                {(control) => (
+                  <Input {...control} type="time" value={shiftStartTime} onChange={(e) => setShiftStartTime(e.target.value)} className="font-mono tabular-nums" />
+                )}
+              </Field>
+              <Button type="submit">Save shift time</Button>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'requests' && (
+        <Card padding="none">
+          {!selectedReportRequest && (
+            <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-ink">Report requests</h2>
+                <p className="mt-0.5 text-sm text-ink-muted">Requests from government officials for reports on your units.</p>
               </div>
-            ) : reportRequests.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-12 text-center">
-                <p className="font-medium text-slate-600">No report requests yet</p>
-                <p className="mt-1 text-sm text-slate-500">New official requests will appear here.</p>
-              </div>
-            ) : !selectedReportRequest ? (
-              <div className="space-y-3">
-                {reportRequests.map((request) => (
+              <Button variant="secondary" size="sm" leadingIcon={<RefreshCw className="h-4 w-4" />} onClick={loadReportRequests} className="shrink-0">
+                Refresh
+              </Button>
+            </div>
+          )}
+
+          {loadingReportRequests ? (
+            <PageLoader label="Loading requests…" className="py-16" />
+          ) : reportRequests.length === 0 ? (
+            <EmptyState icon={<FileText className="h-5 w-5" />} title="No report requests" description="When an official asks for a report, it shows up here." className="py-14" />
+          ) : !selectedReportRequest ? (
+            <ul className="divide-y divide-line">
+              {reportRequests.map((request) => (
+                <li key={request.id}>
                   <button
-                    key={request.id}
                     type="button"
                     onClick={() => setSelectedReportRequest(request)}
-                    className="w-full rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-sky-300 hover:bg-sky-50/40"
+                    className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-surface-muted"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="mb-2 flex flex-wrap gap-2">
-                          <span className={`rounded-lg border px-2 py-0.5 text-xs font-semibold ${statusTone(request.status)}`}>
-                            {request.status}
-                          </span>
-                          <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600">
-                            {request.reportType}
-                          </span>
-                        </div>
-                        <p className="font-semibold text-slate-900">{request.requesterName}</p>
-                        <p className="text-sm text-slate-500">{request.requesterDesignation}</p>
-                      </div>
-                      <p className="text-xs text-slate-400">{new Date(request.createdAt).toLocaleDateString()}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedReportRequest(null);
-                    setResponseNote('');
-                    setResponsePdfFile(null);
-                  }}
-                  className="text-sm font-semibold text-sky-700 hover:text-sky-800"
-                >
-                  ← Back to all requests
-                </button>
-
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <h3 className="font-bold text-slate-900">Request details</h3>
-                  <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-                    <div>
-                      <p className="text-slate-500">Requester</p>
-                      <p className="font-semibold text-slate-900">{selectedReportRequest.requesterName}</p>
-                      <p className="text-slate-600">{selectedReportRequest.requesterDesignation}</p>
-                    </div>
-                    <div>
-                      <p className="text-slate-500">Type / unit</p>
-                      <p className="font-semibold text-slate-900">{selectedReportRequest.reportType}</p>
-                      <p className="text-slate-600">{selectedReportRequest.unit || 'All units'}</p>
-                    </div>
-                    <div>
-                      <p className="text-slate-500">Period</p>
-                      <p className="font-semibold text-slate-900">
-                        {selectedReportRequest.dateRangeStart && selectedReportRequest.dateRangeEnd
-                          ? `${new Date(selectedReportRequest.dateRangeStart).toLocaleDateString()} – ${new Date(selectedReportRequest.dateRangeEnd).toLocaleDateString()}`
-                          : 'Not specified'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-500">Status</p>
-                      <span className={`mt-1 inline-flex rounded-lg border px-2 py-0.5 text-xs font-semibold ${statusTone(selectedReportRequest.status)}`}>
-                        {selectedReportRequest.status}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <Badge tone={statusTone(request.status)} dot>{request.status}</Badge>
+                        <span className="text-xs text-ink-subtle">{new Date(request.createdAt).toLocaleDateString()}</span>
                       </span>
-                    </div>
-                  </div>
-                  {selectedReportRequest.additionalNotes && (
-                    <p className="mt-3 rounded-lg bg-white p-3 text-sm text-slate-700">{selectedReportRequest.additionalNotes}</p>
-                  )}
-                </div>
+                      <span className="mt-1.5 block truncate text-sm font-semibold text-ink">{request.reportType}</span>
+                      <span className="block truncate text-sm text-ink-muted">{request.requesterName} · {request.requesterDesignation}</span>
+                    </span>
+                    <ChevronRight className="h-5 w-5 shrink-0 text-ink-subtle" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="space-y-5 p-5 sm:p-6">
+              <PageHeader
+                title={selectedReportRequest.reportType}
+                subtitle={`From ${selectedReportRequest.requesterName}`}
+                backLabel="Back to all requests"
+                onBack={() => {
+                  setSelectedReportRequest(null);
+                  setResponseNote('');
+                  setResponsePdfFile(null);
+                }}
+                actions={<Badge tone={statusTone(selectedReportRequest.status)} size="md" dot>{selectedReportRequest.status}</Badge>}
+              />
 
-                {selectedReportRequest.status !== ReportRequestStatus.Completed && (
-                  <div className="flex flex-wrap gap-2">
-                    {selectedReportRequest.status === ReportRequestStatus.Pending && (
-                      <button
-                        type="button"
-                        onClick={() => updateReportRequestStatus(selectedReportRequest.id, ReportRequestStatus.InProgress)}
-                        className="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600"
-                      >
-                        Mark in progress
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => updateReportRequestStatus(selectedReportRequest.id, ReportRequestStatus.Rejected)}
-                      className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100"
-                    >
-                      Reject
-                    </button>
+              <dl className="grid grid-cols-1 gap-4 rounded-xl bg-surface-muted p-4 text-sm sm:grid-cols-3">
+                <div>
+                  <dt className="text-ink-subtle">Requested by</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{selectedReportRequest.requesterName}</dd>
+                  <dd className="text-ink-muted">{selectedReportRequest.requesterDesignation}</dd>
+                </div>
+                <div>
+                  <dt className="text-ink-subtle">Unit</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{selectedReportRequest.unit || 'All units'}</dd>
+                </div>
+                <div>
+                  <dt className="text-ink-subtle">Period</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
+                    {selectedReportRequest.dateRangeStart && selectedReportRequest.dateRangeEnd
+                      ? `${new Date(selectedReportRequest.dateRangeStart).toLocaleDateString()} – ${new Date(selectedReportRequest.dateRangeEnd).toLocaleDateString()}`
+                      : 'Not given'}
+                  </dd>
+                </div>
+                {selectedReportRequest.additionalNotes && (
+                  <div className="sm:col-span-3">
+                    <dt className="text-ink-subtle">Notes</dt>
+                    <dd className="mt-0.5 whitespace-pre-line text-ink">{selectedReportRequest.additionalNotes}</dd>
                   </div>
                 )}
+              </dl>
 
-                {selectedReportRequest.status !== ReportRequestStatus.Completed &&
-                  selectedReportRequest.status !== ReportRequestStatus.Rejected && (
-                    <div className="rounded-xl border border-sky-100 bg-sky-50/50 p-4 space-y-4">
-                      <h3 className="font-bold text-slate-900">Send response</h3>
-                      <textarea
-                        value={responseNote}
-                        onChange={(e) => setResponseNote(e.target.value)}
-                        rows={4}
-                        placeholder="Optional note for the requester"
-                        className="w-full rounded-xl border border-sky-200 bg-white px-4 py-3 text-sm outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
-                      />
-                      <div className="flex flex-wrap items-center gap-3">
-                        <input
-                          id="pdf-upload"
-                          type="file"
-                          accept=".pdf"
-                          className="hidden"
-                          onChange={(e) => setResponsePdfFile(e.target.files?.[0] || null)}
-                        />
-                        <label
-                          htmlFor="pdf-upload"
-                          className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          Choose PDF
-                        </label>
-                        {responsePdfFile && (
-                          <span className="text-sm text-slate-600">
-                            {responsePdfFile.name}
-                            <button type="button" className="ml-2 text-rose-600" onClick={() => setResponsePdfFile(null)}>
-                              Remove
-                            </button>
-                          </span>
+              {selectedReportRequest.status !== ReportRequestStatus.Completed &&
+                selectedReportRequest.status !== ReportRequestStatus.Rejected && (
+                  <form
+                    className="space-y-4"
+                    onSubmit={(e) => { e.preventDefault(); submitReportResponse(); }}
+                  >
+                    <h3 className="text-base font-semibold text-ink">Reply</h3>
+                    <Field label="Note" hint="Add a note, attach a PDF, or both.">
+                      {(control) => (
+                        <Textarea {...control} value={responseNote} onChange={(e) => setResponseNote(e.target.value)} placeholder="Message for the official" />
+                      )}
+                    </Field>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <input id="pdf-upload" type="file" accept=".pdf" className="sr-only" onChange={(e) => setResponsePdfFile(e.target.files?.[0] || null)} />
+                      <label
+                        htmlFor="pdf-upload"
+                        className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-white px-4 text-sm font-semibold text-ink shadow-xs hover:bg-surface-muted focus-within:ring-2"
+                      >
+                        <Upload className="h-4 w-4" /> {responsePdfFile ? 'Change PDF' : 'Attach PDF'}
+                      </label>
+                      {responsePdfFile && (
+                        <span className="flex min-w-0 items-center gap-2 text-sm text-ink-muted">
+                          <span className="truncate">{responsePdfFile.name}</span>
+                          <Button size="sm" variant="ghost" onClick={() => setResponsePdfFile(null)} className="text-critical-700">Remove</Button>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-between">
+                      <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                        <Button variant="danger-outline" onClick={() => updateReportRequestStatus(selectedReportRequest.id, ReportRequestStatus.Rejected)}>
+                          Decline request
+                        </Button>
+                        {selectedReportRequest.status === ReportRequestStatus.Pending && (
+                          <Button variant="secondary" onClick={() => updateReportRequestStatus(selectedReportRequest.id, ReportRequestStatus.InProgress)}>
+                            Mark in progress
+                          </Button>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={submitReportResponse}
-                        disabled={submittingResponse || (!responseNote.trim() && !responsePdfFile)}
-                        className="w-full rounded-xl bg-sky-500 py-3 text-sm font-semibold text-white hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {submittingResponse ? 'Sending…' : 'Send response'}
-                      </button>
+                      <Button type="submit" loading={submittingResponse} disabled={submittingResponse || (!responseNote.trim() && !responsePdfFile)}>
+                        {submittingResponse ? 'Sending…' : 'Send reply'}
+                      </Button>
                     </div>
-                  )}
-              </div>
-            )}
-          </section>
-        )}
-      </main>
-    </div>
+                  </form>
+                )}
+            </div>
+          )}
+        </Card>
+      )}
+    </PageContainer>
   );
 };
 

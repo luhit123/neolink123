@@ -3,6 +3,8 @@ import { Patient, PatientOutcome } from '../types';
 import { getFormattedAge } from '../utils/ageCalculator';
 import { getCanonicalOutcome } from '../utils/analytics';
 import PatientActionMenu from './PatientActionMenu';
+import { Check, ChevronRight } from 'lucide-react';
+import { StatusPill, cn } from './ui';
 
 interface SimplePatientRowProps {
   patient: Patient;
@@ -28,17 +30,6 @@ const formatDate = (dateString: string) => {
     month: 'short',
     year: 'numeric'
   });
-};
-
-const getStatusColor = (outcome: string) => {
-  switch (outcome) {
-    case 'In Progress': return 'bg-blue-100 text-blue-700';
-    case 'Discharged': return 'bg-green-100 text-green-700';
-    case 'Deceased': return 'bg-red-100 text-red-700';
-    case 'Referred': return 'bg-orange-100 text-orange-700';
-    case 'Step Down': return 'bg-sky-100 text-sky-700';
-    default: return 'bg-gray-100 text-gray-700';
-  }
 };
 
 const SimplePatientRow: React.FC<SimplePatientRowProps> = ({
@@ -73,77 +64,66 @@ const SimplePatientRow: React.FC<SimplePatientRowProps> = ({
     }
   };
 
+  const stepDownDate = (patient as any).stepDownDate as string | undefined;
+
   return (
     <div
+      role="button"
+      tabIndex={0}
+      data-testid="patient-row"
       onClick={onClick}
-      className={`
-        flex items-center gap-2 sm:gap-3 p-3 sm:p-4
-        bg-white hover:bg-slate-50 border-b border-slate-100
-        cursor-pointer transition-colors w-full max-w-full overflow-hidden
-        ${isSelected ? 'bg-red-50 hover:bg-red-100 border-l-4 border-l-red-500' : ''}
-      `}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      aria-pressed={selectionMode ? !!isSelected : undefined}
+      className={cn(
+        'flex w-full min-h-[4.25rem] cursor-pointer items-center gap-3 border-b border-line px-4 py-3 transition-colors last:border-b-0 hover:bg-surface-muted focus-visible:bg-surface-muted sm:px-6 lg:px-4',
+        isSelected && 'bg-critical-50 hover:bg-critical-50',
+      )}
     >
-      {/* Checkbox for selection mode */}
       {selectionMode && (
-        <div className="flex-shrink-0" onClick={handleCheckboxClick}>
-          <div
-            className={`w-5 h-5 sm:w-6 sm:h-6 rounded border-2 flex items-center justify-center transition-all ${
-              isSelected
-                ? 'bg-red-500 border-red-500'
-                : 'bg-white border-slate-300'
-            }`}
-          >
-            {isSelected && (
-              <svg className="w-3 h-3 sm:w-4 sm:h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-              </svg>
-            )}
-          </div>
-        </div>
+        <span
+          onClick={handleCheckboxClick}
+          aria-hidden="true"
+          className={cn(
+            'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 transition-colors',
+            isSelected ? 'border-critical-600 bg-critical-600 text-white' : 'border-line-strong bg-white',
+          )}
+        >
+          {isSelected && <Check className="h-4 w-4" strokeWidth={3} />}
+        </span>
       )}
 
-      {/* Patient Info - Main Column */}
-      <div className="flex-1 min-w-0 overflow-hidden">
-        {/* Name Row */}
-        <div className="flex items-center gap-2 mb-0.5">
-          <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
-            {patient.name}
-          </h3>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="truncate text-[15px] font-semibold text-ink">{patient.name}</p>
           {patient.ntid && (
-            <span className="flex-shrink-0 px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[10px] sm:text-xs font-mono font-bold rounded">
+            <span className="hidden shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted sm:inline">
               {patient.ntid}
             </span>
           )}
         </div>
-        {/* Details Row */}
-        <p className="text-xs sm:text-sm text-slate-500 truncate">
-          {getFormattedAge(patient.dateOfBirth, patient.age, patient.ageUnit)} • {patient.gender}
-          <span className="hidden sm:inline"> • Adm: {formatDate(patient.admissionDate)}</span>
+        <p className="truncate text-sm text-ink-muted">
+          {getFormattedAge(patient.dateOfBirth, patient.age, patient.ageUnit)} · {patient.gender}
+          <span className="hidden sm:inline"> · Admitted {formatDate(patient.admissionDate)}</span>
+          <span className="hidden md:inline"> · {getPrimaryDiagnosis()}</span>
         </p>
-        {/* Step Down Date/Time for Step Down patients */}
-        {canonicalOutcome === 'Step Down' && (patient as any).stepDownDate && (
-          <p className="text-xs text-amber-600 font-medium truncate mt-0.5">
-            ⬇️ Step Down: {new Date((patient as any).stepDownDate).toLocaleDateString()} at {new Date((patient as any).stepDownDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            {(patient as any).stepDownLocation && <span> → {(patient as any).stepDownLocation}</span>}
-            {(patient as any).stepDownBy && <span className="text-amber-500"> (by {(patient as any).stepDownBy})</span>}
+        {canonicalOutcome === 'Step Down' && stepDownDate && (
+          <p className="mt-0.5 truncate text-xs text-teal-700">
+            Stepped down {new Date(stepDownDate).toLocaleDateString()} {new Date(stepDownDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {(patient as any).stepDownLocation && <> to {(patient as any).stepDownLocation}</>}
+            {(patient as any).stepDownBy && <span className="text-ink-subtle"> · by {(patient as any).stepDownBy}</span>}
           </p>
         )}
-        {/* Diagnosis - Hidden on very small screens */}
-        <p className="hidden sm:block text-xs text-slate-600 truncate mt-0.5">
-          {getPrimaryDiagnosis()}
-        </p>
       </div>
 
-      {/* Status Badge */}
-      <div className="flex-shrink-0">
-        <span className={`px-2 py-1 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap ${getStatusColor(canonicalOutcome)}`}>
-          {canonicalOutcome === 'In Progress' ? 'Active' : canonicalOutcome}
-        </span>
-      </div>
+      <StatusPill outcome={canonicalOutcome} className="shrink-0" />
 
-      {/* Action Menu */}
       {!selectionMode && (
-        <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
           <PatientActionMenu
             patient={patient}
             onQuickRecord={onQuickRecord}
@@ -160,14 +140,7 @@ const SimplePatientRow: React.FC<SimplePatientRowProps> = ({
         </div>
       )}
 
-      {/* Arrow - Desktop only */}
-      {!selectionMode && (
-        <div className="flex-shrink-0 hidden sm:block">
-          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-          </svg>
-        </div>
-      )}
+      {!selectionMode && <ChevronRight className="hidden h-4 w-4 shrink-0 text-ink-subtle sm:block" aria-hidden="true" />}
     </div>
   );
 };

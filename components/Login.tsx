@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BrandMark } from './shell/AppShell';
 import { motion } from 'framer-motion';
 import { recordConsent, sendPasswordReset, signInWithEmailPassword } from '../services/authService';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
@@ -124,23 +125,17 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
   };
 
   return (
-    <div className="neolink-app min-h-screen text-slate-900 flex items-center justify-center px-4 py-8">
+    <div className="neolink-app flex min-h-[var(--screen-h)] items-center justify-center px-4 py-8 text-ink">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="mx-auto mb-4 w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-400 to-cyan-600 flex items-center justify-center shadow-lg shadow-sky-500/25 ring-4 ring-white">
-            <span className="text-2xl font-black text-white tracking-tight">N</span>
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight">
-            <span className="bg-gradient-to-r from-sky-600 to-cyan-500 bg-clip-text text-transparent">Neo</span>
-            <span className="text-slate-800">Link</span>
-          </h1>
-          <p className="mt-2 text-slate-600">PICU / NICU medical records</p>
-          <p className="mt-1 text-xs text-slate-500">Secure clinical access for care teams</p>
+          <BrandMark size={52} className="mx-auto mb-4 rounded-xl" />
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Sign in to NeoLink</h1>
+          <p className="mt-1 text-sm text-ink-muted">PICU / NICU medical records</p>
         </div>
 
         <motion.form
           onSubmit={handleLogin}
-          className="rounded-2xl border border-sky-100 bg-white p-6 shadow-[0_20px_50px_-20px_rgba(14,165,233,0.25)] space-y-5"
+          className="space-y-5 rounded-2xl border border-line bg-white p-6 shadow-sm"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
         >
@@ -214,7 +209,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
 
           {error && <p role="alert" aria-live="assertive" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-800">{error}</p>}
 
-          <button type="submit" disabled={loading} className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-cyan-600 py-3.5 font-semibold text-white shadow-lg shadow-sky-500/25 transition hover:from-sky-400 hover:to-cyan-500 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="submit" disabled={loading} className="h-12 w-full rounded-xl bg-primary-600 font-semibold text-white shadow-xs transition-colors hover:bg-primary-700 active:bg-primary-800 disabled:cursor-not-allowed disabled:opacity-50">
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
         </motion.form>
@@ -225,7 +220,7 @@ const Login: React.FC<LoginProps> = ({ initialError }) => {
 
       {showReset && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm px-4" onClick={() => !resetLoading && setShowReset(false)}>
-          <form onSubmit={handlePasswordReset} onClick={(event) => event.stopPropagation()} className="w-full max-w-md rounded-2xl border border-sky-100 bg-white p-6 shadow-2xl space-y-4">
+          <form onSubmit={handlePasswordReset} onClick={(event) => event.stopPropagation()} className="w-full max-w-md space-y-4 rounded-2xl border border-line bg-white p-6 shadow-2xl">
             <h2 className="text-xl font-bold text-slate-900">Reset password</h2>
             {resetSent ? (
               <>

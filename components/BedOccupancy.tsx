@@ -2,6 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Patient, Unit, BedCapacity, ObservationPatient, ObservationOutcome } from '../types';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine, ComposedChart, Bar, Scatter, Cell, ReferenceArea } from 'recharts';
 import { getCanonicalAdmissionType, getCanonicalOutcome } from '../utils/analytics';
+import { AlertTriangle, BedDouble, ChevronDown, TrendingUp } from 'lucide-react';
+import DateRangeFields from './common/DateRangeFields';
+import { Badge, Card, SegmentedControl, cn } from './ui';
+import type { Tone } from './ui';
 
 interface BedOccupancyProps {
     patients: Patient[];
@@ -100,7 +104,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                     observation: nicuInbornObs.length,
                     admitted: nicuInbornPatients.length,
                     color: '#10b981',
-                    bgGradient: 'from-emerald-500 to-emerald-600',
+                    dot: 'bg-emerald-500',
                     lightBg: 'bg-emerald-50',
                     borderColor: 'border-emerald-200'
                 });
@@ -119,7 +123,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                     observation: nicuOutbornObs.length,
                     admitted: nicuOutbornPatients.length,
                     color: '#f59e0b',
-                    bgGradient: 'from-amber-500 to-amber-600',
+                    dot: 'bg-amber-500',
                     lightBg: 'bg-amber-50',
                     borderColor: 'border-amber-200'
                 });
@@ -140,7 +144,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                 observation: picuObs.length,
                 admitted: picuPatients.length,
                 color: '#8b5cf6',
-                bgGradient: 'from-violet-500 to-violet-600',
+                dot: 'bg-violet-500',
                 lightBg: 'bg-violet-50',
                 borderColor: 'border-violet-200'
             });
@@ -160,7 +164,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                 observation: sncuObs.length,
                 admitted: sncuPatients.length,
                 color: '#0ea5e9',
-                bgGradient: 'from-sky-500 to-sky-600',
+                dot: 'bg-sky-500',
                 lightBg: 'bg-sky-50',
                 borderColor: 'border-sky-200'
             });
@@ -335,11 +339,10 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
 
     // Get status color based on occupancy
     const getStatusColor = (rate: number) => {
-        if (rate >= 100) return { bg: 'bg-red-500', text: 'text-red-500', light: 'bg-red-100', status: 'OVERFLOW' };
-        if (rate >= 90) return { bg: 'bg-orange-500', text: 'text-orange-500', light: 'bg-orange-100', status: 'CRITICAL' };
-        if (rate >= 75) return { bg: 'bg-yellow-500', text: 'text-yellow-500', light: 'bg-yellow-100', status: 'HIGH' };
-        if (rate >= 50) return { bg: 'bg-blue-500', text: 'text-blue-500', light: 'bg-blue-100', status: 'MODERATE' };
-        return { bg: 'bg-green-500', text: 'text-green-500', light: 'bg-green-100', status: 'NORMAL' };
+        if (rate > 100) return { bar: 'bg-critical-600', tone: 'critical' as Tone, status: 'Over capacity' };
+        if (rate >= 90) return { bar: 'bg-critical-500', tone: 'critical' as Tone, status: 'Nearly full' };
+        if (rate >= 75) return { bar: 'bg-warning-500', tone: 'warning' as Tone, status: 'Busy' };
+        return { bar: 'bg-primary-600', tone: 'success' as Tone, status: 'Beds free' };
     };
 
     const formatDateTime = (date: Date) => {
@@ -351,116 +354,50 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
         });
     };
 
+    const TIME_RANGES: Array<{ value: TimeRange; label: string }> = [
+        { value: 'current', label: 'Now' },
+        { value: '24hours', label: '24h' },
+        { value: '7days', label: '7 days' },
+        { value: '30days', label: '30 days' },
+        { value: '3months', label: '3 months' },
+        { value: 'custom', label: 'Custom' },
+    ];
+
     return (
-        <div className="space-y-4">
-            {/* Header with Alert */}
-            <div className={`rounded-2xl p-4 shadow-lg border-2 ${hasCurrentOverflow
-                ? 'bg-gradient-to-r from-red-500 to-red-600 border-red-400'
-                : 'bg-gradient-to-r from-slate-700 to-slate-800 border-slate-600'}`}>
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${hasCurrentOverflow ? 'bg-white/20' : 'bg-white/10'}`}>
-                            <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                            </svg>
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-bold text-white">Bed Occupancy Analysis</h2>
-                            <p className="text-sm text-white/80">
-                                {hasCurrentOverflow
-                                    ? `${totalOverflow} bed${totalOverflow > 1 ? 's' : ''} over capacity`
-                                    : 'All units within capacity'
-                                }
-                            </p>
-                        </div>
-                    </div>
-                    {hasCurrentOverflow && (
-                        <div className="flex items-center gap-2 px-4 py-2 bg-white/20 rounded-xl animate-pulse">
-                            <span className="w-3 h-3 bg-white rounded-full"></span>
-                            <span className="text-white font-bold text-sm">OVERFLOW ALERT</span>
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            {/* Time Range Selector */}
-            <div className="flex flex-wrap gap-2 pb-2">
-                {[
-                    { value: 'current' as TimeRange, label: 'Current', icon: '🏥' },
-                    { value: '24hours' as TimeRange, label: '24h', icon: '⏱️' },
-                    { value: '7days' as TimeRange, label: '7d', icon: '📅' },
-                    { value: '30days' as TimeRange, label: '30d', icon: '📆' },
-                    { value: '3months' as TimeRange, label: '3mo', icon: '📊' },
-                    { value: 'custom' as TimeRange, label: 'Custom', icon: '🎯' },
-                ].map((range) => (
-                    <button
-                        key={range.value}
-                        onClick={() => {
-                            setTimeRange(range.value);
-                            if (range.value === 'custom') {
-                                setShowCustomDatePicker(true);
-                            } else {
-                                setShowCustomDatePicker(false);
-                            }
-                        }}
-                        className={`flex-shrink-0 px-3 py-2 rounded-xl font-semibold text-sm transition-all flex items-center gap-1.5
-                            ${timeRange === range.value
-                                ? 'bg-gradient-to-r from-blue-500 to-indigo-600 text-white shadow-lg scale-105'
-                                : 'bg-white text-slate-700 border-2 border-slate-200 hover:border-blue-400 hover:shadow'
-                            }`}
-                    >
-                        <span>{range.icon}</span>
-                        <span>{range.label}</span>
-                    </button>
-                ))}
-            </div>
-
-            {/* Custom Date Picker */}
-            {showCustomDatePicker && timeRange === 'custom' && (
-                <div className="bg-white rounded-2xl border-2 border-blue-200 p-4 shadow-lg">
-                    <h4 className="font-bold text-slate-800 mb-3 flex items-center gap-2">
-                        <span className="text-lg">📅</span>
-                        Select Date Range
-                    </h4>
-                    <div className="flex flex-wrap gap-4 items-end">
-                        <div className="flex-1 min-w-[140px]">
-                            <label className="block text-xs font-semibold text-slate-500 mb-1">From Date</label>
-                            <input
-                                type="date"
-                                value={customStartDate}
-                                onChange={(e) => setCustomStartDate(e.target.value)}
-                                max={customEndDate}
-                                className="w-full px-3 py-2 border-2 border-slate-200 rounded-xl focus:border-blue-400 focus:outline-none text-sm"
-                            />
-                        </div>
-                        <div className="flex-1 min-w-[140px]">
-                            <label className="block text-xs font-semibold text-slate-500 mb-1">To Date</label>
-                            <input
-                                type="date"
-                                value={customEndDate}
-                                onChange={(e) => setCustomEndDate(e.target.value)}
-                                min={customStartDate}
-                                max={new Date().toISOString().split('T')[0]}
-                                className="w-full px-3 py-2 border-2 border-slate-200 rounded-xl focus:border-blue-400 focus:outline-none text-sm"
-                            />
-                        </div>
-                        <button
-                            onClick={() => setShowCustomDatePicker(false)}
-                            className="px-4 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 text-white rounded-xl font-semibold text-sm shadow-lg hover:shadow-xl transition-all"
-                        >
-                            Apply
-                        </button>
-                    </div>
-                    <p className="text-xs text-slate-400 mt-2">
-                        Showing data from {new Date(customStartDate).toLocaleDateString()} to {new Date(customEndDate).toLocaleDateString()}
+        <section className="space-y-4" aria-labelledby="beds-heading">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="min-w-0">
+                    <h2 id="beds-heading" className="text-base font-semibold text-ink">Beds</h2>
+                    <p className={cn('text-sm', hasCurrentOverflow ? 'font-medium text-critical-700' : 'text-ink-muted')}>
+                        {hasCurrentOverflow
+                            ? `${totalOverflow} patient${totalOverflow > 1 ? 's' : ''} over bed capacity`
+                            : 'All units within capacity'}
                     </p>
                 </div>
+                <SegmentedControl
+                    ariaLabel="Bed occupancy period"
+                    size="sm"
+                    value={timeRange}
+                    onChange={(value) => {
+                        setTimeRange(value);
+                        setShowCustomDatePicker(value === 'custom');
+                    }}
+                    options={TIME_RANGES}
+                />
+            </div>
+
+            {showCustomDatePicker && timeRange === 'custom' && (
+                <Card>
+                    <DateRangeFields
+                        from={customStartDate}
+                        to={customEndDate}
+                        onChange={(from, to) => { setCustomStartDate(from); setCustomEndDate(to); }}
+                    />
+                </Card>
             )}
 
-            {/* Current Status View */}
             {timeRange === 'current' && (
-                <div className="space-y-4">
-                    {/* Unit Cards with Integrated Bed Grids */}
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {unitStats.map((unit) => {
                         const status = getStatusColor(unit.occupancyRate);
                         const isOverflow = unit.overflow > 0;
@@ -482,167 +419,101 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                             patient: unitPatients[i],
                             isOverflow: i >= unit.capacity
                         }));
+                        const filled = unit.occupied + unit.observation;
+                        const pct = unit.capacity ? Math.min(100, Math.round((filled / unit.capacity) * 100)) : 0;
+                        const toggle = () => {
+                            const next = new Set(expandedUnits);
+                            if (isExpanded) next.delete(unit.id); else next.add(unit.id);
+                            setExpandedUnits(next);
+                        };
 
                         return (
-                            <div
-                                key={unit.id}
-                                className={`rounded-2xl overflow-hidden border-2 ${isOverflow ? 'border-red-300' : unit.borderColor} shadow-lg`}
-                            >
-                                {/* Unit Header */}
-                                <div
-                                    onClick={() => {
-                                        const newExpanded = new Set(expandedUnits);
-                                        if (isExpanded) {
-                                            newExpanded.delete(unit.id);
-                                        } else {
-                                            newExpanded.add(unit.id);
-                                        }
-                                        setExpandedUnits(newExpanded);
-                                    }}
-                                    className={`p-4 cursor-pointer transition-all
-                                        ${isOverflow
-                                            ? 'bg-gradient-to-r from-red-500 to-red-600 text-white'
-                                            : `bg-gradient-to-r ${unit.bgGradient} text-white`
-                                        }`}
-                                >
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
-                                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                                                </svg>
-                                            </div>
-                                            <div>
-                                                <h3 className="font-bold text-lg">{unit.name}</h3>
-                                                <p className="text-sm opacity-80">
-                                                    {unit.occupied} of {unit.capacity} beds • {unit.occupancyRate}% • {status.status}
-                                                </p>
-                                            </div>
+                            <Card key={unit.id} padding="none" className={cn('overflow-hidden', isOverflow && 'border-critical-300')}>
+                                <div className="p-4">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+                                                <span aria-hidden="true" className={cn('h-2.5 w-2.5 shrink-0 rounded-full', unit.dot)} />
+                                                <span className="truncate">{unit.name}</span>
+                                            </h3>
+                                            <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">
+                                                {filled}<span className="text-base font-normal text-ink-subtle"> / {unit.capacity} beds</span>
+                                            </p>
                                         </div>
-                                        <div className="flex items-center gap-3">
-                                            {isOverflow && (
-                                                <span className="px-3 py-1 bg-white/20 rounded-full text-xs font-bold animate-pulse">
-                                                    +{unit.overflow} OVERFLOW
-                                                </span>
-                                            )}
-                                            <svg className={`w-5 h-5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                                            </svg>
-                                        </div>
+                                        <Badge tone={status.tone} dot>
+                                            {isOverflow ? `+${unit.overflow} over` : status.status}
+                                        </Badge>
                                     </div>
 
-                                    {/* Quick Stats Row */}
-                                    <div className="grid grid-cols-4 gap-2 mt-3 pt-3 border-t border-white/20">
-                                        <div className="text-center">
-                                            <p className="text-xl font-bold">{unit.occupied}</p>
-                                            <p className="text-[10px] opacity-70">Active</p>
-                                            {unit.observation > 0 && (
-                                                <p className="text-[9px] opacity-60">+{unit.observation} obs</p>
-                                            )}
-                                        </div>
-                                        <div className="text-center">
-                                            <p className="text-xl font-bold">{unit.observation}</p>
-                                            <p className="text-[10px] opacity-70">Obs</p>
-                                        </div>
-                                        <div className="text-center">
-                                            <p className="text-xl font-bold">{unit.available}</p>
-                                            <p className="text-[10px] opacity-70">Available</p>
-                                        </div>
-                                        <div className="text-center">
-                                            <p className="text-xl font-bold text-yellow-300">{isOverflow ? `+${unit.overflow}` : '0'}</p>
-                                            <p className="text-[10px] opacity-70">Overflow</p>
-                                        </div>
+                                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${unit.name} occupancy`}>
+                                        <div className={cn('h-full rounded-full transition-[width]', status.bar)} style={{ width: `${pct}%` }} />
                                     </div>
-                                </div>
+                                    <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
+                                        <div className="flex gap-1"><dt>Admitted</dt><dd className="font-semibold tabular-nums text-ink">{unit.occupied}</dd></div>
+                                        <div className="flex gap-1"><dt>Observation</dt><dd className="font-semibold tabular-nums text-ink">{unit.observation}</dd></div>
+                                        <div className="flex gap-1"><dt>Free</dt><dd className="font-semibold tabular-nums text-ink">{unit.available}</dd></div>
+                                    </dl>
 
-                                {/* Bed Grid - Always Visible */}
-                                <div className={`p-4 ${unit.lightBg}`}>
-                                    <div className="flex items-center justify-between mb-3">
-                                        <h4 className="text-sm font-bold text-slate-700">Bed Layout</h4>
-                                        <div className="flex gap-3 text-xs text-slate-500">
-                                            <span className="flex items-center gap-1">
-                                                <span className="w-3 h-3 rounded bg-white border border-slate-300"></span>
-                                                Empty
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="w-3 h-3 rounded bg-blue-500"></span>
-                                                Occupied
-                                            </span>
-                                            <span className="flex items-center gap-1">
-                                                <span className="w-3 h-3 rounded bg-orange-400"></span>
-                                                Obs
-                                            </span>
-                                            {isOverflow && (
-                                                <span className="flex items-center gap-1">
-                                                    <span className="w-3 h-3 rounded bg-red-500"></span>
-                                                    Over
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
+                                    <div className="mt-4 grid grid-cols-8 gap-1.5 sm:grid-cols-10" aria-label={`${unit.name} bed map`}>
                                         {beds.map((bed) => (
                                             <div
                                                 key={bed.id}
-                                                className={`relative aspect-square rounded-lg flex items-center justify-center text-xs font-bold transition-all group
-                                                    ${bed.isOverflow
-                                                        ? 'bg-red-500 text-white border-2 border-red-600 animate-pulse'
+                                                title={bed.patient ? `${bed.patient.name || ''}${bed.patient.isObservation ? ' (observation)' : ''}${bed.isOverflow ? ' (over capacity)' : ''}` : `Bed ${bed.id}: free`}
+                                                className={cn(
+                                                    'flex aspect-square items-center justify-center rounded-md text-[11px] font-semibold tabular-nums',
+                                                    bed.isOverflow
+                                                        ? 'bg-critical-600 text-white'
                                                         : bed.patient
-                                                            ? (bed.patient.isObservation
-                                                                ? 'bg-orange-400 text-white border-2 border-orange-500'
-                                                                : 'bg-blue-500 text-white border-2 border-blue-600')
-                                                            : 'bg-white text-slate-400 border-2 border-slate-200'
-                                                    }`}
+                                                            ? (bed.patient.isObservation ? 'bg-warning-400 text-warning-950' : 'bg-primary-600 text-white')
+                                                            : 'border border-line bg-white text-ink-subtle',
+                                                )}
                                             >
                                                 {bed.isOverflow ? '!' : bed.id}
-                                                {bed.patient && (
-                                                    <div className="absolute opacity-0 group-hover:opacity-100 bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-slate-900 text-white text-xs rounded shadow-xl whitespace-nowrap z-20 pointer-events-none transition-opacity">
-                                                        {bed.patient.name}
-                                                        {bed.patient.isObservation && <span className="ml-1 text-orange-300">(Obs)</span>}
-                                                        {bed.isOverflow && <span className="ml-1 text-red-300">(Overflow)</span>}
-                                                    </div>
-                                                )}
                                             </div>
                                         ))}
                                     </div>
+                                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
+                                        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-primary-600" />Admitted</span>
+                                        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-warning-400" />Observation</span>
+                                        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-line-strong bg-white" />Free</span>
+                                        {isOverflow && <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-critical-600" />Over capacity</span>}
+                                    </div>
+                                </div>
 
-                                    {/* Patient List when Expanded */}
-                                    {isExpanded && unitPatients.length > 0 && (
-                                        <div className="mt-4 pt-4 border-t border-slate-200">
-                                            <h4 className="text-sm font-bold text-slate-700 mb-2">Patient Details</h4>
-                                            <div className="space-y-2 max-h-60 overflow-y-auto">
+                                {unitPatients.length > 0 && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={toggle}
+                                            aria-expanded={isExpanded}
+                                            className="flex h-11 w-full items-center justify-between border-t border-line px-4 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
+                                        >
+                                            {isExpanded ? 'Hide patients' : `Show ${unitPatients.length} patient${unitPatients.length === 1 ? '' : 's'}`}
+                                            <ChevronDown className={cn('h-4 w-4 transition-transform', isExpanded && 'rotate-180')} />
+                                        </button>
+                                        {isExpanded && (
+                                            <ul className="max-h-60 divide-y divide-line overflow-y-auto border-t border-line">
                                                 {unitPatients.map((p, idx) => (
-                                                    <div
-                                                        key={p.id || idx}
-                                                        className={`flex items-center justify-between p-2 rounded-lg ${
-                                                            idx >= unit.capacity ? 'bg-red-100 border border-red-300' : 'bg-white border border-slate-200'
-                                                        }`}
-                                                    >
-                                                        <div className="flex items-center gap-2">
-                                                            <span className={`w-6 h-6 rounded flex items-center justify-center text-xs font-bold ${
-                                                                idx >= unit.capacity
-                                                                    ? 'bg-red-500 text-white'
-                                                                    : p.isObservation
-                                                                        ? 'bg-orange-400 text-white'
-                                                                        : 'bg-blue-500 text-white'
-                                                            }`}>
-                                                                {idx + 1}
-                                                            </span>
-                                                            <span className="text-sm font-medium text-slate-700">{p.name || p.babyName}</span>
-                                                            {p.isObservation && <span className="text-xs px-2 py-0.5 bg-orange-100 text-orange-700 rounded">Obs</span>}
-                                                            {idx >= unit.capacity && <span className="text-xs px-2 py-0.5 bg-red-100 text-red-700 rounded">Overflow</span>}
-                                                        </div>
-                                                        <span className="text-xs text-slate-500">
+                                                    <li key={p.id || idx} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                                                        <span className="flex min-w-0 items-center gap-2.5">
+                                                            <span className={cn(
+                                                                'flex h-6 w-6 shrink-0 items-center justify-center rounded text-[11px] font-semibold tabular-nums',
+                                                                idx >= unit.capacity ? 'bg-critical-600 text-white' : p.isObservation ? 'bg-warning-400 text-warning-950' : 'bg-primary-600 text-white',
+                                                            )}>{idx + 1}</span>
+                                                            <span className="truncate text-sm font-medium text-ink">{p.name || p.babyName}</span>
+                                                            {p.isObservation && <Badge tone="warning">Observation</Badge>}
+                                                            {idx >= unit.capacity && <Badge tone="critical">Over capacity</Badge>}
+                                                        </span>
+                                                        <span className="shrink-0 text-xs text-ink-subtle">
                                                             {new Date(p.admissionDateTime || p.admissionDate || p.createdAt).toLocaleDateString()}
                                                         </span>
-                                                    </div>
+                                                    </li>
                                                 ))}
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
+                                            </ul>
+                                        )}
+                                    </>
+                                )}
+                            </Card>
                         );
                     })}
                 </div>
@@ -651,70 +522,35 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
             {/* Historical Trend View */}
             {timeRange !== 'current' && historicalData.length > 0 && (
                 <div className="space-y-4">
-                    {/* State-of-the-Art Overflow Chart */}
-                    <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-2xl shadow-2xl border border-slate-700 p-4 md:p-6 overflow-hidden relative">
-                        {/* Animated Background Glow for Overflow */}
-                        {overflowEvents.length > 0 && (
-                            <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/20 rounded-full blur-3xl animate-pulse" />
-                        )}
-
-                        <div className="relative">
-                            <div className="flex items-center justify-between mb-6">
-                                <div>
-                                    <h3 className="text-xl font-bold text-white flex items-center gap-3">
-                                        <span className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center">
-                                            <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                                            </svg>
-                                        </span>
-                                        Bed Occupancy & Overflow Analysis
+                    <Card padding="lg">
+                        <div>
+                            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                    <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
+                                        <TrendingUp className="h-5 w-5 text-primary-700" aria-hidden="true" />
+                                        Occupancy over time
                                     </h3>
-                                    <p className="text-slate-400 text-sm mt-1">
-                                        Red zones indicate capacity overflow • Dashed lines show max capacity
-                                    </p>
+                                    <p className="mt-0.5 text-sm text-ink-muted">Dashed lines show each unit's bed capacity. Red bars mark days over capacity.</p>
                                 </div>
                                 {overflowEvents.length > 0 && (
-                                    <div className="flex items-center gap-2 px-4 py-2 bg-red-500/20 border border-red-500/50 rounded-xl">
-                                        <span className="w-3 h-3 bg-red-500 rounded-full animate-pulse"></span>
-                                        <span className="text-red-400 font-bold text-sm">{overflowEvents.length} Overflow Events</span>
-                                    </div>
+                                    <Badge tone="critical" size="md" dot>{overflowEvents.length} day{overflowEvents.length === 1 ? '' : 's'} over capacity</Badge>
                                 )}
                             </div>
 
-                            {/* Legend with Overflow Indicator */}
-                            <div className="flex flex-wrap gap-4 mb-4">
+                            <div className="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-muted">
                                 {(nicuView !== 'Outborn') && (
-                                    <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/20 rounded-lg border border-emerald-500/30">
-                                        <div className="w-3 h-3 rounded-full bg-emerald-500"></div>
-                                        <span className="text-emerald-400 text-xs font-medium">NICU Inborn</span>
-                                        <span className="text-slate-500 text-xs">Cap: {TOTAL_NICU_INBORN_BEDS}</span>
-                                    </div>
+                                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />NICU Inborn · {TOTAL_NICU_INBORN_BEDS} beds</span>
                                 )}
                                 {(nicuView !== 'Inborn') && (
-                                    <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-500/20 rounded-lg border border-amber-500/30">
-                                        <div className="w-3 h-3 rounded-full bg-amber-500"></div>
-                                        <span className="text-amber-400 text-xs font-medium">NICU Outborn</span>
-                                        <span className="text-slate-500 text-xs">Cap: {TOTAL_NICU_OUTBORN_BEDS}</span>
-                                    </div>
+                                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" />NICU Outborn · {TOTAL_NICU_OUTBORN_BEDS} beds</span>
                                 )}
                                 {(!availableUnits || availableUnits.includes(Unit.PICU)) && (
-                                    <div className="flex items-center gap-2 px-3 py-1.5 bg-violet-500/20 rounded-lg border border-violet-500/30">
-                                        <div className="w-3 h-3 rounded-full bg-violet-500"></div>
-                                        <span className="text-violet-400 text-xs font-medium">PICU</span>
-                                        <span className="text-slate-500 text-xs">Cap: {TOTAL_PICU_BEDS}</span>
-                                    </div>
+                                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-violet-500" />PICU · {TOTAL_PICU_BEDS} beds</span>
                                 )}
                                 {(!availableUnits || availableUnits.includes(Unit.SNCU)) && (
-                                    <div className="flex items-center gap-2 px-3 py-1.5 bg-sky-500/20 rounded-lg border border-sky-500/30">
-                                        <div className="w-3 h-3 rounded-full bg-sky-500"></div>
-                                        <span className="text-sky-400 text-xs font-medium">SNCU</span>
-                                        <span className="text-slate-500 text-xs">Cap: {TOTAL_SNCU_BEDS}</span>
-                                    </div>
+                                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-sky-500" />SNCU · {TOTAL_SNCU_BEDS} beds</span>
                                 )}
-                                <div className="flex items-center gap-2 px-3 py-1.5 bg-red-500/20 rounded-lg border border-red-500/30">
-                                    <div className="w-3 h-3 rounded-full bg-red-500 animate-pulse"></div>
-                                    <span className="text-red-400 text-xs font-bold">OVERFLOW ZONE</span>
-                                </div>
+                                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-critical-600" />Over capacity</span>
                             </div>
 
                             <div className="h-[350px] md:h-[450px]">
@@ -754,20 +590,20 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                             </filter>
                                         </defs>
 
-                                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.5} />
+                                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                                         <XAxis
                                             dataKey="date"
-                                            stroke="#64748b"
-                                            tick={{ fontSize: 9, fill: '#94a3b8' }}
+                                            stroke="#94a3b8"
+                                            tick={{ fontSize: 10, fill: '#64748b' }}
                                             angle={-45}
                                             textAnchor="end"
                                             height={70}
-                                            axisLine={{ stroke: '#475569' }}
+                                            axisLine={{ stroke: '#cbd5e1' }}
                                         />
                                         <YAxis
-                                            stroke="#64748b"
-                                            tick={{ fontSize: 11, fill: '#94a3b8' }}
-                                            axisLine={{ stroke: '#475569' }}
+                                            stroke="#94a3b8"
+                                            tick={{ fontSize: 11, fill: '#64748b' }}
+                                            axisLine={{ stroke: '#cbd5e1' }}
                                             domain={[0, 'auto']}
                                         />
                                         <Tooltip
@@ -777,34 +613,32 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                                         p.name?.includes('Overflow') && p.value > 0
                                                     );
                                                     return (
-                                                        <div className={`p-4 rounded-xl shadow-2xl border ${hasOverflow ? 'bg-red-900/95 border-red-500' : 'bg-slate-900/95 border-slate-600'}`}>
-                                                            <p className="font-bold text-white mb-2 text-sm">{label}</p>
+                                                        <div className={`rounded-lg border bg-white p-3 shadow-lg ${hasOverflow ? 'border-critical-300' : 'border-line'}`}>
+                                                            <p className="mb-2 text-sm font-semibold text-ink">{label}</p>
                                                             <div className="space-y-1">
                                                                 {payload.filter((p: any) => !p.name?.includes('Capacity') && !p.name?.includes('Overflow')).map((entry: any, idx: number) => (
                                                                     <div key={idx} className="flex items-center justify-between gap-4">
                                                                         <span className="flex items-center gap-2">
                                                                             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }}></span>
-                                                                            <span className="text-slate-300 text-xs">{entry.name}</span>
+                                                                            <span className="text-xs text-ink-muted">{entry.name}</span>
                                                                         </span>
-                                                                        <span className="font-bold text-white text-xs">{entry.value}</span>
+                                                                        <span className="text-xs font-semibold tabular-nums text-ink">{entry.value}</span>
                                                                     </div>
                                                                 ))}
                                                                 {payload.filter((p: any) => p.name?.includes('Overflow') && p.value > 0).map((entry: any, idx: number) => (
-                                                                    <div key={`of-${idx}`} className="flex items-center justify-between gap-4 pt-1 mt-1 border-t border-red-500/50">
+                                                                    <div key={`of-${idx}`} className="mt-1 flex items-center justify-between gap-4 border-t border-critical-100 pt-1">
                                                                         <span className="flex items-center gap-2">
-                                                                            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
-                                                                            <span className="text-red-300 text-xs font-bold">{entry.name}</span>
+                                                                            <span className="h-2 w-2 rounded-full bg-critical-600"></span>
+                                                                            <span className="text-xs font-semibold text-critical-700">{entry.name}</span>
                                                                         </span>
-                                                                        <span className="font-black text-red-400 text-sm">+{entry.value}</span>
+                                                                        <span className="text-sm font-semibold tabular-nums text-critical-700">+{entry.value}</span>
                                                                     </div>
                                                                 ))}
                                                             </div>
                                                             {hasOverflow && (
-                                                                <div className="mt-2 pt-2 border-t border-red-500/30">
-                                                                    <p className="text-red-400 text-xs font-bold flex items-center gap-1">
-                                                                        <span className="animate-pulse">⚠️</span> CAPACITY EXCEEDED
-                                                                    </p>
-                                                                </div>
+                                                                <p className="mt-2 flex items-center gap-1 border-t border-critical-100 pt-2 text-xs font-semibold text-critical-700">
+                                                                    <AlertTriangle className="h-3.5 w-3.5" /> Over capacity
+                                                                </p>
                                                             )}
                                                         </div>
                                                     );
@@ -913,7 +747,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                                 dataKey="Inborn Overflow"
                                                 fill="url(#overflowGrad)"
                                                 radius={[4, 4, 0, 0]}
-                                                name="🔴 Inborn Overflow"
+                                                name="Inborn Overflow"
                                             >
                                                 {historicalData.map((entry, index) => (
                                                     <Cell
@@ -929,7 +763,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                                 dataKey="Outborn Overflow"
                                                 fill="url(#overflowGrad)"
                                                 radius={[4, 4, 0, 0]}
-                                                name="🔴 Outborn Overflow"
+                                                name="Outborn Overflow"
                                             >
                                                 {historicalData.map((entry, index) => (
                                                     <Cell
@@ -945,7 +779,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                                 dataKey="PICU Overflow"
                                                 fill="url(#overflowGrad)"
                                                 radius={[4, 4, 0, 0]}
-                                                name="🔴 PICU Overflow"
+                                                name="PICU Overflow"
                                             >
                                                 {historicalData.map((entry, index) => (
                                                     <Cell
@@ -961,7 +795,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                                 dataKey="SNCU Overflow"
                                                 fill="url(#overflowGrad)"
                                                 radius={[4, 4, 0, 0]}
-                                                name="🔴 SNCU Overflow"
+                                                name="SNCU Overflow"
                                             >
                                                 {historicalData.map((entry, index) => (
                                                     <Cell
@@ -978,7 +812,7 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
 
                             {/* Overflow Summary Cards */}
                             {overflowEvents.length > 0 && (
-                                <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
                                     {['NICU Inborn', 'NICU Outborn', 'PICU', 'SNCU'].map((unit) => {
                                         const unitEvents = overflowEvents.filter(e => e.unit === unit);
                                         const maxOverflow = unitEvents.length > 0 ? Math.max(...unitEvents.map(e => e.overflow)) : 0;
@@ -987,16 +821,16 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                         if (totalDays === 0) return null;
 
                                         return (
-                                            <div key={unit} className="bg-red-500/10 border border-red-500/30 rounded-xl p-3">
-                                                <p className="text-red-400 text-xs font-bold">{unit}</p>
-                                                <div className="flex items-end justify-between mt-1">
+                                            <div key={unit} className="rounded-lg border border-critical-200 bg-critical-50 p-3">
+                                                <p className="text-xs font-semibold text-critical-800">{unit}</p>
+                                                <div className="mt-1 flex items-end justify-between">
                                                     <div>
-                                                        <p className="text-2xl font-black text-white">{totalDays}</p>
-                                                        <p className="text-[10px] text-slate-400">overflow days</p>
+                                                        <p className="text-2xl font-semibold tabular-nums text-ink">{totalDays}</p>
+                                                        <p className="text-xs text-ink-muted">days over</p>
                                                     </div>
                                                     <div className="text-right">
-                                                        <p className="text-lg font-bold text-red-400">+{maxOverflow}</p>
-                                                        <p className="text-[10px] text-slate-400">max over</p>
+                                                        <p className="text-lg font-semibold tabular-nums text-critical-700">+{maxOverflow}</p>
+                                                        <p className="text-xs text-ink-muted">most over</p>
                                                     </div>
                                                 </div>
                                             </div>
@@ -1005,84 +839,66 @@ const BedOccupancy: React.FC<BedOccupancyProps> = ({ patients, bedCapacity, avai
                                 </div>
                             )}
                         </div>
-                    </div>
+                    </Card>
 
                     {/* Overflow Events Timeline */}
                     {overflowEvents.length > 0 && (
-                        <div className="bg-gradient-to-br from-red-50 to-orange-50 rounded-2xl border-2 border-red-200 p-4 md:p-6">
-                            <h3 className="text-lg font-bold text-red-800 mb-4 flex items-center gap-2">
-                                <span className="w-8 h-8 bg-red-500 rounded-lg flex items-center justify-center">
-                                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                    </svg>
-                                </span>
-                                Overflow History ({overflowEvents.length} events)
-                            </h3>
-                            <p className="text-sm text-red-600 mb-4">
-                                Showing all days when bed capacity was exceeded in the selected period
-                            </p>
-                            <div className="space-y-3">
+                        <Card padding="none">
+                            <div className="border-b border-line px-5 py-4">
+                                <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
+                                    <AlertTriangle className="h-5 w-5 text-critical-600" aria-hidden="true" />
+                                    Days over capacity
+                                </h3>
+                                <p className="mt-0.5 text-sm text-ink-muted">Every day in this period when a unit had more patients than beds.</p>
+                            </div>
+                            <ul className="divide-y divide-line">
                                 {overflowEvents.map((event, index) => {
                                     const hoursAgo = Math.round((new Date().getTime() - event.date.getTime()) / (1000 * 60 * 60));
                                     const daysAgo = Math.floor(hoursAgo / 24);
                                     const timeAgoText = daysAgo > 0 ? `${daysAgo}d ago` : hoursAgo > 0 ? `${hoursAgo}h ago` : 'Now';
 
                                     return (
-                                        <div
-                                            key={index}
-                                            className={`flex items-center gap-4 p-3 rounded-xl border shadow-sm ${
-                                                event.isOngoing ? 'bg-red-100 border-red-300' : 'bg-white border-red-200'
-                                            }`}
-                                        >
-                                            <div className="flex-shrink-0 w-14 h-14 bg-red-100 rounded-xl flex flex-col items-center justify-center">
-                                                <span className="text-2xl font-black text-red-600">+{event.overflow}</span>
-                                                <span className="text-[9px] text-red-500 font-semibold">OVER</span>
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="flex items-center gap-2">
-                                                    <p className="font-bold text-slate-800">{event.unit}</p>
-                                                    {event.isOngoing && (
-                                                        <span className="px-2 py-0.5 bg-red-500 text-white text-xs font-bold rounded-full animate-pulse">
-                                                            ONGOING
-                                                        </span>
-                                                    )}
+                                        <li key={index} className={cn('flex items-center gap-3 px-5 py-3', event.isOngoing && 'bg-critical-50/60')}>
+                                            <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg bg-critical-50 text-critical-700">
+                                                <span className="text-base font-semibold leading-none tabular-nums">+{event.overflow}</span>
+                                                <span className="mt-0.5 text-[10px] font-medium">over</span>
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <p className="text-sm font-semibold text-ink">{event.unit}</p>
+                                                    {event.isOngoing && <Badge tone="critical" dot>Still over</Badge>}
                                                 </div>
-                                                <p className="text-sm text-slate-500">
-                                                    <span className="font-semibold text-red-600">{event.totalPatients}</span> patients in <span className="font-semibold">{event.capacity}</span> bed unit
+                                                <p className="text-sm text-ink-muted">
+                                                    {event.totalPatients} patients, {event.capacity} beds
                                                 </p>
                                             </div>
-                                            <div className="flex-shrink-0 text-right">
-                                                <p className="text-sm font-bold text-slate-800">
+                                            <div className="shrink-0 text-right">
+                                                <p className="text-sm font-medium text-ink">
                                                     {event.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                                                 </p>
-                                                <p className="text-xs text-slate-500">
-                                                    {event.date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                                                </p>
-                                                <p className="text-xs text-red-500 font-semibold">
-                                                    {timeAgoText}
-                                                </p>
+                                                <p className="text-xs text-ink-subtle">{timeAgoText}</p>
                                             </div>
-                                        </div>
+                                        </li>
                                     );
                                 })}
-                            </div>
-                        </div>
+                            </ul>
+                        </Card>
                     )}
 
                     {overflowEvents.length === 0 && (
-                        <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-2xl border-2 border-green-200 p-6 text-center">
-                            <div className="w-16 h-16 bg-green-500 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                                <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                </svg>
+                        <Card className="flex items-center gap-3">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-50 text-success-700">
+                                <BedDouble className="h-5 w-5" />
+                            </span>
+                            <div>
+                                <p className="text-sm font-semibold text-ink">No days over capacity</p>
+                                <p className="text-sm text-ink-muted">Every unit stayed within its beds during this period.</p>
                             </div>
-                            <h3 className="text-lg font-bold text-green-800">No Overflow Events</h3>
-                            <p className="text-sm text-green-600 mt-1">All units stayed within capacity during this period</p>
-                        </div>
+                        </Card>
                     )}
                 </div>
             )}
-        </div>
+        </section>
     );
 };
 

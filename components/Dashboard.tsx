@@ -35,7 +35,9 @@ import { getFormattedAge } from '../utils/ageCalculator';
 import { IconHome, IconChartBar, IconUsers, IconSettings, IconUserPlus } from '@tabler/icons-react';
 import { useChatContext } from '../contexts/ChatContext';
 import AddPatientChoiceModal from './AddPatientChoiceModal';
-import AddPatientFAB from './AddPatientFAB';
+import { Activity, ArrowDownToLine, BarChart3, BedDouble, BellOff, BellRing, CheckCircle2, ChevronRight, UserPlus } from 'lucide-react';
+import { Button, Card, EmptyState, SegmentedControl, StatTile, StatusPill } from './ui';
+import { initialsOf } from './shell/AppShell';
 import ObservationPatientForm from './ObservationPatientForm';
 import { ObservationPatient, ObservationOutcome } from '../types';
 
@@ -88,6 +90,28 @@ const convertPatientDates = (data: any): any => {
   };
 };
 
+/** Commands the app shell (sidebar / bottom bar) sends to the dashboard. */
+export type DashboardShellCommand = { type: 'reset' | 'add' | 'handoff' | 'mortality'; nonce: number };
+
+export const UNIT_SHORT: Record<string, string> = {
+  [Unit.NICU]: 'NICU',
+  [Unit.PICU]: 'PICU',
+  [Unit.SNCU]: 'SNCU',
+  [Unit.HDU]: 'HDU',
+  [Unit.GENERAL_WARD]: 'Ward',
+};
+
+const PERIOD_TEXT: Record<string, string> = {
+  Today: 'today',
+  Yesterday: 'yesterday',
+  'This Week': 'this week',
+  'Last Week': 'last week',
+  'This Month': 'this month',
+  'Last Month': 'last month',
+  'All Time': 'all time',
+  Custom: 'in range',
+};
+
 interface DashboardProps {
   userRole: UserRole;
   institutionId?: string; // SuperAdmin doesn't have institutionId
@@ -110,6 +134,13 @@ interface DashboardProps {
   doctors?: string[]; // List of doctors for dropdown selection
   onUnitChange?: (unit: Unit) => void; // Callback when unit changes
   onFacilitiesLoaded?: (facilities: Unit[]) => void; // Callback when facilities are loaded
+  /** App-shell navigation: add patient, handoff, mortality review, or reset sub-views. */
+  shellCommand?: DashboardShellCommand | null;
+  onShellCommandHandled?: () => void;
+  /** Reports pending referral count up to the shell badge. */
+  onUnreadReferralsChange?: (count: number) => void;
+  /** Reports which full-page sub-view is open so the shell can highlight it. */
+  onSubViewChange?: (view: 'mortality' | 'patient' | null) => void;
 }
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042'];
@@ -135,7 +166,11 @@ const Dashboard: React.FC<DashboardProps> = ({
   triggerQuickActions,
   doctors = [],
   onUnitChange,
-  onFacilitiesLoaded
+  onFacilitiesLoaded,
+  shellCommand,
+  onShellCommandHandled,
+  onUnreadReferralsChange,
+  onSubViewChange,
 }) => {
   // Map props to internal names to avoid refactoring everything
   const showPatientDetailsPage = showPatientList;
@@ -414,6 +449,25 @@ const Dashboard: React.FC<DashboardProps> = ({
     }
   }, [triggerQuickActions]);
 
+  // Commands from the app shell (sidebar / bottom bar). Every command first
+  // closes any open sub-view so the destination is never hidden behind one.
+  useEffect(() => {
+    if (!shellCommand) return;
+    setShowPatientViewPage(false);
+    setPatientToView(null);
+    setShowDeathsAnalysis(false);
+    if (shellCommand.type === 'add') setShowAddPatientChoice(true);
+    if (shellCommand.type === 'handoff') setShowSmartHandoff(true);
+    if (shellCommand.type === 'mortality') setShowDeathsAnalysis(true);
+    onShellCommandHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shellCommand?.nonce]);
+
+  useEffect(() => {
+    onSubViewChange?.(showDeathsAnalysis ? 'mortality' : showPatientViewPage ? 'patient' : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showDeathsAnalysis, showPatientViewPage]);
+
   // Load patients and bed capacity from Firestore with real-time updates
   useEffect(() => {
     if (!institutionId) {
@@ -638,6 +692,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const hasNewReferral = snapshot.docChanges().some((change) => change.type === 'added');
       setUnreadReferrals(snapshot.size);
+      onUnreadReferralsChange?.(snapshot.size);
 
       // Do not sound on the initial snapshot after login. Sound only for a
       // referral that arrives after the dashboard is already open.
@@ -1171,6 +1226,39 @@ const Dashboard: React.FC<DashboardProps> = ({
 
 
 
+  // Add-patient choice and observation form: rendered on the home view AND
+  // over the patient registry, so "Add" in the app shell works from both.
+  const addPatientModals = (
+    <>
+      <AddPatientChoiceModal
+        isOpen={showAddPatientChoice}
+        onClose={() => setShowAddPatientChoice(false)}
+        onSelectAdmission={() => {
+          setShowAddPatientChoice(false);
+          if (onShowAddPatient) {
+            onShowAddPatient(null, selectedUnit);
+          }
+        }}
+        onSelectObservation={() => {
+          setShowAddPatientChoice(false);
+          setShowObservationForm(true);
+        }}
+        selectedUnit={selectedUnit}
+      />
+      {showObservationForm && (
+        <ObservationPatientForm
+          onClose={() => setShowObservationForm(false)}
+          onSuccess={() => {
+            handleRefresh();
+          }}
+          selectedUnit={selectedUnit}
+          institutionId={institutionId || ''}
+          userEmail={userEmail || ''}
+        />
+      )}
+    </>
+  );
+
   // Desktop Deaths Analysis Page
   if (showDeathsAnalysis) {
     return (
@@ -1223,6 +1311,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   if (showPatientDetailsPage) {
     return (
+      <>
       <PatientDetailsPage
         patients={patients}
         selectedUnit={selectedUnit}
@@ -1301,6 +1390,8 @@ const Dashboard: React.FC<DashboardProps> = ({
         }}
         doctors={doctors}
       />
+      {addPatientModals}
+      </>
     );
   }
 
@@ -1309,506 +1400,263 @@ const Dashboard: React.FC<DashboardProps> = ({
     return <DashboardSkeleton />;
   }
 
+  const periodText = PERIOD_TEXT[dateFilter.period] || dateFilter.period.toLowerCase();
+  const hourNow = new Date().getHours();
+  const greeting = hourNow < 12 ? 'Good morning' : hourNow < 17 ? 'Good afternoon' : 'Good evening';
+  const todayText = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+  const isNeonatalUnit = selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU;
+  const inCareNow = unitPatients
+    .filter((p) => getCanonicalOutcome(p) === 'In Progress')
+    .sort((a, b) => new Date(b.admissionDateTime || b.admissionDate).getTime() - new Date(a.admissionDateTime || a.admissionDate).getTime());
+  const daysInUnit = (p: Patient) => {
+    const admitted = new Date(p.admissionDateTime || p.admissionDate).getTime();
+    if (Number.isNaN(admitted)) return null;
+    return Math.max(1, Math.ceil((Date.now() - admitted) / 86_400_000));
+  };
+  const openRegistry = (filter?: OutcomeFilter) => {
+    haptics.tap();
+    if (filter) setOutcomeFilter(filter);
+    setShowPatientDetailsPage(true);
+    window.history.pushState({ page: 'patientList' }, '', window.location.pathname);
+  };
+  const canClinicalTools = hasRole(UserRole.Admin) || hasRole(UserRole.Doctor);
+  const canAddPatients = userRole !== UserRole.Official && (
+    hasRole(UserRole.Doctor) || hasRole(UserRole.Nurse) || hasRole(UserRole.DataOperator) ||
+    hasRole(UserRole.Admin) || hasRole(UserRole.SuperAdmin) || hasRole(UserRole.DistrictAdmin)
+  );
+
+  const patientRow = (patient: Patient, meta?: React.ReactNode) => {
+    const day = daysInUnit(patient);
+    return (
+      <li key={patient.id}>
+        <button
+          type="button"
+          onClick={() => handleViewDetails(patient)}
+          className="flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-muted sm:px-5"
+        >
+          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-50 text-sm font-semibold text-primary-700">
+            {initialsOf(patient.name || '?')}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-semibold text-ink">{patient.name}</span>
+            <span className="block truncate text-sm text-ink-muted">
+              {getFormattedAge(patient.dateOfBirth, patient.age, patient.ageUnit)} · {patient.gender}
+              {patient.diagnosis ? <span className="hidden sm:inline"> · {patient.diagnosis}</span> : null}
+            </span>
+            {meta}
+          </span>
+          <span className="shrink-0 text-right">
+            {day !== null && <span className="block text-sm font-semibold tabular-nums text-ink">Day {day}</span>}
+            <span className="block text-xs text-ink-subtle">
+              {new Date(patient.admissionDateTime || patient.admissionDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+            </span>
+          </span>
+          <ChevronRight aria-hidden="true" className="hidden h-4 w-4 shrink-0 text-slate-400 sm:block" />
+        </button>
+      </li>
+    );
+  };
+
   return (
     <>
-      <div className="container mx-auto px-0 sm:px-6 py-2 sm:py-6 space-y-4 sm:space-y-6 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-6">
-        <div className="backdrop-blur-xl bg-white/95 px-4 sm:px-6 py-4 sm:py-5 border border-sky-100 shadow-[0_16px_48px_-12px_rgba(14,165,233,0.14)] rounded-2xl transition-all duration-200 mb-4">
-
-          {/* Clean Header */}
-          <div className="flex items-center justify-between gap-3 mb-4">
+      <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
+        {/* ── Page header: who / where / when ─────────────────────────── */}
+        <header className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                {selectedUnit} Dashboard
-              </h1>
-              <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm">
-                {institutionName || 'Healthcare Management'}
+              <p className="truncate text-sm text-ink-muted">
+                {userRole === UserRole.Official ? institutionName : `${greeting}${displayName ? `, ${displayName}` : ''}`}
+                <span className="hidden sm:inline"> · {todayText}</span>
               </p>
+              <h1 className="mt-0.5 text-2xl font-semibold text-ink">{UNIT_SHORT[selectedUnit] || selectedUnit} overview</h1>
             </div>
-            {/* The header already names the hospital on phones; the greeting would squeeze the title. */}
-            <div className="hidden sm:flex items-center gap-3">
-              {displayName && (
-                <div className="text-right">
-                <p className="text-xs text-slate-500 dark:text-slate-400">Welcome back,</p>
-                <p className="text-sm font-semibold text-slate-900 dark:text-white">{displayName}</p>
-                </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {canClinicalTools && (
+                <Button
+                  size="sm"
+                  variant={referralSoundEnabled ? 'subtle' : 'secondary'}
+                  onClick={toggleReferralSound}
+                  title="Play a short alarm when a new referral arrives"
+                  leadingIcon={referralSoundEnabled ? <BellRing className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+                  className="h-11 sm:h-10"
+                >
+                  <span className="sm:hidden">{referralSoundEnabled ? 'Alarm on' : 'Alarm off'}</span>
+                  <span className="hidden sm:inline">{referralSoundEnabled ? 'Referral alarm on' : 'Referral alarm off'}</span>
+                </Button>
               )}
+              {userRole === UserRole.Official && onShowAnalytics && (
+                <Button size="sm" variant="secondary" className="h-11 sm:h-10" leadingIcon={<BarChart3 className="h-4 w-4" />} onClick={onShowAnalytics}>
+                  Analytics
+                </Button>
+              )}
+              <DateFilter value={dateFilter} onChange={setDateFilter} />
             </div>
           </div>
 
-          {/* Row 1: Unit Selection & Date Display Badge (Mobile) */}
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-            <UnitSelection
-              selectedUnit={selectedUnit}
-              onSelectUnit={setSelectedUnit}
-              availableUnits={enabledFacilities}
-            />
-            {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && (
-              <>
-                <div className="h-5 w-px bg-slate-300 dark:bg-slate-600 hidden sm:block"></div>
-                <NicuViewSelection selectedView={nicuView} onSelectView={setNicuView} />
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {enabledFacilities.length > 1 && (
+              <SegmentedControl
+                ariaLabel="Unit"
+                value={selectedUnit}
+                onChange={(unit) => handleSelectUnit(unit as Unit)}
+                options={enabledFacilities.map((unit) => ({ value: unit, label: UNIT_SHORT[unit] || unit }))}
+              />
             )}
-            {/* Mobile Date Badge */}
-            <div className="flex sm:hidden items-center gap-1 bg-blue-500/20 text-blue-600 dark:text-blue-400 px-2 py-1 rounded-lg text-[10px] font-semibold">
-              <span>📅</span>
-              <span>
-                {dateFilter.period === 'Custom' && dateFilter.startDate && dateFilter.endDate
-                  ? `${new Date(dateFilter.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${new Date(dateFilter.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
-                  : dateFilter.period === 'Today'
-                    ? new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
-                    : dateFilter.period === 'This Week'
-                      ? 'This Week'
-                      : dateFilter.period === 'This Month'
-                        ? new Date().toLocaleDateString('en-US', { month: 'long' })
-                        : 'All Time'}
-              </span>
-            </div>
+            {isNeonatalUnit && (
+              <SegmentedControl
+                ariaLabel="Admission type"
+                value={nicuView}
+                onChange={(view) => setNicuView(view as 'All' | 'Inborn' | 'Outborn')}
+                options={[
+                  { value: 'Inborn', label: 'Inborn' },
+                  { value: 'Outborn', label: 'Outborn' },
+                  { value: 'All', label: 'All' },
+                ]}
+              />
+            )}
           </div>
+        </header>
 
-          {/* Row 2: Quick Actions - Hidden on mobile, visible on desktop */}
-          {/* Mobile: Info message to use "More" menu - Hidden for Officials */}
-          {userRole !== UserRole.Official && (
-            <div className="flex md:hidden items-center justify-center">
-              <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1.5 bg-slate-100 dark:bg-slate-700 px-3 py-1.5 rounded-lg">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>Tap ⚙️ More for all actions</span>
-              </div>
-            </div>
-          )}
-
-          {/* Desktop: Full action buttons grid - Hidden for Officials */}
-          {userRole !== UserRole.Official && (
-            <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-2">
-              {/* Admin Dashboard - Only show for Admin role users */}
-              {userRole === UserRole.Admin && setShowAdminPanel && (
-                <button
-                  onClick={() => {
-                    haptics.tap();
-                    setShowAdminPanel(true);
-                  }}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                  </svg>
-                  Admin
-                </button>
-              )}
-
-              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && onShowAIAnalysis && (
-                <button
-                  onClick={() => {
-                    haptics.tap();
-                    onShowAIAnalysis();
-                  }}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-sky-600 text-white rounded-lg hover:from-indigo-700 hover:to-sky-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-                >
-                  <IconChartBar size={18} />
-                  AI Analysis
-                </button>
-              )}
-
-              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && (
-                <button
-                  onClick={() => {
-                    haptics.tap();
-                    setShowDeathsAnalysis(true);
-                  }}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                  </svg>
-                  Mortality Analytics
-                </button>
-              )}
-
-              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && (
-                <button
-                  onClick={() => {
-                    haptics.tap();
-                    setShowSmartHandoff(true);
-                  }}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-sky-500 to-sky-600 text-white rounded-lg hover:from-sky-600 hover:to-sky-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                  </svg>
-                  Handoff
-                </button>
-              )}
-
-              {/* AI Reports - For Admin and Doctor roles */}
-              {(userRole === UserRole.Admin || userRole === UserRole.Doctor) && onShowAIReports && (
-                <button
-                  onClick={() => {
-                    haptics.tap();
-                    onShowAIReports();
-                  }}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-sky-500 to-cyan-600 text-white rounded-lg hover:from-sky-600 hover:to-cyan-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-                >
-                  <IconChartBar size={18} />
-                  Detailed report builder
-                </button>
-              )}
-
-              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && (
-              <button
-                onClick={toggleReferralSound}
-                title="Play a short alarm when a new referral arrives"
-                className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg transition-all duration-200 shadow-sm font-semibold text-sm ${referralSoundEnabled ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'}`}
-              >
-                <span aria-hidden="true">{referralSoundEnabled ? '🔔' : '🔕'}</span>
-                {referralSoundEnabled ? 'Referral alarm on' : 'Enable referral alarm'}
-              </button>
-              )}
-
-              {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && (
-              <button
-                onClick={() => {
-                  haptics.tap();
-                  if (onShowReferrals) {
-                    onShowReferrals();
-                  }
-                }}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-lg hover:from-orange-600 hover:to-orange-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm relative"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                Referrals
-                {unreadReferrals > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                    {unreadReferrals}
+        {/* ── Key numbers ─────────────────────────────────────────────── */}
+        <section aria-label="Key numbers" className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label="In care now"
+              value={stats.patientsInCare}
+              icon={<BedDouble className="h-4 w-4" />}
+              tone="primary"
+              emphasis
+              hint={stats.inObservation ? `${stats.inProgress} admitted · ${stats.inObservation} observation` : 'Admitted, not discharged'}
+              onClick={userRole !== UserRole.Official ? () => openRegistry('In Progress') : undefined}
+            />
+            <StatTile
+              label={`Admissions ${periodText}`}
+              value={stats.admissionsCount}
+              icon={<UserPlus className="h-4 w-4" />}
+              tone="neutral"
+              emphasis
+              hint={dateFilter.period === 'Today' ? 'Since shift start' : undefined}
+            />
+            <StatTile
+              label={`Discharged ${periodText}`}
+              value={stats.discharged}
+              icon={<CheckCircle2 className="h-4 w-4" />}
+              tone="success"
+              emphasis
+            />
+            <StatTile
+              label="Mortality"
+              value={stats.mortalityRate}
+              icon={<Activity className="h-4 w-4" />}
+              tone={stats.deceased > 0 ? 'critical' : 'neutral'}
+              emphasis
+              hint={`${stats.deceased} of ${stats.total} patient${stats.total === 1 ? '' : 's'} ${periodText}`}
+            />
+          </div>
+          <Card padding="none" className="grid grid-cols-3 divide-x divide-line overflow-hidden">
+            {[
+              { label: 'Referred out', value: stats.referred, dot: 'bg-warning-500' },
+              { label: 'Step down', value: stats.stepDown, dot: 'bg-teal-500', onClick: userRole !== UserRole.Official ? () => openRegistry('Step Down') : undefined },
+              { label: 'Observation', value: activeObservationPatients.length, dot: 'bg-warning-500' },
+            ].map((item) => {
+              const content = (
+                <>
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted sm:text-sm">
+                    <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`} />
+                    <span className="min-w-0">{item.label}</span>
                   </span>
-                )}
-              </button>
+                  <span className="mt-1 block text-xl font-semibold tabular-nums text-ink">{item.value}</span>
+                </>
+              );
+              return item.onClick ? (
+                <button key={item.label} type="button" onClick={item.onClick} className="min-w-0 px-3 py-3 text-left transition-colors hover:bg-primary-50/40 sm:px-4">
+                  {content}
+                </button>
+              ) : (
+                <div key={item.label} className="min-w-0 px-3 py-3 sm:px-4">{content}</div>
+              );
+            })}
+          </Card>
+        </section>
+
+        {/* ── Patients ────────────────────────────────────────────────── */}
+        {userRole !== UserRole.Official && (
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <Card padding="none" as="section" aria-labelledby="in-care-heading">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  <h2 id="in-care-heading" className="text-base font-semibold text-ink">In care now</h2>
+                  <p className="truncate text-sm text-ink-muted">Newest admissions first · {UNIT_SHORT[selectedUnit] || selectedUnit}</p>
+                </div>
+                <Button variant="ghost" size="sm" trailingIcon={<ChevronRight className="h-4 w-4" />} onClick={() => openRegistry()}>
+                  All patients
+                </Button>
+              </div>
+              {inCareNow.length === 0 ? (
+                <EmptyState
+                  icon={<BedDouble className="h-6 w-6" />}
+                  title="No patients in care"
+                  description={`No active admissions in ${UNIT_SHORT[selectedUnit] || selectedUnit} for this view.`}
+                  action={canAddPatients ? (
+                    <Button size="sm" leadingIcon={<UserPlus className="h-4 w-4" />} onClick={() => setShowAddPatientChoice(true)}>Add patient</Button>
+                  ) : undefined}
+                />
+              ) : (
+                <>
+                  <ul className="divide-y divide-line">{inCareNow.slice(0, 6).map((p) => patientRow(p))}</ul>
+                  {inCareNow.length > 6 && (
+                    <button type="button" onClick={() => openRegistry('In Progress')} className="flex h-11 w-full items-center justify-center gap-1 border-t border-line text-sm font-semibold text-primary-700 hover:bg-primary-50/50">
+                      View {inCareNow.length - 6} more <ChevronRight className="h-4 w-4" />
+                    </button>
+                  )}
+                </>
               )}
+            </Card>
 
-              <button
-                onClick={() => {
-                  haptics.tap();
-                  setShowPatientDetailsPage(true);
-                  window.history.pushState({ page: 'patientList' }, '', window.location.pathname);
-                }}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-slate-600 to-slate-700 text-white rounded-lg hover:from-slate-700 hover:to-slate-800 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                </svg>
-                All Patients
-              </button>
-
-              <button
-                onClick={() => {
-                  haptics.tap();
-                  setShowAddPatientChoice(true);
-                }}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 text-white rounded-lg hover:from-emerald-600 hover:to-emerald-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                </svg>
-                Add Patient
-              </button>
-
-              <button
-                onClick={() => {
-                  haptics.tap();
-                  setShowQuickActions(true);
-                }}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-lg hover:from-cyan-600 hover:to-cyan-700 transition-all duration-200 shadow-lg hover:shadow-xl font-semibold text-sm"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                </svg>
-                Filters & Settings
-              </button>
-            </div>
-          )}
-
-	          {/* Row 3: Date Filter */}
-	          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-2 border-t border-slate-200 dark:border-slate-700">
-	            <DateFilter value={dateFilter} onChange={setDateFilter} />
-	          </div>
-
-        </div>
-
-        {/* Key Metrics Cards - Clean Medical Grade Design */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-          {/* Active Patients - Primary Metric */}
-          <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl p-4 text-white shadow-lg shadow-blue-500/25">
-            <div className="flex items-center justify-between mb-2">
-              <BedIcon className="w-6 h-6 opacity-80" />
-              <span className="text-xs font-medium bg-white/20 px-2 py-0.5 rounded-full">Active</span>
-            </div>
-            <p className="text-3xl font-bold">{stats.patientsInCare}</p>
-            <p className="text-xs text-blue-100 mt-1">Active Patients</p>
+            {/* Babies stepped down to the postnatal ward / mother side: not in
+                the active count, but kept visible so staff can follow them. */}
+            {stepDownPatients.length > 0 ? (
+              <Card padding="none" as="section" aria-labelledby="step-down-heading">
+                <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+                  <div className="min-w-0">
+                    <h2 id="step-down-heading" className="flex items-center gap-2 text-base font-semibold text-ink">
+                      Step down
+                      <span className="rounded-full bg-teal-50 px-2 text-sm font-semibold tabular-nums text-teal-800 ring-1 ring-inset ring-teal-200">{stepDownPatients.length}</span>
+                    </h2>
+                    <p className="truncate text-sm text-ink-muted">Moved to postnatal ward / mother side · not using beds</p>
+                  </div>
+                  <Button variant="ghost" size="sm" trailingIcon={<ChevronRight className="h-4 w-4" />} onClick={() => openRegistry('Step Down')}>
+                    View all
+                  </Button>
+                </div>
+                <ul className="divide-y divide-line">
+                  {stepDownPatients.slice(0, 5).map((patient) =>
+                    patientRow(
+                      patient,
+                      patient.stepDownLocation || patient.stepDownDate ? (
+                        <span className="mt-0.5 block truncate text-xs font-medium text-teal-700">
+                          {patient.stepDownLocation ? `→ ${patient.stepDownLocation}` : 'Stepped down'}
+                          {patient.stepDownDate ? ` · ${new Date(patient.stepDownDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}
+                        </span>
+                      ) : undefined,
+                    ),
+                  )}
+                </ul>
+              </Card>
+            ) : (
+              <Card padding="none" as="section" className="hidden xl:block">
+                <div className="border-b border-line px-5 py-3">
+                  <h2 className="text-base font-semibold text-ink">Step down</h2>
+                  <p className="text-sm text-ink-muted">Babies moved to postnatal ward / mother side</p>
+                </div>
+                <EmptyState icon={<ArrowDownToLine className="h-6 w-6" />} title="No step-down babies" description="Babies you step down appear here until final discharge." />
+              </Card>
+            )}
           </div>
-
-          {/* New Admissions - Shows based on selected date filter */}
-          <div className="bg-gradient-to-br from-sky-500 to-sky-600 rounded-2xl p-4 text-white shadow-lg shadow-sky-500/25">
-            <div className="flex items-center justify-between mb-2">
-              <PlusIcon className="w-6 h-6 opacity-80" />
-              <span className="text-xs font-medium bg-white/20 px-2 py-0.5 rounded-full">
-                {dateFilter.period === 'Today' ? 'Today' :
-                 dateFilter.period === 'Yesterday' ? 'Yesterday' :
-                 dateFilter.period === 'This Week' ? 'This Week' :
-                 dateFilter.period === 'Last Week' ? 'Last Week' :
-                 dateFilter.period === 'This Month' ? 'This Month' :
-                 dateFilter.period === 'Last Month' ? 'Last Month' :
-                 dateFilter.period === 'Custom' ? 'Custom' :
-                 dateFilter.period === 'All Time' ? 'All Time' : dateFilter.period}
-              </span>
-            </div>
-            <p className="text-3xl font-bold">{stats.admissionsCount}</p>
-            <p className="text-xs text-sky-100 mt-1">New Admissions</p>
-          </div>
-
-          {/* Discharged */}
-          <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-2xl p-4 text-white shadow-lg shadow-emerald-500/25">
-            <div className="flex items-center justify-between mb-2">
-              <ArrowRightOnRectangleIcon className="w-6 h-6 opacity-80" />
-              <span className="text-xs font-medium bg-white/20 px-2 py-0.5 rounded-full">Outcomes</span>
-            </div>
-            <p className="text-3xl font-bold">{stats.discharged}</p>
-            <p className="text-xs text-emerald-100 mt-1">Discharged</p>
-          </div>
-
-          {/* Mortality Rate */}
-          <div className="bg-gradient-to-br from-slate-600 to-slate-700 rounded-2xl p-4 text-white shadow-lg shadow-slate-600/25">
-            <div className="flex items-center justify-between mb-2">
-              <ChartBarIcon className="w-6 h-6 opacity-80" />
-              <span className="text-xs font-medium bg-white/20 px-2 py-0.5 rounded-full">Rate</span>
-            </div>
-            <p className="text-3xl font-bold">{stats.mortalityRate}</p>
-            <p className="text-xs text-slate-300 mt-1">Mortality Rate</p>
-          </div>
-        </div>
-
-        {/* Secondary Stats Row - More subtle */}
-        <div className="grid grid-cols-3 gap-2 px-1">
-          <div className="text-center py-2 px-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
-            <p className="text-lg font-bold text-amber-600">{stats.referred}</p>
-            <p className="text-[10px] text-slate-500">Referred</p>
-          </div>
-          <button
-            className="text-center py-2 px-3 bg-white dark:bg-slate-800 rounded-xl border border-sky-200 dark:border-sky-700 hover:bg-sky-50 dark:hover:bg-sky-900/20 transition-colors w-full"
-            onClick={() => {
-              haptics.tap();
-              setOutcomeFilter('Step Down');
-              setShowPatientDetailsPage(true);
-              window.history.pushState({ page: 'patientList' }, '', window.location.pathname);
-            }}
-          >
-            <p className="text-lg font-bold text-sky-600">{stats.stepDown}</p>
-            <p className="text-[10px] text-slate-500">Step Down</p>
-          </button>
-          <div className="text-center py-2 px-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
-            <p className="text-lg font-bold text-purple-600">{activeObservationPatients.length}</p>
-            <p className="text-[10px] text-slate-500">Observation</p>
-          </div>
-        </div>
-
-        {/* Analytics Card - Prominent access to analytics dashboard */}
-        {onShowAnalytics && (
-          <button
-            onClick={() => {
-              haptics.tap();
-              onShowAnalytics();
-            }}
-            className="w-full bg-gradient-to-r from-sky-500 to-cyan-600 rounded-2xl p-4 text-white shadow-lg shadow-sky-500/25 flex items-center justify-between hover:from-sky-600 hover:to-cyan-700 transition-all"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center">
-                <ChartBarIcon className="w-6 h-6" />
-              </div>
-              <div className="text-left">
-                <p className="font-bold text-lg">Analytics Dashboard</p>
-                <p className="text-sm text-sky-100">Trends, mortality & quality reports</p>
-              </div>
-            </div>
-            <svg className="w-6 h-6 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
         )}
 
-        {/* Bed Occupancy - Keep this as it's useful for quick overview */}
+        {/* ── Beds ────────────────────────────────────────────────────── */}
         <BedOccupancy patients={unitPatients} bedCapacity={bedCapacity} availableUnits={enabledFacilities} observationPatients={activeObservationPatients} nicuView={nicuView} />
-
-        {/* Active Patients Quick View - Hidden for Officials */}
-        {userRole !== UserRole.Official && stats.inProgress > 0 && (
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 p-4 md:p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-                Active Patients
-              </h3>
-              <button
-                onClick={() => {
-                  haptics.tap();
-                  setShowPatientDetailsPage(true);
-                  window.history.pushState({ page: 'patientList' }, '', window.location.pathname);
-                }}
-                className="text-blue-600 dark:text-blue-400 text-sm font-medium hover:underline flex items-center gap-1"
-              >
-                View All
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-
-            {/* Active patients list - show first 5 */}
-            <div className="space-y-2">
-              {unitPatients
-                .filter(p => getCanonicalOutcome(p) === 'In Progress')
-                .slice(0, 5)
-                .map((patient) => (
-                  <div
-                    key={patient.id}
-                    onClick={() => handleViewDetails(patient)}
-                    className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-700/50 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-sky-600 flex items-center justify-center text-white font-bold text-sm">
-                        {patient.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="font-medium text-slate-900 dark:text-white">{patient.name}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {getFormattedAge(patient.dateOfBirth, patient.age, patient.ageUnit)} | {patient.gender}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Admitted {new Date(patient.admissionDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-
-              {stats.inProgress > 5 && (
-                <div className="text-center py-2">
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    +{stats.inProgress - 5} more patients
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── Step Down Panel ─────────────────────────────────────────────── */}
-        {/* Shows babies who are currently stepped down to postnatal/mother-side.
-            NOT counted in active patients. Stays visible so staff can track
-            the baby even days after the hand-over. */}
-        {userRole !== UserRole.Official && stepDownPatients.length > 0 && (
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-sky-200 dark:border-sky-800 p-4 md:p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                {/* Static sky indicator — these babies are NOT active in the unit */}
-                <span className="w-2 h-2 bg-sky-400 rounded-full"></span>
-                Step Down
-                <span className="ml-1 text-sm font-semibold text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-900/40 px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-700">
-                  {stepDownPatients.length}
-                </span>
-              </h3>
-              <button
-                onClick={() => {
-                  haptics.tap();
-                  setOutcomeFilter('Step Down');
-                  setShowPatientDetailsPage(true);
-                  window.history.pushState({ page: 'patientList' }, '', window.location.pathname);
-                }}
-                className="text-sky-600 dark:text-sky-400 text-sm font-medium hover:underline flex items-center gap-1"
-              >
-                View All
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 -mt-1">
-              Babies moved out of {selectedUnit} to postnatal ward / mother side. Not counted in active beds.
-            </p>
-
-            {/* Step Down patient rows */}
-            <div className="space-y-2">
-              {stepDownPatients.slice(0, 5).map((patient) => {
-                const stepDownDateStr = patient.stepDownDate
-                  ? new Date(patient.stepDownDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                  : '—';
-                const daysSince = patient.stepDownDate
-                  ? Math.floor((Date.now() - new Date(patient.stepDownDate).getTime()) / 86_400_000)
-                  : null;
-
-                return (
-                  <div
-                    key={patient.id}
-                    onClick={() => handleViewDetails(patient)}
-                    className="flex items-center justify-between p-3 bg-sky-50 dark:bg-sky-900/20 rounded-xl hover:bg-sky-100 dark:hover:bg-sky-900/40 transition-colors cursor-pointer border border-sky-100 dark:border-sky-800"
-                  >
-                    <div className="flex items-center gap-3">
-                      {/* Sky-blue avatar — visually distinct from emerald active patients */}
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-sky-400 to-cyan-500 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
-                        {patient.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="font-medium text-slate-900 dark:text-white">{patient.name}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {getFormattedAge(patient.dateOfBirth, patient.age, patient.ageUnit)} | {patient.gender}
-                        </p>
-                        {patient.stepDownLocation && (
-                          <p className="text-xs text-sky-600 dark:text-sky-400 font-medium mt-0.5">
-                            → {patient.stepDownLocation}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <p className="text-xs font-medium text-sky-700 dark:text-sky-300">
-                        {stepDownDateStr}
-                      </p>
-                      {daysSince !== null && (
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {daysSince === 0 ? 'Today' : daysSince === 1 ? '1 day ago' : `${daysSince} days ago`}
-                        </p>
-                      )}
-                      <span className="inline-block mt-1 text-[10px] font-semibold text-sky-600 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/60 px-1.5 py-0.5 rounded-full">
-                        Step Down
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {stepDownPatients.length > 5 && (
-                <div className="text-center py-2">
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    +{stepDownPatients.length - 5} more · <button
-                      className="text-sky-600 hover:underline"
-                      onClick={() => {
-                        haptics.tap();
-                        setOutcomeFilter('Step Down');
-                        setShowPatientDetailsPage(true);
-                      }}
-                    >View all</button>
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Quick Actions Section */}
-
 
         {selectedPatientForAI && (
           <AIClinicalAssistant
@@ -1817,10 +1665,6 @@ const Dashboard: React.FC<DashboardProps> = ({
             allPatients={patients}
           />
         )}
-
-        {/* Patient view is now handled by full-page PatientViewPage */}
-
-
 
         {showSmartHandoff && institutionName && (
           <SmartHandoff
@@ -1842,234 +1686,7 @@ const Dashboard: React.FC<DashboardProps> = ({
         )}
       </div>
 
-      {/* Filter Bottom Sheet */}
-      <BottomSheet
-        isOpen={showFilterSheet}
-        onClose={() => setShowFilterSheet(false)}
-        title="Filters & Options"
-      >
-        <div className="p-6 space-y-4">
-          <div>
-            <h3 className="font-semibold text-slate-900 mb-2">Date Filter</h3>
-            <DateFilter
-              value={dateFilter}
-              onChange={setDateFilter}
-            />
-          </div>
-
-          <div>
-            <h3 className="font-semibold text-slate-900 mb-2">Outcome Filter</h3>
-            <PatientFilters
-              value={outcomeFilter}
-              onChange={setOutcomeFilter}
-            />
-          </div>
-
-          <button
-            onClick={() => {
-              setShowFilterSheet(false);
-              haptics.success();
-            }}
-            className="w-full bg-medical-teal text-white py-3 rounded-lg font-semibold"
-          >
-            Apply Filters
-          </button>
-        </div>
-      </BottomSheet>
-
-      {/* Quick Actions Bottom Sheet - All actions in one place */}
-      <BottomSheet
-        isOpen={showQuickActions}
-        onClose={() => setShowQuickActions(false)}
-        title="Quick Actions"
-      >
-        <div className="p-6 space-y-3">
-          {/* Admin Dashboard - Only show for Admin role users */}
-          {userRole === UserRole.Admin && setShowAdminPanel && (
-            <button
-              onClick={() => {
-                setShowAdminPanel(true);
-                setShowQuickActions(false);
-                haptics.tap();
-              }}
-              className="w-full bg-blue-500 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-blue-600 transition-all"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-              </svg>
-              Admin Dashboard
-            </button>
-          )}
-
-          {/* AI Analysis (mortality reduction) */}
-          {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && onShowAIAnalysis && (
-            <button
-              onClick={() => {
-                haptics.tap();
-                setShowQuickActions(false);
-                onShowAIAnalysis();
-              }}
-              className="w-full bg-gradient-to-r from-indigo-600 to-sky-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-indigo-700 hover:to-sky-700 transition-all"
-            >
-              <IconChartBar size={20} />
-              AI Analysis
-            </button>
-          )}
-
-          {/* Analytics Dashboard */}
-          {onShowAnalytics && (
-            <button
-              onClick={() => {
-                haptics.tap();
-                setShowQuickActions(false);
-                onShowAnalytics();
-              }}
-              className="w-full bg-gradient-to-r from-sky-500 to-cyan-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-sky-600 hover:to-cyan-700 transition-all"
-            >
-              <ChartBarIcon className="w-5 h-5" />
-              Analytics Dashboard
-            </button>
-          )}
-
-          {/* Deaths Analysis */}
-          {(hasRole(UserRole.Admin) || hasRole(UserRole.Doctor)) && (
-            <button
-              onClick={() => {
-                haptics.tap();
-                setShowQuickActions(false);
-                setShowDeathsAnalysis(true);
-              }}
-              className="w-full bg-blue-500 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-blue-600 transition-all"
-            >
-              <ChartBarIcon className="w-5 h-5" />
-              Mortality Analytics
-            </button>
-          )}
-
-          {/* Smart Handoff */}
-          {(hasRole(UserRole.Doctor) || hasRole(UserRole.Nurse)) && (
-            <button
-              onClick={() => {
-                setShowSmartHandoff(true);
-                setShowQuickActions(false);
-                haptics.tap();
-              }}
-              className="w-full bg-emerald-500 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-emerald-600 transition-all"
-            >
-              📝 Smart Handoff
-            </button>
-          )}
-
-          {/* AI Reports - For Admin and Doctor roles */}
-          {(userRole === UserRole.Admin || userRole === UserRole.Doctor) && onShowAIReports && (
-            <button
-              onClick={() => {
-                onShowAIReports();
-                setShowQuickActions(false);
-                haptics.tap();
-              }}
-              className="w-full bg-gradient-to-r from-sky-500 to-cyan-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:from-sky-600 hover:to-cyan-700 transition-all"
-            >
-              <IconChartBar size={20} />
-              Detailed report builder
-            </button>
-          )}
-
-          {/* Referrals */}
-          {(hasRole(UserRole.Doctor) || hasRole(UserRole.Admin)) && (
-            <button
-              onClick={() => {
-                onShowReferrals ? onShowReferrals() : setShowReferralInbox(true);
-                setShowQuickActions(false);
-                haptics.tap();
-              }}
-              className="w-full bg-cyan-500 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-cyan-600 transition-all"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-              </svg>
-              Referrals {unreadReferrals > 0 && `(${unreadReferrals})`}
-            </button>
-          )}
-
-          {/* All Patients */}
-          <button
-            onClick={() => {
-              setShowPatientDetailsPage(true);
-              setShowQuickActions(false);
-              haptics.tap();
-              window.history.pushState({ page: 'patientList' }, '', window.location.pathname);
-            }}
-            className="w-full bg-slate-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-slate-700 transition-all"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-            All Patients
-          </button>
-
-          {/* Filters & Settings */}
-          <button
-            onClick={() => {
-              setShowFilterSheet(true);
-              setShowQuickActions(false);
-              haptics.tap();
-            }}
-            className="w-full bg-sky-500 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 shadow-lg hover:bg-sky-600 transition-all"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-            </svg>
-            Filters & Settings
-          </button>
-        </div>
-      </BottomSheet>
-
-      {/* World-Class Add Patient FAB - Works on both Mobile and Web, Hidden for Officials */}
-      {userRole !== UserRole.Official && (
-        hasRole(UserRole.Doctor) ||
-        hasRole(UserRole.Nurse) ||
-        hasRole(UserRole.DataOperator) ||
-        hasRole(UserRole.Admin) ||
-        hasRole(UserRole.SuperAdmin) ||
-        hasRole(UserRole.DistrictAdmin)
-      ) && (
-          <AddPatientFAB onClick={() => setShowAddPatientChoice(true)} />
-        )}
-
-      {/* Add Patient Choice Modal */}
-      <AddPatientChoiceModal
-        isOpen={showAddPatientChoice}
-        onClose={() => setShowAddPatientChoice(false)}
-        onSelectAdmission={() => {
-          setShowAddPatientChoice(false);
-          if (onShowAddPatient) {
-            onShowAddPatient(null, selectedUnit);
-          }
-        }}
-        onSelectObservation={() => {
-          setShowAddPatientChoice(false);
-          setShowObservationForm(true);
-        }}
-        selectedUnit={selectedUnit}
-      />
-
-      {/* Observation Patient Form */}
-      {showObservationForm && (
-        <ObservationPatientForm
-          onClose={() => setShowObservationForm(false)}
-          onSuccess={() => {
-            // Refresh data
-            handleRefresh();
-          }}
-          selectedUnit={selectedUnit}
-          institutionId={institutionId || ''}
-          userEmail={userEmail || ''}
-        />
-      )}
-
-
-      {/* Persistent Mobile Bottom App Bar - Removed, using SharedBottomNav in App.tsx */}
+      {addPatientModals}
     </>
   );
 };

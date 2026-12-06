@@ -8,6 +8,8 @@ import DischargeSummaryModal from './DischargeSummaryModal';
 import { getFormattedAge } from '../utils/ageCalculator';
 import { useBackgroundSave } from '../contexts/BackgroundSaveContext';
 import { getCanonicalOutcome } from '../utils/analytics';
+import { ChevronLeft, Clock, FileText, Pencil } from 'lucide-react';
+import { Button, IconButton, StatusPill, Tabs } from './ui';
 
 interface PatientViewPageProps {
   patient: Patient;
@@ -210,130 +212,85 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
     return new Date(date).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
+  const TAB_LABELS: Record<'overview' | 'notes' | 'meds' | 'ai', string> = {
+    overview: 'Overview',
+    notes: 'Notes',
+    meds: 'Medications',
+    ai: 'AI',
+  };
+  const doctorLabel = localPatient.doctorInCharge
+    ? (/^dr\.?\s/i.test(localPatient.doctorInCharge) ? localPatient.doctorInCharge : `Dr. ${localPatient.doctorInCharge}`)
+    : null;
+
   return (
-    <div className="min-h-screen bg-slate-100">
-      {/* Simple Top Bar */}
-      <header className="sticky top-0 z-50 bg-white border-b border-slate-200 shadow-sm">
-        <div className="max-w-5xl mx-auto px-3 py-2 flex items-center justify-between gap-3">
-          <button onClick={onBack} className="p-1.5 -ml-1 hover:bg-slate-100 rounded-lg">
-            <svg className="w-5 h-5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-
-          <div className="flex-1 min-w-0">
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">{localPatient.name}</h1>
-            {localPatient.ntid && (
-              <p className="text-xs font-mono text-blue-600 font-semibold">{localPatient.ntid}</p>
-            )}
+    <div className="min-h-screen bg-canvas">
+      <header className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 border-b border-line bg-white/95 backdrop-blur lg:top-0">
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-2 pt-2 sm:px-4">
+          <IconButton label="Back" onClick={onBack} className="shrink-0">
+            <ChevronLeft className="h-5 w-5" />
+          </IconButton>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-base font-semibold text-ink sm:text-lg">{localPatient.name}</h1>
+              <StatusPill outcome={localPatient.outcome} className="hidden sm:inline-flex" />
+            </div>
+            <p className="truncate text-xs text-ink-muted">
+              {localPatient.ntid && <span className="font-mono">{localPatient.ntid}</span>}
+              <StatusPill outcome={localPatient.outcome} className="ml-2 sm:hidden" />
+            </p>
           </div>
-
-          <div className="flex items-center gap-2">
-            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${getOutcomeBadge(localPatient.outcome)}`}>
-              {localPatient.outcome}
-            </span>
-            {/* Discharge Summary Button - Only show for discharged patients or any patient for planning */}
+          <div className="flex shrink-0 items-center gap-1">
             {canWriteClinicalNotes && (
-              <button
-                onClick={() => setShowDischargeSummary(true)}
-                className="p-1.5 hover:bg-emerald-100 rounded-lg group relative"
-                title="Generate Discharge Summary"
-              >
-                <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-              </button>
+              <Button variant="ghost" size="sm" className="h-11" onClick={() => setShowDischargeSummary(true)} title="Discharge summary">
+                <FileText className="h-4 w-4" />
+                <span className="hidden sm:inline">Discharge summary</span>
+              </Button>
             )}
             {canEdit && (
-              <button
-                onClick={() => onEdit?.(localPatient)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white rounded-lg font-semibold text-xs shadow-sm transition-all active:scale-95"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                </svg>
+              <Button variant="secondary" size="sm" className="h-11 sm:h-9" leadingIcon={<Pencil className="h-4 w-4" />} onClick={() => onEdit?.(localPatient)}>
                 Edit
-              </button>
+              </Button>
             )}
           </div>
         </div>
-
-        {/* Tabs */}
-        <div className="max-w-5xl mx-auto px-3 pb-2">
-          <div className="flex gap-1 bg-slate-100 rounded-lg p-0.5">
-            {['overview', 'notes', 'meds', 'ai'].map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab as any)}
-                className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-all ${
-                  activeTab === tab ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {tab.charAt(0).toUpperCase() + tab.slice(1)}
-              </button>
-            ))}
-          </div>
+        <div className="mx-auto max-w-5xl px-2 sm:px-4">
+          <Tabs
+            ariaLabel="Patient record"
+            value={activeTab}
+            onChange={(tab) => setActiveTab(tab)}
+            tabs={(['overview', 'notes', 'meds', 'ai'] as const).map((tab) => ({ value: tab, label: TAB_LABELS[tab] }))}
+            className="border-b-0"
+          />
         </div>
       </header>
 
-      {/* Content */}
-      <main className="max-w-5xl mx-auto px-3 py-3 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <main className="mx-auto max-w-5xl px-3 py-4 pb-8 sm:px-4">
         {/* Overview Tab */}
         {activeTab === 'overview' && (
-          <div className="space-y-2.5">
-            {/* Edit Admission Banner */}
-            {canEdit && (
-              <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 rounded-xl p-3 border-2 border-blue-200 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
-                      <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                      </svg>
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-800">Edit Admission Details</h3>
-                      <p className="text-xs text-slate-500">Modify patient information, diagnosis, or add details</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => onEdit?.(localPatient)}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white rounded-xl font-bold text-sm shadow-md hover:shadow-lg transition-all active:scale-95"
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                    </svg>
-                    Edit Form
-                  </button>
-                </div>
-                {/* Last edited info */}
-                {localPatient.lastEditedAt && (
-                  <div className="mt-2 pt-2 border-t border-blue-200 flex items-center gap-2 text-xs text-slate-500">
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <span>
-                      Last edited: {new Date(localPatient.lastEditedAt).toLocaleString()}
-                      {localPatient.lastUpdatedByName && ` by ${localPatient.lastUpdatedByName}`}
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Quick Info Row */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded-lg">{getFormattedAge(localPatient.dateOfBirth, localPatient.age, localPatient.ageUnit)}</span>
-              <span className="px-2 py-1 bg-slate-200 text-slate-700 text-xs font-medium rounded-lg">{localPatient.gender}</span>
-              <span className="px-2 py-1 bg-indigo-100 text-indigo-700 text-xs font-medium rounded-lg">{getUnitShort(localPatient.unit)}</span>
-              <span className="px-2 py-1 bg-emerald-100 text-emerald-700 text-xs font-medium rounded-lg">{calculateDaysAdmitted()} days</span>
-              {localPatient.birthWeight && (
-                <span className="px-2 py-1 bg-amber-100 text-amber-700 text-xs font-medium rounded-lg">{localPatient.birthWeight} kg</span>
-              )}
-              {localPatient.doctorInCharge && (
-                <span className="px-2 py-1 bg-violet-100 text-violet-700 text-xs font-medium rounded-lg">{/^dr\.?\s/i.test(localPatient.doctorInCharge) ? localPatient.doctorInCharge : `Dr. ${localPatient.doctorInCharge}`}</span>
-              )}
+          <div className="space-y-3">
+            {/* Key facts */}
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink-muted">
+              {[
+                getFormattedAge(localPatient.dateOfBirth, localPatient.age, localPatient.ageUnit),
+                localPatient.gender,
+                getUnitShort(localPatient.unit),
+                `Day ${calculateDaysAdmitted()} of stay`,
+                localPatient.birthWeight ? `${localPatient.birthWeight} kg at birth` : null,
+                doctorLabel,
+              ].filter(Boolean).map((fact, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && <span aria-hidden="true" className="text-ink-subtle">·</span>}
+                  <span className={i === 0 ? 'font-medium text-ink' : undefined}>{fact}</span>
+                </React.Fragment>
+              ))}
             </div>
+            {canEdit && localPatient.lastEditedAt && (
+              <p className="flex items-center gap-1.5 text-xs text-ink-subtle">
+                <Clock className="h-3.5 w-3.5" />
+                Last edited {new Date(localPatient.lastEditedAt).toLocaleString()}
+                {localPatient.lastUpdatedByName && ` by ${localPatient.lastUpdatedByName}`}
+              </p>
+            )}
 
             {/* Diagnosis */}
             <div className="bg-white rounded-xl p-3 shadow-sm border border-slate-200">

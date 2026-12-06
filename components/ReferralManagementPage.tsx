@@ -43,7 +43,9 @@ import {
   Zap,
   Target,
   Heart,
-  X
+  X,
+  BellRing,
+  BellOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -732,9 +734,9 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                   onClick={toggleReferralSound}
                   title="Play a short alarm when a new referral arrives"
                   aria-label={referralSoundEnabled ? 'Referral alarm on' : 'Enable referral alarm'}
-                  className={`rounded-lg border px-2 py-1.5 sm:px-3 sm:py-2 text-xs font-semibold transition-colors ${referralSoundEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'}`}
+                  className={`inline-flex h-11 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition-colors sm:h-10 ${referralSoundEnabled ? 'border-primary-200 bg-primary-50 text-primary-700' : 'border-line-strong bg-white text-ink-muted hover:bg-surface-muted hover:text-ink'}`}
                 >
-                  {referralSoundEnabled ? '🔔' : '🔕'}<span className="hidden sm:inline">{referralSoundEnabled ? ' Alarm on' : ' Enable alarm'}</span>
+                  {referralSoundEnabled ? <BellRing className="h-4 w-4" aria-hidden="true" /> : <BellOff className="h-4 w-4" aria-hidden="true" />}<span className="sr-only sm:not-sr-only">{referralSoundEnabled ? 'Alarm on' : 'Enable alarm'}</span>
                 </button>
               )}
 

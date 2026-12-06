@@ -112,23 +112,25 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({
   const calculatedMortalityRate = calculatePercentage(totalDeaths, totalAdmissions, 1).toFixed(1);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-canvas">
       {/* Compact Professional Header */}
-      <header className="flex-shrink-0 bg-white border-b border-slate-200 shadow-sm">
+      <header className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 flex-shrink-0 border-b border-line bg-white/95 backdrop-blur lg:top-0">
         <div className="px-3 sm:px-4 py-2.5">
           <div className="flex items-center justify-between gap-2">
             {/* Left: Back + Title + Quick Stats */}
             <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
               <button
+                type="button"
                 onClick={onBack}
-                className="p-1.5 sm:p-2 hover:bg-slate-100 rounded-lg transition-colors flex-shrink-0"
+                aria-label="Back"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-slate-100 hover:text-ink"
               >
-                <ChevronLeft className="w-5 h-5 text-slate-600" />
+                <ChevronLeft className="w-5 h-5" />
               </button>
 
               <div className="flex items-center gap-3 sm:gap-6 min-w-0">
                 <div className="min-w-0">
-                  <h1 className="text-base sm:text-lg font-bold text-slate-800 truncate">Mortality Analytics</h1>
+                  <h1 className="truncate text-base font-semibold text-ink sm:text-lg">Mortality review</h1>
                   <div className="flex items-center gap-2 text-[10px] sm:text-xs text-slate-500">
                     <span className="truncate max-w-[100px] sm:max-w-none">{institutionName}</span>
                     <span className="hidden sm:inline">•</span>
@@ -166,35 +168,37 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({
               <div className="flex bg-slate-100 rounded-lg p-0.5">
                 <button
                   onClick={() => setActiveTab('analytics')}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
+                  className={`flex h-10 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-all sm:text-sm ${
                     activeTab === 'analytics'
                       ? 'bg-white text-slate-800 shadow-sm'
                       : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
-                  <BarChart3 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Analytics</span>
+                  <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="sr-only sm:not-sr-only">Analytics</span>
                 </button>
                 <button
                   onClick={() => setActiveTab('reports')}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 ${
+                  className={`flex h-10 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-all sm:text-sm ${
                     activeTab === 'reports'
                       ? 'bg-white text-slate-800 shadow-sm'
                       : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Reports</span>
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="sr-only sm:not-sr-only">Reports</span>
                 </button>
               </div>
 
               {/* Filter Button */}
               <button
                 onClick={() => setShowFilters(!showFilters)}
-                className={`p-1.5 sm:p-2 rounded-lg transition-all flex-shrink-0 flex items-center gap-1.5 ${
+                aria-expanded={showFilters}
+                aria-label="Filters"
+                className={`flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 transition-colors ${
                   showFilters
-                    ? 'bg-slate-800 text-white'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    ? 'bg-primary-50 text-primary-700'
+                    : 'text-ink-muted hover:bg-slate-100 hover:text-ink'
                 }`}
               >
                 <Settings2 className="w-4 h-4" />
@@ -234,7 +238,7 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="flex-shrink-0 bg-slate-50 border-b border-slate-200"
+            className="flex-shrink-0 border-b border-line bg-surface-muted"
           >
             <div className="px-3 sm:px-4 py-3 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -361,7 +365,7 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({
       </AnimatePresence>
 
       {/* Content Area */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1">
         <div className="px-3 sm:px-4 py-4 sm:py-6 max-w-7xl mx-auto">
           <AnimatePresence mode="wait">
             {activeTab === 'analytics' ? (

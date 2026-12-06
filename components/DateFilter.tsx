@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { CalendarDays, ChevronDown } from 'lucide-react';
 import DateRangeFields from './common/DateRangeFields';
 
 type Period = string;
@@ -41,9 +42,9 @@ const DateFilter: React.FC<DateFilterProps> = ({ onFilterChange, value, onChange
   const filterOptions = useMemo(() => {
     return [
       { value: 'Today', label: 'Today' },
-      { value: 'This Week', label: 'Week' },
-      { value: 'This Month', label: 'Month' },
-      { value: 'All Time', label: 'All' },
+      { value: 'This Week', label: 'This week' },
+      { value: 'This Month', label: 'This month' },
+      { value: 'All Time', label: 'All time' },
       { value: 'Custom', label: 'Custom' },
     ];
   }, []);
@@ -70,14 +71,14 @@ const DateFilter: React.FC<DateFilterProps> = ({ onFilterChange, value, onChange
 
   return (
     <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto">
-      <label className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 sm:px-3 py-1 shadow-sm">
-        <span className="text-slate-600 text-xs sm:text-sm" aria-hidden>📅</span>
+      <label className="flex h-11 items-center gap-2 rounded-lg border border-line-strong bg-white pl-3 pr-2 shadow-xs focus-within:border-primary-500 focus-within:ring-[3px] focus-within:ring-primary-500/15 sm:h-10">
+        <CalendarDays className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
         <span className="sr-only">Period</span>
         <select
           value={period}
           onChange={(e) => setPeriod(e.target.value)}
           style={{ colorScheme: 'light' }}
-          className="min-h-[36px] cursor-pointer border-0 bg-transparent pr-1 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-0"
+          className="h-full cursor-pointer appearance-none border-0 bg-transparent pr-5 text-sm font-semibold text-ink focus:outline-none focus:ring-0"
         >
           {filterOptions.map((option) => (
             <option key={option.value} value={option.value}>
@@ -85,7 +86,7 @@ const DateFilter: React.FC<DateFilterProps> = ({ onFilterChange, value, onChange
             </option>
           ))}
         </select>
-        <span className="text-xs text-slate-500" aria-hidden>▾</span>
+        <ChevronDown className="pointer-events-none -ml-5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
       </label>
 
       {period === 'Custom' && (

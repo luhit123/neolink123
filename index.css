@@ -44,34 +44,274 @@ body {
   min-height: 100%;
 }
 
-/* Custom theme configuration — medical sky / white */
+/* ==========================================================================
+   NeoLink design system — tokens
+   --------------------------------------------------------------------------
+   One calm clinical blue (primary), cool neutrals, and four status colours.
+   Shared UI lives in components/ui (Button, Card, Field, StatusPill, …) and
+   components/shell (sidebar + bottom navigation). New code should use the
+   semantic names below (primary-*, canvas, surface, line, ink, critical-*,
+   warning-*, success-*), never raw hex values.
+
+   Contrast (WCAG AA, white text): primary-600 6.3:1, primary-500 4.7:1,
+   critical-600 4.8:1, success-700 5.5:1. Status text on its -50 tint uses
+   the -700/-800 shade (all ≥ 6:1).
+   ========================================================================== */
 @theme {
-  --color-medical-teal: #0EA5E9;
-  --color-medical-teal-light: #38BDF8;
-  --color-medical-blue: #0284C7;
-  --color-medical-blue-light: #0EA5E9;
-  --color-medical-green: #16A34A;
-  --color-medical-red: #B91C1C;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Primary: clinical blue */
+  --color-primary-50: oklch(0.972 0.013 250);
+  --color-primary-100: oklch(0.94 0.03 250);
+  --color-primary-200: oklch(0.885 0.058 251);
+  --color-primary-300: oklch(0.80 0.098 252);
+  --color-primary-400: oklch(0.69 0.142 253);
+  --color-primary-500: oklch(0.555 0.178 255);
+  --color-primary-600: oklch(0.49 0.168 256);
+  --color-primary-700: oklch(0.43 0.148 257);
+  --color-primary-800: oklch(0.37 0.12 258);
+  --color-primary-900: oklch(0.31 0.09 259);
+  --color-primary-950: oklch(0.24 0.065 260);
+
+  /* Surfaces, lines and text */
+  --color-canvas: oklch(0.977 0.004 250);
+  --color-surface: #ffffff;
+  --color-surface-muted: oklch(0.967 0.006 250);
+  --color-line: oklch(0.925 0.009 252);
+  --color-line-strong: oklch(0.87 0.014 252);
+  --color-ink: oklch(0.22 0.03 262);
+  --color-ink-muted: oklch(0.45 0.03 258);
+  --color-ink-subtle: oklch(0.56 0.028 257);
+
+  /* Status: critical (deaths, alarms, destructive), warning (referred,
+     pending, near capacity), success (discharged, stable, available),
+     info (active / in care) reuses primary. */
+  --color-critical-50: var(--color-red-50);
+  --color-critical-100: var(--color-red-100);
+  --color-critical-200: var(--color-red-200);
+  --color-critical-300: var(--color-red-300);
+  --color-critical-400: var(--color-red-400);
+  --color-critical-500: var(--color-red-500);
+  --color-critical-600: var(--color-red-600);
+  --color-critical-700: var(--color-red-700);
+  --color-critical-800: var(--color-red-800);
+  --color-critical-900: var(--color-red-900);
+  --color-critical-950: var(--color-red-950);
+  --color-warning-50: var(--color-amber-50);
+  --color-warning-100: var(--color-amber-100);
+  --color-warning-200: var(--color-amber-200);
+  --color-warning-300: var(--color-amber-300);
+  --color-warning-400: var(--color-amber-400);
+  --color-warning-500: var(--color-amber-500);
+  --color-warning-600: var(--color-amber-600);
+  --color-warning-700: var(--color-amber-700);
+  --color-warning-800: var(--color-amber-800);
+  --color-warning-900: var(--color-amber-900);
+  --color-warning-950: var(--color-amber-950);
+  --color-success-50: var(--color-emerald-50);
+  --color-success-100: var(--color-emerald-100);
+  --color-success-200: var(--color-emerald-200);
+  --color-success-300: var(--color-emerald-300);
+  --color-success-400: var(--color-emerald-400);
+  --color-success-500: var(--color-emerald-500);
+  --color-success-600: var(--color-emerald-600);
+  --color-success-700: var(--color-emerald-700);
+  --color-success-800: var(--color-emerald-800);
+  --color-success-900: var(--color-emerald-900);
+  --color-success-950: var(--color-emerald-950);
+
+  /* Slightly darker muted neutral so secondary text and icons stay legible
+     (slate-400 on white was 2.6:1; this is 3.4:1). */
+  --color-slate-400: oklch(0.64 0.035 257);
+
+  /* Elevation: soft, neutral, layered */
+  --shadow-xs: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05), 0 1px 3px 0 rgb(15 23 42 / 0.05);
+  --shadow-md: 0 4px 8px -2px rgb(15 23 42 / 0.07), 0 2px 4px -2px rgb(15 23 42 / 0.04);
+  --shadow-lg: 0 10px 18px -6px rgb(15 23 42 / 0.09), 0 4px 6px -4px rgb(15 23 42 / 0.04);
+  --shadow-xl: 0 18px 28px -8px rgb(15 23 42 / 0.12), 0 6px 10px -6px rgb(15 23 42 / 0.05);
+  --shadow-2xl: 0 28px 56px -16px rgb(15 23 42 / 0.24);
+
+  /* Radii: 8 controls, 12 cards, 16 sheets/dialogs */
+  --radius-3xl: 1.25rem;
+
+  /* Legacy aliases kept for older screens */
+  --color-medical-teal: var(--color-primary-500);
+  --color-medical-teal-light: var(--color-primary-400);
+  --color-medical-blue: var(--color-primary-600);
+  --color-medical-blue-light: var(--color-primary-500);
+  --color-medical-green: var(--color-success-600);
+  --color-medical-red: var(--color-critical-700);
   --color-medical-orange: #C2410C;
-  --color-hospital-bg: #F0F9FF;
+  --color-hospital-bg: var(--color-canvas);
   --color-hospital-card: #FFFFFF;
+
+  /* ------------------------------------------------------------------------
+     Palette consolidation. Older screens use many Tailwind colour families as
+     "the" brand colour (sky, blue, indigo, cyan) or as near-duplicates (gray
+     vs slate, green vs emerald, rose vs red, yellow vs amber, violet vs
+     purple). Aliasing them here gives every legacy screen the single design-
+     system palette without touching thousands of class names.
+     ------------------------------------------------------------------------ */
+  --color-sky-50: var(--color-primary-50);
+  --color-sky-100: var(--color-primary-100);
+  --color-sky-200: var(--color-primary-200);
+  --color-sky-300: var(--color-primary-300);
+  --color-sky-400: var(--color-primary-400);
+  --color-sky-500: var(--color-primary-500);
+  --color-sky-600: var(--color-primary-600);
+  --color-sky-700: var(--color-primary-700);
+  --color-sky-800: var(--color-primary-800);
+  --color-sky-900: var(--color-primary-900);
+  --color-sky-950: var(--color-primary-950);
+  --color-blue-50: var(--color-primary-50);
+  --color-blue-100: var(--color-primary-100);
+  --color-blue-200: var(--color-primary-200);
+  --color-blue-300: var(--color-primary-300);
+  --color-blue-400: var(--color-primary-400);
+  --color-blue-500: var(--color-primary-500);
+  --color-blue-600: var(--color-primary-600);
+  --color-blue-700: var(--color-primary-700);
+  --color-blue-800: var(--color-primary-800);
+  --color-blue-900: var(--color-primary-900);
+  --color-blue-950: var(--color-primary-950);
+  --color-indigo-50: var(--color-primary-50);
+  --color-indigo-100: var(--color-primary-100);
+  --color-indigo-200: var(--color-primary-200);
+  --color-indigo-300: var(--color-primary-300);
+  --color-indigo-400: var(--color-primary-400);
+  --color-indigo-500: var(--color-primary-500);
+  --color-indigo-600: var(--color-primary-600);
+  --color-indigo-700: var(--color-primary-700);
+  --color-indigo-800: var(--color-primary-800);
+  --color-indigo-900: var(--color-primary-900);
+  --color-indigo-950: var(--color-primary-950);
+  --color-cyan-50: var(--color-primary-50);
+  --color-cyan-100: var(--color-primary-100);
+  --color-cyan-200: var(--color-primary-200);
+  --color-cyan-300: var(--color-primary-300);
+  --color-cyan-400: var(--color-primary-400);
+  --color-cyan-500: var(--color-primary-500);
+  --color-cyan-600: var(--color-primary-600);
+  --color-cyan-700: var(--color-primary-700);
+  --color-cyan-800: var(--color-primary-800);
+  --color-cyan-900: var(--color-primary-900);
+  --color-cyan-950: var(--color-primary-950);
+  --color-gray-50: var(--color-slate-50);
+  --color-gray-100: var(--color-slate-100);
+  --color-gray-200: var(--color-slate-200);
+  --color-gray-300: var(--color-slate-300);
+  --color-gray-400: var(--color-slate-400);
+  --color-gray-500: var(--color-slate-500);
+  --color-gray-600: var(--color-slate-600);
+  --color-gray-700: var(--color-slate-700);
+  --color-gray-800: var(--color-slate-800);
+  --color-gray-900: var(--color-slate-900);
+  --color-gray-950: var(--color-slate-950);
+  --color-green-50: var(--color-emerald-50);
+  --color-green-100: var(--color-emerald-100);
+  --color-green-200: var(--color-emerald-200);
+  --color-green-300: var(--color-emerald-300);
+  --color-green-400: var(--color-emerald-400);
+  --color-green-500: var(--color-emerald-500);
+  --color-green-600: var(--color-emerald-600);
+  --color-green-700: var(--color-emerald-700);
+  --color-green-800: var(--color-emerald-800);
+  --color-green-900: var(--color-emerald-900);
+  --color-green-950: var(--color-emerald-950);
+  --color-lime-50: var(--color-emerald-50);
+  --color-lime-100: var(--color-emerald-100);
+  --color-lime-200: var(--color-emerald-200);
+  --color-lime-300: var(--color-emerald-300);
+  --color-lime-400: var(--color-emerald-400);
+  --color-lime-500: var(--color-emerald-500);
+  --color-lime-600: var(--color-emerald-600);
+  --color-lime-700: var(--color-emerald-700);
+  --color-lime-800: var(--color-emerald-800);
+  --color-rose-50: var(--color-red-50);
+  --color-rose-100: var(--color-red-100);
+  --color-rose-200: var(--color-red-200);
+  --color-rose-300: var(--color-red-300);
+  --color-rose-400: var(--color-red-400);
+  --color-rose-500: var(--color-red-500);
+  --color-rose-600: var(--color-red-600);
+  --color-rose-700: var(--color-red-700);
+  --color-rose-800: var(--color-red-800);
+  --color-rose-900: var(--color-red-900);
+  --color-rose-950: var(--color-red-950);
+  --color-yellow-50: var(--color-amber-50);
+  --color-yellow-100: var(--color-amber-100);
+  --color-yellow-200: var(--color-amber-200);
+  --color-yellow-300: var(--color-amber-300);
+  --color-yellow-400: var(--color-amber-400);
+  --color-yellow-500: var(--color-amber-500);
+  --color-yellow-600: var(--color-amber-600);
+  --color-yellow-700: var(--color-amber-700);
+  --color-yellow-800: var(--color-amber-800);
+  --color-yellow-900: var(--color-amber-900);
+  --color-violet-50: var(--color-purple-50);
+  --color-violet-100: var(--color-purple-100);
+  --color-violet-200: var(--color-purple-200);
+  --color-violet-300: var(--color-purple-300);
+  --color-violet-400: var(--color-purple-400);
+  --color-violet-500: var(--color-purple-500);
+  --color-violet-600: var(--color-purple-600);
+  --color-violet-700: var(--color-purple-700);
+  --color-violet-800: var(--color-purple-800);
+  --color-violet-900: var(--color-purple-900);
+  --color-violet-950: var(--color-purple-950);
 }
 
-/* Custom component styles */
+/* Base typography and focus */
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  h1, h2, h3 {
+    letter-spacing: -0.012em;
+  }
+  ::selection {
+    background-color: var(--color-primary-100);
+  }
+  /* Keyboard focus is always visible; mouse/touch focus is not outlined */
+  :focus-visible {
+    outline: 2px solid var(--color-primary-500);
+    outline-offset: 2px;
+  }
+  button, [role="button"], a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Numbers in tables, vitals and KPI tiles line up */
+.tabular-nums,
+.nl-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Legacy form class: matches the Field/Input primitive */
 .form-input {
   width: 100%;
+  min-height: 2.75rem;
   background-color: white;
-  border: 1px solid rgb(186 230 253); /* sky-200 */
-  color: rgb(15 23 42);
+  border: 1px solid var(--color-line-strong);
+  color: var(--color-ink);
   border-radius: 0.5rem;
-  padding: 0.5rem 1rem;
-  transition: border-color 0.15s ease-in-out;
+  padding: 0.5rem 0.875rem;
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
 .form-input:focus {
   outline: none;
-  border-color: #0EA5E9; /* sky-500 */
-  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.18);
+  border-color: var(--color-primary-500);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary-500) 18%, transparent);
 }
 
 /* React Datepicker Custom Styles */
@@ -82,9 +322,10 @@ body {
 .react-datepicker__input-container input {
   width: 100%;
   background-color: white;
-  border: 2px solid #BAE6FD; /* sky-200 */
-  color: rgb(30 41 59); /* slate-800 */
+  border: 1px solid var(--color-line-strong);
+  color: var(--color-ink);
   border-radius: 0.5rem;
+  min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   font-size: 1rem;
   line-height: 1.5;
@@ -93,8 +334,8 @@ body {
 }
 
 .react-datepicker__input-container input:focus {
-  border-color: #0EA5E9; /* sky-500 */
-  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.18);
+  border-color: var(--color-primary-500);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary-500) 18%, transparent);
 }
 
 .react-datepicker {
@@ -106,14 +347,14 @@ body {
 }
 
 .react-datepicker__header {
-  background-color: #F0F9FF; /* sky-50 */
+  background-color: var(--color-surface-muted);
   border-bottom: 1px solid #E2E8F0;
   padding-top: 1rem;
 }
 
 .react-datepicker__current-month,
 .react-datepicker-time__header {
-  color: #075985; /* sky-800 */
+  color: var(--color-ink);
   font-weight: 700;
 }
 
@@ -127,18 +368,18 @@ body {
 }
 
 .react-datepicker__day:hover {
-  background-color: #E0F2FE; /* sky-100 */
+  background-color: var(--color-primary-50);
 }
 
 .react-datepicker__day--selected,
 .react-datepicker__day--keyboard-selected {
-  background-color: #0EA5E9 !important; /* sky-500 */
+  background-color: var(--color-primary-600) !important;
   color: white !important;
 }
 
 .react-datepicker__day--today {
   font-weight: bold;
-  color: #0284C7; /* sky-600 */
+  color: var(--color-primary-600);
 }
 
 .react-datepicker__time-container {
@@ -146,7 +387,7 @@ body {
 }
 
 .react-datepicker__time-list-item--selected {
-  background-color: #0EA5E9 !important;
+  background-color: var(--color-primary-600) !important;
 }
 
 .react-datepicker__close-icon::after {
@@ -250,8 +491,8 @@ body {
 
 /* Loading spinner for inline use */
 .inline-spinner {
-  border: 2px solid rgba(14, 165, 233, 0.18);
-  border-top-color: #0EA5E9;
+  border: 2px solid color-mix(in oklab, var(--color-primary-500) 18%, transparent);
+  border-top-color: var(--color-primary-500);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -262,35 +503,23 @@ body {
   }
 }
 
-/* App background — clean medical sky / white */
+/* App background: one flat, calm canvas (no decorative gradients) */
 body {
-  background-color: #F0F9FF;
-  color: #0F172A;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
 }
 
 .neolink-app {
-  background:
-    radial-gradient(1100px 720px at 8% -5%, rgba(56, 189, 248, 0.18), transparent 58%),
-    radial-gradient(900px 640px at 100% 8%, rgba(14, 165, 233, 0.12), transparent 55%),
-    radial-gradient(800px 600px at 50% 100%, rgba(125, 211, 252, 0.14), transparent 55%),
-    linear-gradient(180deg, #F0F9FF 0%, #F8FBFF 42%, #FFFFFF 100%);
+  background: var(--color-canvas);
   min-height: 100%;
 }
 
-.dark .neolink-app {
-  background:
-    radial-gradient(1100px 720px at 8% -5%, rgba(14, 165, 233, 0.16), transparent 58%),
-    radial-gradient(900px 640px at 100% 8%, rgba(2, 132, 199, 0.12), transparent 55%),
-    radial-gradient(800px 600px at 50% 100%, rgba(56, 189, 248, 0.08), transparent 55%),
-    linear-gradient(180deg, #0B1220 0%, #0F172A 42%, #0B1220 100%);
-}
-
-/* Clinical surface helpers */
+/* Clinical surface helpers (legacy class names, design-system values) */
 .medical-card {
-  background: #FFFFFF;
-  border: 1px solid rgba(186, 230, 253, 0.7);
-  border-radius: 1rem;
-  box-shadow: 0 8px 28px -12px rgba(14, 165, 233, 0.14);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-xs);
 }
 
 .medical-chip {
@@ -298,10 +527,25 @@ body {
   align-items: center;
   gap: 0.35rem;
   border-radius: 9999px;
-  background: #F0F9FF;
-  border: 1px solid #BAE6FD;
-  color: #075985;
+  background: var(--color-primary-50);
+  border: 1px solid var(--color-primary-100);
+  color: var(--color-primary-700);
   font-size: 0.75rem;
   font-weight: 600;
   padding: 0.25rem 0.65rem;
+}
+
+/* Bottom-sheet / dialog entrance used by components/ui/Dialog */
+@keyframes nl-sheet-in {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes nl-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.nl-sheet-in { animation: nl-sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.nl-fade-in { animation: nl-fade-in 0.18s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .nl-sheet-in, .nl-fade-in { animation: none; }
 }

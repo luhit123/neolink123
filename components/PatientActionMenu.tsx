@@ -129,7 +129,7 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.9 }}
           transition={{ duration: 0.15 }}
-          className="fixed w-52 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden"
+          className="fixed w-60 overflow-hidden rounded-xl border border-line bg-white shadow-xl"
           style={{
             top: menuPosition.showAbove ? 'auto' : menuPosition.top,
             // innerHeight, not 100vh: on phones 100vh is taller than the visible screen.
@@ -140,12 +140,12 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="px-3 py-2 bg-gradient-to-r from-slate-800 to-slate-700 text-white">
-            <p className="font-bold text-sm truncate">{patient.name}</p>
-            <p className="text-xs text-slate-300">Quick Actions</p>
+          <div className="border-b border-line px-3 py-2.5">
+            <p className="truncate text-sm font-semibold text-ink">{patient.name}</p>
+            <p className="text-xs text-ink-muted">Actions</p>
           </div>
 
-          <div className="py-1 max-h-64 overflow-y-auto">
+          <div className="max-h-80 overflow-y-auto py-1">
             {/* Update Status */}
             {onUpdateStatus && (
               <div>
@@ -154,13 +154,13 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
                     e.stopPropagation();
                     setShowStatusSubmenu(!showStatusSubmenu);
                   }}
-                  className="w-full px-3 py-2 text-left flex items-center justify-between hover:bg-slate-50 transition-colors"
+                  className="flex min-h-11 w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-surface-muted"
                 >
                   <div className="flex items-center gap-2">
-                    <div className="p-1 rounded-lg bg-blue-100">
-                      <Activity className="w-4 h-4 text-blue-600" />
+                    <div className="rounded-md bg-slate-100 p-1 text-slate-600">
+                      <Activity className="w-4 h-4" />
                     </div>
-                    <span className="font-medium text-slate-700 text-sm">Update Status</span>
+                    <span className="text-sm font-medium text-ink">Update Status</span>
                   </div>
                   <svg className={`w-4 h-4 text-slate-400 transition-transform ${showStatusSubmenu ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -199,39 +199,39 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
             )}
 
             {/* Divider */}
-            <div className="my-1 border-t border-slate-100" />
+            <div className="my-1 border-t border-line" />
 
             {/* Discharge Certificate Section */}
             {isDischarged && patient.savedDischargeSummary && (
               <>
-                <div className="px-3 py-1.5 bg-green-50 border-b border-green-100">
+                <div className="px-3 pb-1 pt-2">
                   <div className="flex items-center gap-1.5">
-                    <FileText className="w-3 h-3 text-green-600" />
-                    <span className="font-semibold text-green-700 text-xs">Discharge Certificate</span>
+                    <FileText className="w-3 h-3 text-ink-subtle" />
+                    <span className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-subtle">Discharge summary</span>
                   </div>
                 </div>
 
                 {onPreviewDischarge && (
                   <button
                     onClick={(e) => handleAction(e, () => onPreviewDischarge(patient))}
-                    className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-green-50 transition-colors"
+                    className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-muted"
                   >
-                    <div className="p-1 rounded-lg bg-emerald-100">
-                      <Eye className="w-4 h-4 text-emerald-600" />
+                    <div className="rounded-md bg-slate-100 p-1 text-slate-600">
+                      <Eye className="w-4 h-4" />
                     </div>
-                    <span className="font-medium text-emerald-700 text-sm">Preview</span>
+                    <span className="text-sm font-medium text-ink">Preview</span>
                   </button>
                 )}
 
                 {onDownloadDischarge && (
                   <button
                     onClick={(e) => handleAction(e, () => onDownloadDischarge(patient))}
-                    className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-green-50 transition-colors"
+                    className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-muted"
                   >
-                    <div className="p-1 rounded-lg bg-green-100">
-                      <Download className="w-4 h-4 text-green-600" />
+                    <div className="rounded-md bg-slate-100 p-1 text-slate-600">
+                      <Download className="w-4 h-4" />
                     </div>
-                    <span className="font-medium text-green-700 text-sm">Download PDF</span>
+                    <span className="text-sm font-medium text-ink">Download PDF</span>
                   </button>
                 )}
               </>
@@ -250,12 +250,12 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
             {onStepDown && isActive && (
               <button
                 onClick={(e) => handleAction(e, () => onStepDown(patient))}
-                className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-amber-50 transition-colors"
+                className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-muted"
               >
-                <div className="p-1 rounded-lg bg-amber-100">
-                  <ArrowDownCircle className="w-4 h-4 text-amber-600" />
+                <div className="rounded-md bg-slate-100 p-1 text-slate-600">
+                  <ArrowDownCircle className="w-4 h-4" />
                 </div>
-                <span className="font-medium text-amber-700 text-sm">Step Down</span>
+                <span className="text-sm font-medium text-ink">Step Down</span>
               </button>
             )}
 
@@ -263,12 +263,12 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
             {onRefer && isActive && (
               <button
                 onClick={(e) => handleAction(e, () => onRefer(patient))}
-                className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-purple-50 transition-colors"
+                className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-muted"
               >
-                <div className="p-1 rounded-lg bg-purple-100">
-                  <Send className="w-4 h-4 text-purple-600" />
+                <div className="rounded-md bg-slate-100 p-1 text-slate-600">
+                  <Send className="w-4 h-4" />
                 </div>
-                <span className="font-medium text-purple-700 text-sm">Refer Patient</span>
+                <span className="text-sm font-medium text-ink">Refer Patient</span>
               </button>
             )}
 
@@ -276,28 +276,28 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
             {onDeathCertificate && isDeceased && (
               <button
                 onClick={(e) => handleAction(e, () => onDeathCertificate(patient))}
-                className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-red-50 transition-colors"
+                className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-critical-50"
               >
-                <div className="p-1 rounded-lg bg-red-100">
-                  <AlertTriangle className="w-4 h-4 text-red-600" />
+                <div className="rounded-md bg-critical-50 p-1 text-critical-700">
+                  <AlertTriangle className="w-4 h-4" />
                 </div>
-                <span className="font-medium text-red-700 text-sm">Death Certificate</span>
+                <span className="text-sm font-medium text-critical-700">Death Certificate</span>
               </button>
             )}
 
             {/* Divider */}
-            <div className="my-1 border-t border-slate-100" />
+            <div className="my-1 border-t border-line" />
 
             {/* View Details */}
             {onViewDetails && (
               <button
                 onClick={(e) => handleAction(e, () => onViewDetails(patient))}
-                className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-slate-50 transition-colors"
+                className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-muted"
               >
-                <div className="p-1 rounded-lg bg-slate-100">
-                  <Eye className="w-4 h-4 text-slate-600" />
+                <div className="rounded-md bg-slate-100 p-1 text-slate-600">
+                  <Eye className="w-4 h-4" />
                 </div>
-                <span className="font-medium text-slate-700 text-sm">View Details</span>
+                <span className="text-sm font-medium text-ink">View Details</span>
               </button>
             )}
           </div>
@@ -312,10 +312,11 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
       {onQuickRecord && isActive && (
         <button
           onClick={(e) => handleAction(e, () => onQuickRecord(patient))}
-          className="p-2 rounded-full bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-md hover:shadow-lg active:scale-95 transition-all"
-          title="Quick Voice Note"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-50 text-primary-700 transition-colors hover:bg-primary-100 active:bg-primary-200"
+          title="Voice note"
+          aria-label={`Voice note for ${patient.name}`}
         >
-          <Mic className="w-4 h-4 sm:w-5 sm:h-5" />
+          <Mic className="h-[18px] w-[18px]" />
         </button>
       )}
 
@@ -327,14 +328,15 @@ const PatientActionMenu: React.FC<PatientActionMenuProps> = ({
           setIsOpen(!isOpen);
           setShowStatusSubmenu(false);
         }}
-        className={`p-2 rounded-full transition-all ${
-          isOpen
-            ? 'bg-slate-700 text-white shadow-md'
-            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:bg-slate-300'
+        className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+          isOpen ? 'bg-slate-200 text-ink' : 'text-ink-muted hover:bg-slate-100 hover:text-ink'
         }`}
-        title="Patient Actions"
+        title="More actions"
+        aria-label={`More actions for ${patient.name}`}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
       >
-        {isOpen ? <X className="w-4 h-4 sm:w-5 sm:h-5" /> : <MoreVertical className="w-4 h-4 sm:w-5 sm:h-5" />}
+        {isOpen ? <X className="h-[18px] w-[18px]" /> : <MoreVertical className="h-[18px] w-[18px]" />}
       </button>
 
       {/* Render dropdown menu using Portal */}

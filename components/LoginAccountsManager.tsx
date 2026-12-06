@@ -13,6 +13,9 @@ import {
 } from '../services/institutionStaffService';
 import CredentialsModal from './CredentialsModal';
 import { confirmDialog } from '../utils/confirmDialog';
+import { KeyRound, Pencil, Search, Trash2, UserPlus, Users } from 'lucide-react';
+import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Select, cn } from './ui';
+import type { Tone } from './ui';
 
 /**
  * Add / edit / disable / reset / remove NeoLink logins.
@@ -34,15 +37,12 @@ interface Props {
 const STAFF_ROLES: LoginAccountRole[] = [UserRole.Doctor, UserRole.Nurse, UserRole.DataOperator];
 const OFFICIALS_GROUP = '__officials__';
 
-const inputClass =
-  'mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 font-normal text-slate-900 outline-none focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-400/20';
-
-const roleBadge: Record<string, string> = {
-  Admin: 'bg-sky-50 text-sky-700',
-  Doctor: 'bg-violet-50 text-violet-700',
-  Nurse: 'bg-emerald-50 text-emerald-700',
-  'Data Operator': 'bg-amber-50 text-amber-700',
-  Official: 'bg-slate-100 text-slate-700',
+const ROLE_TONE: Record<string, Tone> = {
+  Admin: 'primary',
+  Doctor: 'primary',
+  Nurse: 'success',
+  'Data Operator': 'warning',
+  Official: 'neutral',
 };
 
 const LoginAccountsManager: React.FC<Props> = ({ mode, onCountChange }) => {
@@ -246,155 +246,179 @@ const LoginAccountsManager: React.FC<Props> = ({ mode, onCountChange }) => {
     const key = keyOf(account);
     if (editing?.key === key) {
       return (
-        <div key={key} className="grid gap-3 rounded-xl border border-sky-200 bg-sky-50/40 p-4 md:grid-cols-[1fr_200px_auto] md:items-end">
-          <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-            Name
-            <input type="text" value={editing.displayName} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 outline-none focus:border-sky-500" />
-          </label>
-          {account.collection === 'approved_users' ? (
-            <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Role
-              <select value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as LoginAccountRole })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 outline-none focus:border-sky-500">
-                {roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}
-              </select>
-            </label>
-          ) : <div />}
-          <div className="flex gap-2">
-            <button type="button" disabled={saving} onClick={() => handleSaveEdit(account)} className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50">Save</button>
-            <button type="button" disabled={saving} onClick={() => setEditing(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
-          </div>
-        </div>
+        <li key={key} className="bg-primary-50/40 px-4 py-4">
+          <form
+            className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_200px_auto] md:items-end"
+            onSubmit={(e) => { e.preventDefault(); handleSaveEdit(account); }}
+          >
+            <Field label="Name">
+              {(control) => <Input {...control} value={editing.displayName} onChange={(e) => setEditing({ ...editing, displayName: e.target.value })} autoFocus />}
+            </Field>
+            {account.collection === 'approved_users' ? (
+              <Field label="Role">
+                {(control) => (
+                  <Select {...control} value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value as LoginAccountRole })}>
+                    {roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}
+                  </Select>
+                )}
+              </Field>
+            ) : <div className="hidden md:block" />}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={saving}>Save</Button>
+              <Button variant="secondary" disabled={saving} onClick={() => setEditing(null)}>Cancel</Button>
+            </div>
+          </form>
+        </li>
       );
     }
 
     return (
-      <div key={key} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
+      <li key={key} className="flex flex-col gap-3 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-center gap-3">
-          <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold ${account.enabled ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-700'}`}>
+          <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold', account.enabled ? 'bg-primary-50 text-primary-700' : 'bg-slate-100 text-slate-500')}>
             {account.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
-          </div>
+          </span>
           <div className="min-w-0">
-            <p className="truncate font-bold text-slate-900">{account.displayName}</p>
-            <p className="truncate text-sm text-slate-500">{account.email}</p>
+            <p className={cn('truncate text-sm font-semibold', account.enabled ? 'text-ink' : 'text-ink-muted')}>{account.displayName}</p>
+            <p className="truncate text-sm text-ink-muted">{account.email}</p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              <Badge tone={ROLE_TONE[account.role] || 'neutral'}>{account.role}</Badge>
+              {!account.enabled && <Badge tone="critical" dot>Disabled</Badge>}
+            </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${roleBadge[account.role] || 'bg-slate-100 text-slate-700'}`}>{account.role}</span>
-          <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${account.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>{account.enabled ? 'Active' : 'Disabled'}</span>
-          {account.canManage ? (
-            <>
-              {account.collection !== 'institutions' && (
-                <button type="button" disabled={saving} onClick={() => handleToggle(account)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{account.enabled ? 'Disable' : 'Enable'}</button>
-              )}
-              <button type="button" disabled={saving} onClick={() => setEditing({ key, displayName: account.displayName, role: account.role })} className="rounded-lg border border-sky-200 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-50 disabled:opacity-50">Edit</button>
-              <button type="button" disabled={saving} onClick={() => handleReset(account)} className="rounded-lg border border-teal-200 px-3 py-1.5 text-xs font-bold text-teal-700 hover:bg-teal-50 disabled:opacity-50">Reset password</button>
-              <button type="button" disabled={saving} onClick={() => handleRemove(account)} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Remove</button>
-            </>
-          ) : (
-            <span className="text-xs text-slate-500">Managed by the NeoLink SuperAdmin</span>
-          )}
-        </div>
-      </div>
+        {account.canManage ? (
+          <div className="-ml-2 flex flex-wrap items-center gap-1 lg:ml-0 lg:justify-end">
+            <Button size="sm" variant="ghost" disabled={saving} leadingIcon={<Pencil className="h-4 w-4" />} onClick={() => setEditing({ key, displayName: account.displayName, role: account.role })}>Edit</Button>
+            <Button size="sm" variant="ghost" disabled={saving} leadingIcon={<KeyRound className="h-4 w-4" />} onClick={() => handleReset(account)}>Reset password</Button>
+            {account.collection !== 'institutions' && (
+              <Button size="sm" variant="ghost" disabled={saving} onClick={() => handleToggle(account)}>{account.enabled ? 'Disable' : 'Enable'}</Button>
+            )}
+            <Button size="sm" variant="ghost" disabled={saving} leadingIcon={<Trash2 className="h-4 w-4" />} onClick={() => handleRemove(account)} className="text-critical-700 hover:bg-critical-50 hover:text-critical-700">Remove</Button>
+          </div>
+        ) : (
+          <p className="text-xs text-ink-subtle">Managed by the NeoLink SuperAdmin</p>
+        )}
+      </li>
     );
   };
 
   return (
-    <div className="space-y-5">
-      {message && (
-        <p role={message.kind === 'err' ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm font-semibold ${message.kind === 'err' ? 'border-red-300 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
-          {message.text}
-        </p>
-      )}
+    <div className="space-y-6">
+      {message && <Alert tone={message.kind === 'err' ? 'critical' : 'success'}>{message.text}</Alert>}
 
       {/* ---------------- add ---------------- */}
-      <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Access management</p>
-        <h2 className="mt-1 text-lg font-bold text-slate-900">Add a login</h2>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          One login per person, with their real email. NeoLink creates the first password and shows it to you once.
-          {isAllMode && ' Officials are added from Users → Officials.'}
-        </p>
+      <Card padding="lg" as="section">
+        <CardHeader
+          icon={<UserPlus className="h-5 w-5" />}
+          title="Add a login"
+          description={<>One login per person, using their own email. NeoLink makes the first password and shows it to you once.{isAllMode && ' Officials are added from Users → Officials.'}</>}
+        />
 
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <label className="text-sm font-semibold text-slate-700">
-            Full name
-            <input type="text" value={form.displayName} onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))} className={inputClass} />
-          </label>
-          <label className="text-sm font-semibold text-slate-700">
-            Email
-            <input type="email" value={form.email} onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))} autoComplete="off" className={inputClass} />
-          </label>
-          <label className="text-sm font-semibold text-slate-700">
-            Role
-            <select value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value as LoginAccountRole }))} className={inputClass}>
-              {roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}
-            </select>
-          </label>
-          {isAllMode ? (
-            <label className="text-sm font-semibold text-slate-700">
-              Hospital
-              <select value={form.institutionId} onChange={(e) => setForm((prev) => ({ ...prev, institutionId: e.target.value }))} className={inputClass}>
-                <option value="">Choose a hospital…</option>
-                {institutions.filter((inst) => inst.isActive).map((inst) => <option key={inst.id} value={inst.id}>{inst.name}</option>)}
-              </select>
-            </label>
-          ) : (
-            <div className="text-sm font-semibold text-slate-700">
-              Hospital
-              <p className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 font-normal text-slate-700">{mode.kind === 'institution' ? mode.institutionName : ''}</p>
-            </div>
-          )}
-        </div>
+        <form
+          className="mt-5 space-y-4"
+          onSubmit={(e) => { e.preventDefault(); handleCreate(); }}
+        >
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Field label="Full name" required>
+              {(control) => <Input {...control} value={form.displayName} onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))} autoComplete="off" />}
+            </Field>
+            <Field label="Email" required>
+              {(control) => <Input {...control} type="email" inputMode="email" value={form.email} onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))} autoComplete="off" />}
+            </Field>
+            <Field label="Role" required>
+              {(control) => (
+                <Select {...control} value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value as LoginAccountRole }))}>
+                  {roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}
+                </Select>
+              )}
+            </Field>
+            {isAllMode ? (
+              <Field label="Hospital" required>
+                {(control) => (
+                  <Select {...control} value={form.institutionId} onChange={(e) => setForm((prev) => ({ ...prev, institutionId: e.target.value }))}>
+                    <option value="">Choose a hospital…</option>
+                    {institutions.filter((inst) => inst.isActive).map((inst) => <option key={inst.id} value={inst.id}>{inst.name}</option>)}
+                  </Select>
+                )}
+              </Field>
+            ) : (
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium text-ink">Hospital</p>
+                <p className="flex h-11 items-center rounded-lg border border-line bg-surface-muted px-3.5 text-sm text-ink-muted">{mode.kind === 'institution' ? mode.institutionName : ''}</p>
+              </div>
+            )}
+          </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <span>Give the password to the person directly. They can change it to their own anytime.</span>
-          <button type="button" onClick={handleCreate} disabled={saving} className="rounded-xl bg-sky-600 px-5 py-2.5 font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50">
-            {saving ? 'Saving…' : 'Create login'}
-          </button>
-        </div>
-      </section>
+          <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-ink-muted">Give the password to the person yourself. They can change it any time.</p>
+            <Button type="submit" loading={saving} disabled={saving} leadingIcon={<UserPlus className="h-4 w-4" />} className="shrink-0">
+              {saving ? 'Saving…' : 'Create login'}
+            </Button>
+          </div>
+        </form>
+      </Card>
 
       {/* ---------------- list ---------------- */}
-      <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Authorised login accounts</h2>
-            <p className="mt-1 text-sm text-slate-500">Disable access, change a role, reset a forgotten password, or remove a login for good.</p>
+      <Card padding="none" as="section">
+        <div className="space-y-4 border-b border-line px-5 py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-ink">Login accounts</h2>
+              <p className="mt-0.5 text-sm text-ink-muted">Edit a role, reset a forgotten password, turn access off, or remove a login.</p>
+            </div>
+            <Badge className="shrink-0 tabular-nums">{filtered.length === accounts.length ? accounts.length : `${filtered.length} of ${accounts.length}`}</Badge>
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{filtered.length} of {accounts.length}</span>
-        </div>
-
-        <div className="mb-4 grid gap-3 md:grid-cols-[1fr_260px]">
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or email" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-500 focus:bg-white" />
-          {isAllMode && (
-            <select value={institutionFilter} onChange={(e) => setInstitutionFilter(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-500 focus:bg-white">
-              <option value="all">All hospitals</option>
-              {institutions.map((inst) => <option key={inst.id} value={inst.id}>{inst.name}</option>)}
-              <option value={OFFICIALS_GROUP}>Officials</option>
-            </select>
-          )}
+          <div className={cn('grid grid-cols-1 gap-3', isAllMode && 'md:grid-cols-[1fr_260px]')}>
+            <label htmlFor="login-search" className="sr-only">Search logins</label>
+            <Input id="login-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or email" leadingIcon={<Search className="h-4 w-4" />} />
+            {isAllMode && (
+              <>
+                <label htmlFor="login-hospital" className="sr-only">Hospital</label>
+                <Select id="login-hospital" value={institutionFilter} onChange={(e) => setInstitutionFilter(e.target.value)}>
+                  <option value="all">All hospitals</option>
+                  {institutions.map((inst) => <option key={inst.id} value={inst.id}>{inst.name}</option>)}
+                  <option value={OFFICIALS_GROUP}>Officials</option>
+                </Select>
+              </>
+            )}
+          </div>
         </div>
 
         {loading ? (
-          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">Loading login accounts…</div>
+          <ul className="divide-y divide-line" aria-label="Loading login accounts">
+            {[0, 1, 2].map((i) => (
+              <li key={i} className="flex items-center gap-3 px-4 py-4">
+                <span className="h-10 w-10 animate-pulse rounded-full bg-slate-100" />
+                <span className="flex-1 space-y-2">
+                  <span className="block h-3 w-40 animate-pulse rounded bg-slate-100" />
+                  <span className="block h-3 w-56 animate-pulse rounded bg-slate-100" />
+                </span>
+              </li>
+            ))}
+          </ul>
         ) : filtered.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">No login accounts found.</div>
+          <EmptyState
+            icon={<Users className="h-5 w-5" />}
+            title={search ? 'No logins match your search' : 'No logins yet'}
+            description={search ? 'Try a different name or email.' : 'Add the first login above.'}
+          />
         ) : isAllMode ? (
-          <div className="space-y-6">
+          <div>
             {groups.map(([groupKey, group]) => (
-              <div key={groupKey}>
-                <h3 className="mb-2 flex items-center justify-between text-sm font-bold text-slate-800">
-                  <span>{group.title}</span>
-                  <span className="text-xs font-semibold text-slate-500">{group.rows.length} login{group.rows.length === 1 ? '' : 's'}</span>
+              <div key={groupKey} className="border-b border-line last:border-b-0">
+                <h3 className="flex items-center justify-between bg-surface-muted px-4 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                  <span className="truncate">{group.title}</span>
+                  <span className="shrink-0 tabular-nums">{group.rows.length}</span>
                 </h3>
-                <div className="space-y-2">{group.rows.map(renderRow)}</div>
+                <ul className="divide-y divide-line">{group.rows.map(renderRow)}</ul>
               </div>
             ))}
           </div>
         ) : (
-          <div className="space-y-2">{filtered.map(renderRow)}</div>
+          <ul className="divide-y divide-line">{filtered.map(renderRow)}</ul>
         )}
-      </section>
+      </Card>
 
       <CredentialsModal
         isOpen={issued !== null}

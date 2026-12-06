@@ -3,14 +3,17 @@ import { confirmDialog } from './utils/confirmDialog';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { doc, getDoc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
-import { MotionConfig, motion } from 'framer-motion';
+import { MotionConfig } from 'framer-motion';
 import { auth, db, functions, authReady } from './firebaseConfig';
 import ErrorBoundary from './components/core/ErrorBoundary';
 import Login from './components/Login';
-import Header from './components/Header';
 import { UserRole, UserProfile, Patient, Unit, InstitutionUser, Official, ObservationOutcome } from './types';
 import { animations } from './theme/material3Theme';
-import SharedBottomNav from './components/SharedBottomNav';
+import AppShell, { ShellNavItem } from './components/shell/AppShell';
+import NotificationBell from './components/NotificationBell';
+import { Button, PageLoader } from './components/ui';
+import type { DashboardShellCommand } from './components/Dashboard';
+import { Activity, ArrowLeftRight, BarChart3, ClipboardList, FileText, House, Lock, Settings, Sparkles, Users } from 'lucide-react';
 import { ChatProvider } from './contexts/ChatContext';
 import { BackgroundSaveProvider } from './contexts/BackgroundSaveContext';
 import BackgroundSaveIndicator from './components/BackgroundSaveIndicator';
@@ -68,8 +71,12 @@ function App() {
   // Navigation State
   const [showPatientList, setShowPatientList] = useState(false);
   const [triggerAnalyticsScroll, setTriggerAnalyticsScroll] = useState(0);
-  const [triggerQuickActions, setTriggerQuickActions] = useState(0);
   const [institutionDoctors, setInstitutionDoctors] = useState<string[]>([]);
+
+  // App-shell navigation state (sidebar on desktop, bottom bar on phones)
+  const [shellCommand, setShellCommand] = useState<DashboardShellCommand | null>(null);
+  const [unreadReferrals, setUnreadReferrals] = useState(0);
+  const [dashboardSubView, setDashboardSubView] = useState<'mortality' | 'patient' | null>(null);
 
   // Refs for checking state inside popstate listener without re-binding
   const stateRef = React.useRef({
@@ -433,42 +440,6 @@ function App() {
     }
   };
 
-  const handleBottomNavAction = (tab: 'home' | 'patients' | 'analytics' | 'more') => {
-    // Reset secondary pages to show Dashboard
-    if (tab === 'home') {
-      setShowReferralManagement(false);
-      setShowAddPatientPage(false);
-      setShowAnalyticsPage(false);
-      setShowPatientList(false);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (tab === 'patients') {
-      setShowReferralManagement(false);
-      setShowAddPatientPage(false);
-      setShowAnalyticsPage(false);
-      setShowPatientList(true);
-      // Push history state for back button
-      window.history.pushState({ page: 'patientList' }, '', window.location.pathname);
-    } else if (tab === 'analytics') {
-      // Navigate to dedicated analytics page
-      setShowReferralManagement(false);
-      setShowAddPatientPage(false);
-      setShowPatientList(false);
-      setShowAnalyticsPage(true);
-      window.history.pushState({ page: 'analytics' }, '', window.location.pathname);
-    } else if (tab === 'more') {
-      console.log('🔘 App: More tab clicked calling setTriggerQuickActions');
-      setShowReferralManagement(false);
-      setShowAddPatientPage(false);
-      setShowAnalyticsPage(false);
-      setShowPatientList(false);
-      // Trigger quick actions in dashboard
-      setTimeout(() => {
-        console.log('🔘 App: Setting triggerQuickActions');
-        setTriggerQuickActions(prev => prev + 1);
-      }, 100);
-    }
-  };
-
   const handleViewInstitutionDashboard = (institutionId: string, institutionName: string) => {
     setSuperAdminViewingInstitution({ institutionId, institutionName });
     setShowSuperAdminPanel(false); // Hide SuperAdmin panel when viewing institution
@@ -530,58 +501,41 @@ function App() {
   // SuperAdmin / Institution Admin workflows; there is no self-service request.
   if (accessDenied) {
     return (
-      <div className="flex min-h-screen items-center justify-center neolink-app p-4">
-        <div className="w-full max-w-md rounded-3xl border border-sky-100 bg-white p-8 shadow-[0_20px_50px_-20px_rgba(14,165,233,0.28)]">
-          <>
-              <div className="flex justify-center mb-6">
-                <div className="bg-amber-50 border border-amber-100 p-4 rounded-full">
-                  <svg className="w-16 h-16 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                  </svg>
-                </div>
-              </div>
+      <div className="neolink-app flex min-h-[var(--screen-h)] items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-8">
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-warning-50 text-warning-700">
+            <Lock className="h-7 w-7" aria-hidden="true" />
+          </div>
+          <h1 className="text-center text-xl font-semibold text-ink">Account not authorized</h1>
+          <p className="mt-2 text-center text-sm leading-6 text-ink-muted">
+            This account is not currently linked to an active NeoLink role. Access is managed by the SuperAdmin or Institution Admin.
+          </p>
 
-              <h1 className="text-center text-2xl font-semibold text-slate-900">
-                Account not authorized
-              </h1>
-              <p className="mt-2 text-center text-sm leading-6 text-slate-600">
-                This account is not currently linked to an active NeoLink role. Access is managed by the SuperAdmin or Institution Admin.
-              </p>
+          <div className="mt-6 rounded-lg border border-line bg-surface-muted p-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-subtle">Signed-in account</p>
+            <p className="mt-1 truncate text-sm font-medium text-ink">{user?.email}</p>
+            {accessMessage && <p className="mt-2 text-xs text-ink-muted">{accessMessage}</p>}
+          </div>
 
-              <div className="bg-sky-50 border border-sky-100 rounded-lg p-4 mb-6">
-                <div className="flex items-center gap-3">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sky-700">Signed-in account</p>
-                    <p className="mt-2 truncate text-sm font-medium text-slate-900">{user?.email}</p>
-                    {accessMessage && <p className="mt-2 text-xs text-slate-500">{accessMessage}</p>}
-                  </div>
-                </div>
-              </div>
+          <div className="mt-6 space-y-2">
+            <Button
+              fullWidth
+              size="lg"
+              onClick={() => {
+                setAccessDenied(false);
+                setAccessMessage('');
+                setLoading(true);
+                if (user) void loadUserProfile(user);
+              }}
+            >
+              Re-check access
+            </Button>
+            <Button fullWidth size="lg" variant="secondary" onClick={handleLogout}>Sign out</Button>
+          </div>
 
-              <div className="mt-6 space-y-3">
-                <button
-                  onClick={() => {
-                    setAccessDenied(false);
-                    setAccessMessage('');
-                    setLoading(true);
-                    if (user) void loadUserProfile(user);
-                  }}
-                  className="w-full rounded-xl bg-sky-500 px-4 py-3 font-semibold text-white transition hover:bg-sky-600 shadow-md shadow-sky-500/20"
-                >
-                  Re-check access
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className="w-full rounded-xl border border-sky-100 bg-white px-4 py-3 font-semibold text-slate-700 transition hover:bg-sky-50"
-                >
-                  Sign out
-                </button>
-              </div>
-
-              <p className="mt-6 text-center text-xs leading-5 text-slate-500">
-                Only SuperAdmin, shared Institution Admin, and Official accounts can sign in.
-              </p>
-          </>
+          <p className="mt-6 text-center text-xs leading-5 text-ink-subtle">
+            Only SuperAdmin, shared Institution Admin, and Official accounts can sign in.
+          </p>
         </div>
       </div>
     );
@@ -590,19 +544,92 @@ function App() {
   // User profile not loaded
   if (!userProfile) {
     return (
-      <div className="neolink-app min-h-screen flex items-center justify-center pwa-full-height">
-        <motion.div
-          className="flex flex-col items-center gap-4"
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.3 }}
-        >
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-medical-teal"></div>
-          <p className="text-slate-600 text-sm">Loading profile...</p>
-        </motion.div>
-      </div>
+      <PageLoader fullScreen label="Loading your profile…" />
     );
   }
+
+  // ── App shell: one navigation model for hospital staff ─────────────────
+  type ShellPage = 'home' | 'patients' | 'referrals' | 'analytics' | 'reports' | 'admin';
+  const shellPage: ShellPage = showAdminPanel ? 'admin'
+    : showReferralManagement ? 'referrals'
+      : showAnalyticsPage ? 'analytics'
+        : showAIReportsPage ? 'reports'
+          : showPatientList ? 'patients'
+            : 'home';
+  const userRoles = [userProfile.role, ...(userProfile.allRoles ?? [])];
+  const hasAnyRole = (...roles: UserRole[]) => userRoles.some((r) => roles.includes(r));
+  const isClinicalLead = hasAnyRole(UserRole.Admin, UserRole.Doctor);
+  const canAddPatient = userProfile.role !== UserRole.Official &&
+    hasAnyRole(UserRole.Doctor, UserRole.Nurse, UserRole.DataOperator, UserRole.Admin, UserRole.SuperAdmin, UserRole.DistrictAdmin);
+  const canOpenReports = userProfile.role === UserRole.Admin || userProfile.role === UserRole.SuperAdmin || userProfile.role === UserRole.Doctor;
+
+  /** Switch between top-level pages. Sibling pages replace each other in
+   *  history, so the back button always returns to Home rather than walking
+   *  through every tab visited. */
+  const goToShellPage = (page: ShellPage, command?: DashboardShellCommand['type']) => {
+    const fromHome = shellPage === 'home';
+    setShowReferralManagement(page === 'referrals');
+    setShowAnalyticsPage(page === 'analytics');
+    setShowAIReportsPage(page === 'reports');
+    setShowAdminPanel(page === 'admin');
+    setShowPatientList(page === 'patients');
+    setShowAddPatientPage(false);
+    if (page === 'reports') aiReportsOpenedFromRef.current = 'dashboard';
+    if (page === 'home' || page === 'patients') {
+      setShellCommand({ type: command ?? 'reset', nonce: Date.now() });
+    }
+    if (page === 'home') {
+      if (!fromHome) syncHistoryPage('app');
+    } else if (page !== shellPage) {
+      const entry = { page: page === 'patients' ? 'patientList' : page === 'reports' ? 'aiReports' : page };
+      if (fromHome) window.history.pushState(entry, '', window.location.pathname);
+      else window.history.replaceState(entry, '', window.location.pathname);
+    }
+    window.scrollTo({ top: 0 });
+  };
+
+  const startAddPatient = () => {
+    if (shellPage === 'home' || shellPage === 'patients') {
+      setShellCommand({ type: 'add', nonce: Date.now() });
+    } else {
+      goToShellPage('home', 'add');
+    }
+  };
+
+  const shellItems: ShellNavItem[] = [
+    { key: 'home', label: 'Home', icon: House, section: 'ward', mobile: 'tab', onSelect: () => goToShellPage('home') },
+    { key: 'patients', label: 'Patients', icon: Users, section: 'ward', mobile: 'tab', onSelect: () => goToShellPage('patients') },
+    ...(isClinicalLead ? [{ key: 'referrals', label: 'Referrals', icon: ArrowLeftRight, section: 'ward' as const, mobile: 'tab' as const, badge: unreadReferrals, onSelect: () => goToShellPage('referrals') }] : []),
+    ...(hasAnyRole(UserRole.Admin, UserRole.Doctor, UserRole.Nurse) ? [{ key: 'handoff', label: 'Shift handoff', icon: ClipboardList, section: 'ward' as const, mobile: 'more' as const, description: 'Summary of every patient for the next shift', onSelect: () => goToShellPage('home', 'handoff') }] : []),
+    { key: 'analytics', label: 'Analytics', icon: BarChart3, section: 'insights', mobile: isClinicalLead ? 'more' : 'tab', description: 'Trends, outcomes and quality indicators', onSelect: () => goToShellPage('analytics') },
+    ...(isClinicalLead ? [{ key: 'mortality', label: 'Mortality review', icon: Activity, section: 'insights' as const, mobile: 'more' as const, description: 'Deaths, causes and death reviews', onSelect: () => goToShellPage('home', 'mortality') }] : []),
+    ...(canOpenReports ? [{ key: 'reports', label: 'Report builder', icon: FileText, section: 'insights' as const, mobile: 'more' as const, description: 'Detailed reports to print or share', onSelect: () => goToShellPage('reports') }] : []),
+    ...(isClinicalLead && userProfile.institutionId ? [{ key: 'ai-analysis', label: 'AI Analysis', icon: Sparkles, section: 'insights' as const, mobile: 'more' as const, description: 'Mortality-reduction analysis', onSelect: openAIAnalysis }] : []),
+    ...(userProfile.role === UserRole.Admin ? [{ key: 'admin', label: 'Hospital admin', icon: Settings, section: 'manage' as const, mobile: 'more' as const, description: 'Beds, staff logins and settings', onSelect: () => goToShellPage('admin') }] : []),
+  ];
+
+  const activeShellKey = shellPage === 'home' && dashboardSubView === 'mortality' ? 'mortality' : shellPage;
+
+  const renderShell = (content: React.ReactNode) => (
+    <AppShell
+      items={shellItems}
+      active={activeShellKey}
+      onAdd={canAddPatient ? startAddPatient : undefined}
+      user={{
+        name: institutionUserData?.displayName || userProfile.displayName || user.email || 'User',
+        role: userProfile.role,
+        email: user.email || undefined,
+      }}
+      institutionName={userProfile.institutionName}
+      onLogout={handleLogout}
+      onRefresh={() => window.location.reload()}
+      renderBell={(placement) => userProfile.institutionId ? (
+        <NotificationBell institutionId={userProfile.institutionId} userEmail={user.email || ''} placement={placement} />
+      ) : null}
+    >
+      {content}
+    </AppShell>
+  );
 
   // AI Analysis (mortality reduction): SuperAdmins see everything; Officials see
   // their assigned institutions; hospital admins and doctors see their own
@@ -628,66 +655,34 @@ function App() {
   // Show SuperAdmin Dashboard - SuperAdmins ONLY see this dashboard
   if (userProfile.role === UserRole.SuperAdmin && !superAdminViewingInstitution) {
     return (
-      <div className="min-h-screen neolink-app text-slate-900">
-        <Header
-          userRole={UserRole.SuperAdmin}
-          onLogout={handleLogout}
-          collegeName="Super Admin Control System"
+      <Suspense fallback={<PageLoader fullScreen label="Loading SuperAdmin…" />}>
+        <SuperAdminDashboard
+          userEmail={user.email!}
+          onBack={handleLogout} // SuperAdmin signs out instead of going to a regular dashboard
+          onViewInstitutionDashboard={handleViewInstitutionDashboard}
+          onOpenAIAnalysis={openAIAnalysis}
         />
-        <main>
-          <Suspense fallback={<DashboardSkeleton title="SuperAdmin Dashboard" />}>
-            <SuperAdminDashboard
-              userEmail={user.email!}
-              onBack={handleLogout} // SuperAdmin logs out instead of going to regular dashboard
-              onViewInstitutionDashboard={handleViewInstitutionDashboard}
-              onOpenAIAnalysis={openAIAnalysis}
-            />
-          </Suspense>
-        </main>
-      </div>
+      </Suspense>
     );
   }
 
   // Show Admin Dashboard
   if (showAdminPanel && userProfile.role === UserRole.Admin && userProfile.institutionId) {
-    return (
-      <div className="min-h-screen neolink-app text-slate-900">
-        <Header
-          userRole={userProfile.role}
-          onLogout={handleLogout}
-          collegeName={userProfile.institutionName}
-          onShowReferrals={() => {
-            setShowReferralManagement(true);
-            window.history.pushState({ page: 'referrals' }, '', window.location.pathname);
-          }}
+    return renderShell(
+      <Suspense fallback={<PageLoader label="Loading hospital admin…" />}>
+        <AdminDashboard
+          institutionId={userProfile.institutionId}
+          institutionName={userProfile.institutionName!}
+          adminEmail={user.email!}
         />
-        <main>
-          <div className="container mx-auto p-4 sm:p-6">
-            <Suspense fallback={<DashboardSkeleton title="Admin Dashboard" />}>
-              <AdminDashboard
-                institutionId={userProfile.institutionId}
-                institutionName={userProfile.institutionName!}
-                adminEmail={user.email!}
-                onBack={() => setShowAdminPanel(false)}
-              />
-            </Suspense>
-          </div>
-        </main>
-      </div>
+      </Suspense>
     );
   }
 
   // Show Official Dashboard (view-only access to institutions)
   if (userProfile.role === UserRole.Official && officialData) {
     return (
-      <Suspense fallback={
-        <div className="bg-slate-100 dark:bg-slate-900 min-h-screen flex items-center justify-center">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-            <p className="text-slate-600 dark:text-slate-400 text-lg">Loading Official Dashboard...</p>
-          </div>
-        </div>
-      }>
+      <Suspense fallback={<PageLoader fullScreen label="Loading dashboard…" />}>
         <OfficialDashboard
           official={officialData}
           userEmail={user.email!}
@@ -701,14 +696,7 @@ function App() {
   // Show SuperAdmin viewing institution dashboard
   if (superAdminViewingInstitution && userProfile.role === UserRole.SuperAdmin) {
     return (
-      <Suspense fallback={
-        <div className="neolink-app min-h-screen flex items-center justify-center">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-medical-blue mx-auto mb-4"></div>
-            <p className="text-slate-600 text-lg">Loading Institution Dashboard...</p>
-          </div>
-        </div>
-      }>
+      <Suspense fallback={<PageLoader fullScreen label="Loading hospital…" />}>
         <AdminDashboard
           institutionId={superAdminViewingInstitution.institutionId}
           institutionName={superAdminViewingInstitution.institutionName}
@@ -721,64 +709,25 @@ function App() {
 
   // Show Referral Management Page
   if (showReferralManagement && userProfile.institutionId) {
-    return (
-      <div className="min-h-screen neolink-app text-slate-900 pb-[calc(6rem+env(safe-area-inset-bottom))]">
-        <Header
+    return renderShell(
+      <Suspense fallback={<PageLoader label="Loading referrals…" />}>
+        <ReferralManagementPage
+          institutionId={userProfile.institutionId}
+          institutionName={userProfile.institutionName || ''}
+          userEmail={user.email || ''}
           userRole={userProfile.role}
-          onLogout={handleLogout}
-          collegeName={userProfile.institutionName}
-          onShowReferrals={() => { }} // Already on referrals page
+          userName={userProfile.displayName || ''}
+          onBack={() => goToShellPage('home')}
         />
-        <main>
-          <div className="container mx-auto p-0 sm:p-6">
-            <Suspense fallback={
-              <div className="neolink-app min-h-screen flex items-center justify-center">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
-              </div>
-            }>
-              <ReferralManagementPage
-                institutionId={userProfile.institutionId}
-                institutionName={userProfile.institutionName || ''}
-                userEmail={user.email || ''}
-                userRole={userProfile.role}
-                userName={userProfile.displayName || ''}
-                onBack={() => {
-                  setShowReferralManagement(false);
-                  window.history.replaceState({ page: 'app' }, '', window.location.pathname);
-                }}
-              />
-            </Suspense>
-          </div>
-        </main>
-        <SharedBottomNav
-          activeTab="more" // Referrals is kind of 'more' or we can just leave it unset
-          onTabChange={handleBottomNavAction}
-          onAddPatient={() => {
-            if (userProfile.role === UserRole.Admin) {
-              setPatientToEdit(null);
-              setDefaultUnitForAdd(undefined);
-              setShowAddPatientPage(true);
-            }
-          }}
-          showAddButton={false} // Use FAB if desired, or here we can show FAB? 
-        // Actually user removed Add button from bar, so keep false
-        />
-      </div>
+      </Suspense>
     );
   }
 
   // Show Analytics Page - Full dedicated analytics view (lazy loaded with its own data fetching)
   if (showAnalyticsPage && userProfile.institutionId) {
-    return (
-      <div className="min-h-screen neolink-app text-slate-900">
-        <Suspense fallback={
-          <div className="neolink-app min-h-screen flex items-center justify-center">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-500 mx-auto mb-4"></div>
-              <p className="text-slate-600 text-lg">Loading Analytics...</p>
-            </div>
-          </div>
-        }>
+    return renderShell(
+      <div className="min-h-screen text-ink">
+        <Suspense fallback={<PageLoader label="Loading analytics…" />}>
           <AnalyticsPage
             institutionId={userProfile.institutionId}
             selectedUnit={dashboardSelectedUnit}
@@ -809,16 +758,9 @@ function App() {
     userProfile.role === UserRole.Doctor;
 
   if (showAIReportsPage && userProfile.institutionId && canAccessAIReports) {
-    return (
-      <div className="min-h-screen neolink-app text-slate-900">
-        <Suspense fallback={
-          <div className="neolink-app min-h-screen flex items-center justify-center">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-sky-500 mx-auto mb-4"></div>
-              <p className="text-slate-600 text-lg">Loading report builder...</p>
-            </div>
-          </div>
-        }>
+    return renderShell(
+      <div className="min-h-screen text-ink">
+        <Suspense fallback={<PageLoader label="Loading report builder…" />}>
           <AIReportsPage
             institutionId={userProfile.institutionId}
             institutionName={userProfile.institutionName}
@@ -835,14 +777,7 @@ function App() {
   // Show Add/Edit Patient Page - Full screen without app header for maximum space
   if (showAddPatientPage && userProfile.institutionId) {
     return (
-      <Suspense fallback={
-        <div className="bg-slate-100 h-screen flex items-center justify-center">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-500 mx-auto mb-4"></div>
-            <p className="text-slate-600 text-lg">Loading Patient Form...</p>
-          </div>
-        </div>
-      }>
+      <Suspense fallback={<PageLoader fullScreen label="Opening patient form…" />}>
         <PatientForm
           patientToEdit={patientToEdit}
           onSave={async (patientData: Patient) => {
@@ -934,73 +869,42 @@ function App() {
               }}
               reducedMotion="user"
             >
-              <div className="min-h-screen neolink-app text-slate-900 no-double-tap-zoom">
-                <Header
-                  userRole={userProfile.role}
-                  onLogout={handleLogout}
-                  collegeName={userProfile.institutionName}
-                  onShowReferrals={() => {
-            setShowReferralManagement(true);
-            window.history.pushState({ page: 'referrals' }, '', window.location.pathname);
-          }}
-                />
-
-                <main>
-                  <div className="container mx-auto p-4 sm:p-6">
-                    <Suspense fallback={<DashboardSkeleton title="Dashboard" />}>
-                      <Dashboard
-                        userRole={userProfile.role}
-                        institutionId={userProfile.institutionId}
-                        institutionName={userProfile.institutionName}
-                        userEmail={user.email || ''}
-                        displayName={institutionUserData?.displayName || userProfile.displayName}
-                        allowedDashboards={institutionUserData?.allowedDashboards}
-                        allRoles={userProfile.allRoles}
-                        setShowSuperAdminPanel={setShowSuperAdminPanel}
-                        setShowAdminPanel={setShowAdminPanel}
-                        onShowReferrals={() => {
-            setShowReferralManagement(true);
-            window.history.pushState({ page: 'referrals' }, '', window.location.pathname);
-          }}
-                        onShowAddPatient={(patient: any, unit?: Unit) => {
-                          setPatientToEdit(patient || null);
-                          setDefaultUnitForAdd(unit);
-                          setShowAddPatientPage(true);
-                        }}
-                        onShowAnalytics={() => {
-                          setShowAnalyticsPage(true);
-                          window.history.pushState({ page: 'analytics' }, '', window.location.pathname);
-                        }}
-                        onShowAIReports={() => {
-                          setShowAIReportsPage(true);
-                          aiReportsOpenedFromRef.current = 'dashboard';
-                          window.history.pushState({ page: 'aiReports', from: 'dashboard' }, '', window.location.pathname);
-                        }}
-                        onShowAIAnalysis={openAIAnalysis}
-                        showPatientList={showPatientList}
-                        setShowPatientList={setShowPatientList}
-                        triggerAnalyticsScroll={triggerAnalyticsScroll}
-                        triggerQuickActions={triggerQuickActions}
-                        doctors={institutionDoctors}
-                        onUnitChange={setDashboardSelectedUnit}
-                        onFacilitiesLoaded={setDashboardEnabledFacilities}
-                      />
-                    </Suspense>
-                  </div>
-                </main>
-
-                <SharedBottomNav
-                  activeTab={showPatientList ? 'patients' : 'home'}
-                  onTabChange={handleBottomNavAction}
-                  onAddPatient={() => {
-                    // Add button removed from bar per user request, but handler kept if we re-enable
-                    setPatientToEdit(null);
-                    setDefaultUnitForAdd(undefined);
-                    setShowAddPatientPage(true);
-                  }}
-                  showAddButton={false}
-                />
-              </div>
+              {renderShell(
+                <div className="no-double-tap-zoom">
+                  <Suspense fallback={<DashboardSkeleton title="Dashboard" />}>
+                    <Dashboard
+                      userRole={userProfile.role}
+                      institutionId={userProfile.institutionId}
+                      institutionName={userProfile.institutionName}
+                      userEmail={user.email || ''}
+                      displayName={institutionUserData?.displayName || userProfile.displayName}
+                      allowedDashboards={institutionUserData?.allowedDashboards}
+                      allRoles={userProfile.allRoles}
+                      setShowSuperAdminPanel={setShowSuperAdminPanel}
+                      setShowAdminPanel={(show: boolean) => show ? goToShellPage('admin') : goToShellPage('home')}
+                      onShowReferrals={() => goToShellPage('referrals')}
+                      onShowAddPatient={(patient: any, unit?: Unit) => {
+                        setPatientToEdit(patient || null);
+                        setDefaultUnitForAdd(unit);
+                        setShowAddPatientPage(true);
+                      }}
+                      onShowAnalytics={() => goToShellPage('analytics')}
+                      onShowAIReports={() => goToShellPage('reports')}
+                      onShowAIAnalysis={openAIAnalysis}
+                      showPatientList={showPatientList}
+                      setShowPatientList={setShowPatientList}
+                      triggerAnalyticsScroll={triggerAnalyticsScroll}
+                      doctors={institutionDoctors}
+                      onUnitChange={setDashboardSelectedUnit}
+                      onFacilitiesLoaded={setDashboardEnabledFacilities}
+                      shellCommand={shellCommand}
+                      onShellCommandHandled={() => setShellCommand(null)}
+                      onUnreadReferralsChange={setUnreadReferrals}
+                      onSubViewChange={setDashboardSubView}
+                    />
+                  </Suspense>
+                </div>
+              )}
             </MotionConfig>
           </ErrorBoundary>
         </ChatProvider>

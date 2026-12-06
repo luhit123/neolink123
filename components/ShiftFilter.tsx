@@ -29,33 +29,32 @@ const ShiftFilter: React.FC<ShiftFilterProps> = ({ onFilterChange }) => {
         onFilterChange({ enabled, startTime, endTime });
     }, [enabled, startTime, endTime, onFilterChange]);
 
+    const timeInput =
+        'h-11 w-full min-w-0 rounded-lg border border-line-strong bg-white px-3 text-base tabular-nums text-ink shadow-xs outline-none focus:border-primary-500 focus:ring-[3px] focus:ring-primary-500/15 sm:text-sm';
+
     return (
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <label className="flex items-center gap-1.5 sm:gap-2 cursor-pointer bg-slate-100 dark:bg-slate-800 rounded-lg px-2 sm:px-3 py-1.5 sm:py-2">
+        <div className="space-y-2">
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-3 py-2">
                 <input
                     type="checkbox"
                     checked={enabled}
                     onChange={(e) => setEnabled(e.target.checked)}
-                    className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                    className="h-5 w-5 cursor-pointer rounded border-line-strong accent-[var(--color-primary-600)]"
                 />
-                <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">⏰ Shift</span>
+                <span className="text-sm text-ink">Only patients admitted during a shift</span>
             </label>
 
             {enabled && (
-                <div className="flex items-center gap-1 sm:gap-2 bg-slate-100 dark:bg-slate-800 rounded-lg px-2 sm:px-3 py-1 sm:py-2">
-                    <input
-                        type="time"
-                        value={startTime}
-                        onChange={(e) => setStartTime(e.target.value)}
-                        className="bg-transparent border-0 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium focus:ring-0 cursor-pointer w-16 sm:w-20"
-                    />
-                    <span className="text-slate-400 text-xs">→</span>
-                    <input
-                        type="time"
-                        value={endTime}
-                        onChange={(e) => setEndTime(e.target.value)}
-                        className="bg-transparent border-0 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium focus:ring-0 cursor-pointer w-16 sm:w-20"
-                    />
+                <div className="flex items-center gap-2">
+                    <label className="min-w-0 flex-1">
+                        <span className="sr-only">Shift start</span>
+                        <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className={timeInput} />
+                    </label>
+                    <span className="text-sm text-ink-subtle" aria-hidden="true">to</span>
+                    <label className="min-w-0 flex-1">
+                        <span className="sr-only">Shift end</span>
+                        <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className={timeInput} />
+                    </label>
                 </div>
             )}
         </div>

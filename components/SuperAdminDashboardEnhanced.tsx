@@ -37,6 +37,9 @@ import DataExportPage from './DataExportPage';
 import DataMigrationPanel from './DataMigrationPanel';
 
 import { sendPasswordReset } from '../services/authService';
+import { BrandMark, initialsOf } from './shell/AppShell';
+import { Alert, Badge, Button, PageLoader, StatTile, cn } from './ui';
+import { LogOut, Menu, Plus, RefreshCw, Search, Sparkles, X as XIcon } from 'lucide-react';
 
 // Services
 import {
@@ -851,6 +854,8 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     if (categoryConfig && categoryConfig.subCategories.length > 0) {
       setActiveSubCategory(categoryConfig.subCategories[0].id);
     }
+    // On phones, close the drawer unless there are sub-sections to pick from.
+    if (!categoryConfig || categoryConfig.subCategories.length <= 1) setMobileNavOpen(false);
   };
 
   // ============================================
@@ -870,23 +875,13 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     color: string,
     change?: number
   ) => (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.45)] transition-shadow hover:shadow-[0_16px_36px_-24px_rgba(15,23,42,0.55)]"
-    >
-      <div className="mb-3 sm:mb-5 flex items-center justify-between">
-        <div className="rounded-xl bg-slate-100 p-2 sm:p-3 text-slate-600">{icon}</div>
-        {change !== undefined && (
-          <span className={`text-xs font-semibold ${change >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-            {change >= 0 ? '+' : ''}
-            {change}%
-          </span>
-        )}
-      </div>
-      <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
-      <p className="mt-1 text-xs sm:text-sm text-slate-500">{label}</p>
-    </motion.div>
+    <StatTile
+      label={label}
+      value={value}
+      tone="neutral"
+      icon={<span className="[&_svg]:h-4 [&_svg]:w-4">{icon}</span>}
+      hint={change !== undefined ? `${change >= 0 ? '+' : ''}${change}% vs last period` : undefined}
+    />
   );
 
   // ============================================
@@ -897,35 +892,30 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
     if (activeSubCategory === 'system-health') {
       return (
         <div className="space-y-8">
-          <section className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-600">System overview</p>
-              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">The whole network, at a glance</h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-                A calm operating view across every institution. Focus on capacity, patient flow, and safety signals before opening detailed tools.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <button
+          <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <p className="max-w-2xl text-sm text-ink-muted">
+              Every hospital on NeoLink: capacity, patient flow and safety signals.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                leadingIcon={<Plus className="h-4 w-4" />}
                 onClick={() => {
                   setActiveCategory('institutions');
                   setActiveSubCategory('add-new');
                 }}
-                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
               >
-                <Icons.Plus />
-                Add institution
-              </button>
-              <button
+                Add hospital
+              </Button>
+              <Button
+                variant="secondary"
+                leadingIcon={<Search className="h-4 w-4" />}
                 onClick={() => {
                   setActiveCategory('patients');
                   setActiveSubCategory('search');
                 }}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
               >
-                <Icons.Search />
                 Find a patient
-              </button>
+              </Button>
             </div>
           </section>
 
@@ -2427,198 +2417,158 @@ const SuperAdminDashboardEnhanced: React.FC<SuperAdminDashboardEnhancedProps> = 
   // ============================================
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-16 h-16 border-4 border-violet-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-slate-600">Loading SuperAdmin Dashboard...</p>
-        </div>
-      </div>
-    );
+    return <PageLoader fullScreen label="Loading SuperAdmin…" />;
   }
 
+  const currentSub = currentCategory?.subCategories.find((sub) => sub.id === activeSubCategory);
+
   return (
-    <div className="min-h-screen neolink-app text-slate-900">
-      {/* Sidebar */}
+    <div className="min-h-[var(--screen-h)] bg-canvas text-ink">
+      {/* Sidebar: always visible on desktop, slide-in drawer on phones */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-[#0b1220] text-white transition-all duration-300 ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'} ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:inset-y-auto lg:z-40 lg:h-full pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0`}>
-        {/* Logo */}
-        <div className="border-b border-white/10 p-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 ring-1 ring-violet-300/20">
-              <span className="text-lg font-semibold text-sky-200">N</span>
+        aria-label="SuperAdmin navigation"
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-line bg-white pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform duration-200 lg:z-40 lg:w-64 lg:translate-x-0 lg:pt-0',
+          mobileNavOpen ? 'translate-x-0 shadow-2xl' : 'invisible -translate-x-full lg:visible',
+        )}
+      >
+        <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <BrandMark />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-ink">NeoLink</p>
+              <p className="truncate text-xs text-ink-muted">System administration</p>
             </div>
-            {showLabels && (
-              <div>
-                <h1 className="text-base font-semibold tracking-tight">NeoLink</h1>
-                <p className="mt-0.5 text-xs text-slate-400">System control centre</p>
-              </div>
-            )}
           </div>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close menu"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 lg:hidden"
+          >
+            <XIcon className="h-5 w-5" />
+          </button>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+        <nav className="flex-1 overflow-y-auto px-3 py-4">
           {onOpenAIAnalysis && (
             <button
+              type="button"
               onClick={onOpenAIAnalysis}
               title="AI Analysis: newborn and infant mortality reduction"
-              className="mb-3 flex w-full items-center gap-3 rounded-xl bg-sky-500/15 px-3 py-2.5 text-sm font-semibold text-sky-100 ring-1 ring-sky-300/30 transition-colors hover:bg-sky-500/25"
+              className="mb-4 flex h-11 w-full items-center gap-3 rounded-lg bg-primary-50 px-3 text-sm font-semibold text-primary-700 transition-colors hover:bg-primary-100"
             >
-              <Icons.AI />
-              {showLabels && <span className="flex-1 text-left">AI Analysis</span>}
+              <Sparkles className="h-5 w-5" />
+              <span className="flex-1 text-left">AI Analysis</span>
             </button>
           )}
-          {showLabels && <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Workspace</p>}
-          {CATEGORIES.map((category) => {
-            const Icon = category.icon;
-            const isActive = activeCategory === category.id;
-
-            return (
-              <div key={category.id}>
-                <button
-                  onClick={() => handleCategoryChange(category.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${isActive
-                    ? 'bg-white/10 text-white ring-1 ring-white/10'
-                    : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
-                    }`}
-                >
-                  <Icon />
-                  {showLabels && (
-                    <>
-                      <span className="font-medium flex-1 text-left">{category.label}</span>
-                      {isActive && <Icons.ChevronRight />}
-                    </>
+          <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-subtle">Workspace</p>
+          <ul className="space-y-0.5">
+            {CATEGORIES.map((category) => {
+              const Icon = category.icon;
+              const isActive = activeCategory === category.id;
+              return (
+                <li key={category.id}>
+                  <button
+                    type="button"
+                    onClick={() => handleCategoryChange(category.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={cn(
+                      'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors [&_svg]:h-5 [&_svg]:w-5',
+                      isActive ? 'bg-primary-50 text-primary-700' : 'text-ink-muted hover:bg-slate-100 hover:text-ink',
+                    )}
+                  >
+                    <Icon />
+                    <span className="flex-1 text-left">{category.label}</span>
+                  </button>
+                  {isActive && category.subCategories.length > 1 && (
+                    <ul className="mb-2 ml-5 mt-1 space-y-0.5 border-l border-line pl-3">
+                      {category.subCategories.map((sub) => (
+                        <li key={sub.id}>
+                          <button
+                            type="button"
+                            onClick={() => { setActiveSubCategory(sub.id); setMobileNavOpen(false); }}
+                            aria-current={activeSubCategory === sub.id ? 'page' : undefined}
+                            className={cn(
+                              'flex min-h-[2.5rem] w-full items-center rounded-md px-3 text-left text-sm transition-colors',
+                              activeSubCategory === sub.id ? 'font-semibold text-primary-700' : 'text-ink-muted hover:bg-slate-100 hover:text-ink',
+                            )}
+                          >
+                            {sub.label}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                </button>
-
-                {/* Sub-categories */}
-                {showLabels && isActive && (
-                  <div className="ml-4 mt-1 space-y-0.5 border-l border-white/10 pl-3">
-                    {category.subCategories.map((sub) => (
-                      <button
-                        key={sub.id}
-                        onClick={() => { setActiveSubCategory(sub.id); setMobileNavOpen(false); }}
-                        className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${activeSubCategory === sub.id
-                          ? 'bg-sky-500/15 font-semibold text-sky-100'
-                          : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'
-                          }`}
-                      >
-                        {sub.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                </li>
+              );
+            })}
+          </ul>
         </nav>
 
-        {/* Bottom Actions */}
-        <div className="border-t border-white/10 p-3">
+        <div className="border-t border-line p-3">
+          <div className="flex items-center gap-3 rounded-lg px-2 py-2">
+            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold text-primary-700">
+              {initialsOf(userEmail)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-ink">{userEmail}</p>
+              <p className="text-xs text-ink-muted">SuperAdmin</p>
+            </div>
+          </div>
           <button
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="hidden lg:flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white"
-          >
-            {sidebarCollapsed ? <Icons.ChevronRight /> : <Icons.ChevronLeft />}
-            {showLabels && <span>Collapse</span>}
-          </button>
-          <button
+            type="button"
             onClick={onBack}
-            className="mt-1 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-rose-300 transition-colors hover:bg-rose-500/10"
+            className="mt-1 flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-ink-muted transition-colors hover:bg-critical-50 hover:text-critical-700"
           >
-            <Icons.X />
-            {showLabels && <span>Exit Admin</span>}
+            <LogOut className="h-5 w-5" />
+            Sign out
           </button>
         </div>
       </aside>
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+          className="nl-fade-in fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
           onClick={() => setMobileNavOpen(false)}
           aria-hidden="true"
         />
       )}
 
-      {/* Main Content */}
-      <main
-        className={`${sidebarCollapsed ? 'lg:ml-20' : 'lg:ml-64'} min-h-screen transition-all duration-300`}
-      >
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-xl sm:px-6 sm:py-4 lg:px-10">
-          <div className="flex items-center justify-between gap-3 sm:gap-6">
+      <main className="min-h-[var(--screen-h)] lg:pl-64">
+        <header className="sticky top-0 z-30 border-b border-line bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+          <div className="flex h-16 items-center gap-2 px-2 sm:px-4 lg:px-8">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open menu"
-              className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 text-slate-700 lg:hidden"
+              aria-expanded={mobileNavOpen}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 lg:hidden"
             >
-              <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
+              <Menu className="h-5 w-5" />
             </button>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-                <span>SuperAdmin</span>
-                <span>/</span>
-                <span>{currentCategory?.label}</span>
-              </div>
-              <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-950">{currentCategory?.label}</h1>
+            <div className="min-w-0 flex-1 px-1">
+              <p className="truncate text-xs font-medium text-ink-subtle">{currentCategory?.label}</p>
+              <h1 className="truncate text-base font-semibold text-ink sm:text-lg">{currentSub?.label || currentCategory?.label}</h1>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="hidden rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:block">
-                Full network access
-              </div>
-              <span className="hidden max-w-[220px] truncate text-xs text-slate-500 lg:block">{userEmail}</span>
-              {/* Refresh */}
-              <button
-                onClick={refreshData}
-                disabled={refreshing}
-                aria-label="Refresh dashboard data"
-                className={`inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 ${refreshing ? 'animate-pulse' : ''
-                  }`}
-              >
-                <Icons.Refresh />
-                <span className="hidden sm:inline">Refresh</span>
-              </button>
-            </div>
+            <Badge tone="success" dot className="hidden sm:inline-flex">Full network access</Badge>
+            <button
+              type="button"
+              onClick={refreshData}
+              disabled={refreshing}
+              aria-label="Refresh data"
+              title="Refresh data"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink disabled:opacity-60"
+            >
+              <RefreshCw className={cn('h-5 w-5', refreshing && 'animate-spin')} />
+            </button>
           </div>
         </header>
 
-        {/* Content Area */}
-        <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-10">
-          {/* Alerts */}
-          <AnimatePresence>
-            {error && (
-              <motion.div
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl text-red-700"
-              >
-                {error}
-                <button onClick={() => setError('')} className="float-right">
-                  <Icons.X />
-                </button>
-              </motion.div>
-            )}
-            {success && (
-              <motion.div
-                initial={{ opacity: 0, y: -20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                className="mb-6 p-4 bg-green-50 border border-green-200 rounded-xl text-green-700"
-              >
-                {success}
-                <button onClick={() => setSuccess('')} className="float-right">
-                  <Icons.X />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+        <div className="mx-auto max-w-[1440px] space-y-6 px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
+          {error && <Alert tone="critical" onDismiss={() => setError('')}>{error}</Alert>}
+          {success && <Alert tone="success" onDismiss={() => setSuccess('')}>{success}</Alert>}
 
-          {/* Main Content */}
-          {renderContent()}
+          <div>{renderContent()}</div>
         </div>
       </main>
 

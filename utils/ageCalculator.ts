@@ -86,7 +86,7 @@ export function getFormattedAge(dateOfBirth: string | undefined, fallbackAge?: n
   // If we have date of birth, calculate current age dynamically in days
   if (dateOfBirth) {
     const { age } = calculateAgeFromBirthDate(dateOfBirth);
-    return `${age} Days`;
+    return `${age} ${age === 1 ? 'Day' : 'Days'}`;
   }
 
   // Fall back to stored age if no DOB - convert to days if possible
@@ -100,7 +100,7 @@ export function getFormattedAge(dateOfBirth: string | undefined, fallbackAge?: n
     } else if (fallbackUnit === AgeUnit.Years) {
       ageInDays = fallbackAge * 365; // Approximate
     }
-    return `${ageInDays} Days`;
+    return `${ageInDays} ${ageInDays === 1 ? 'Day' : 'Days'}`;
   }
 
   return 'Unknown';

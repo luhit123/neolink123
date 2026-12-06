@@ -14,7 +14,7 @@ import { db } from '../firebaseConfig';
 import { doc, runTransaction, updateDoc } from 'firebase/firestore';
 import { deleteMultiplePatients } from '../services/firestoreService';
 import { syncPatientToSupabase } from '../services/supabaseSyncService';
-import { X, Filter, Search, ChevronLeft, Users, Calendar, Clock, Stethoscope, TrendingUp, AlertCircle, Mic, Activity, ArrowDownCircle, Send, CheckCircle, UserX } from 'lucide-react';
+import { X, Filter, Search, ChevronLeft, Users, Calendar, Clock, Stethoscope, TrendingUp, AlertCircle, Mic, Activity, ArrowDownCircle, Send, CheckCircle, UserX, Trash2 } from 'lucide-react';
 import { showToast } from '../utils/toast';
 import ProgressNoteForm from './ProgressNoteFormEnhanced';
 import { useBackgroundSave } from '../contexts/BackgroundSaveContext';
@@ -29,6 +29,7 @@ import {
   matchesRegistryUnit,
 } from '../utils/analytics';
 import { getOperationalDateRange } from '../utils/dateRanges';
+import { Badge, Button, Dialog, EmptyState, IconButton, Input, SegmentedControl, cn } from './ui';
 
 interface PatientDetailsPageProps {
   patients: Patient[];
@@ -239,14 +240,14 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
 
   // Status filter options with colors and icons
   // Note: Observation patients are now shown inline with Active patients, so no separate Observation tab needed
-  const statusOptions: Array<{ value: OutcomeFilter; label: string; color: string; bgColor: string; icon: string }> = [
-    { value: 'All', label: 'All', color: 'text-slate-700', bgColor: 'bg-slate-100 border-slate-300', icon: '📊' },
-    { value: 'Admission', label: 'New Admission', color: 'text-cyan-700', bgColor: 'bg-cyan-100 border-cyan-300', icon: '🏥' },
-    { value: 'In Progress', label: 'Active', color: 'text-blue-700', bgColor: 'bg-blue-100 border-blue-300', icon: '🔵' },
-    { value: 'Discharged', label: 'Discharged', color: 'text-green-700', bgColor: 'bg-green-100 border-green-300', icon: '✅' },
-    { value: 'Deceased', label: 'Deceased', color: 'text-red-700', bgColor: 'bg-red-100 border-red-300', icon: '💔' },
-    { value: 'Referred', label: 'Referred', color: 'text-purple-700', bgColor: 'bg-purple-100 border-purple-300', icon: '🔀' },
-    { value: 'Step Down', label: 'Step Down', color: 'text-amber-700', bgColor: 'bg-amber-100 border-amber-300', icon: '⬇️' },
+  const statusOptions: Array<{ value: OutcomeFilter; label: string }> = [
+    { value: 'All', label: 'All' },
+    { value: 'Admission', label: 'New' },
+    { value: 'In Progress', label: 'Active' },
+    { value: 'Discharged', label: 'Discharged' },
+    { value: 'Deceased', label: 'Deceased' },
+    { value: 'Referred', label: 'Referred' },
+    { value: 'Step Down', label: 'Step down' },
   ];
 
   const baseUnitPatients = useMemo(() => {
@@ -696,7 +697,8 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
     }
   };
 
-  const hasActiveFilters = dateFilter.period !== 'All Time' || shiftFilter.enabled || nicuView !== 'All';
+  // Inborn / Outborn sits in the header, so it doesn't count as a hidden filter.
+  const hasActiveFilters = dateFilter.period !== 'All Time' || shiftFilter.enabled;
 
   // Action Menu Handlers
   const handleUpdateStatus = useCallback(async (patient: Patient, status: PatientOutcome) => {
@@ -960,381 +962,231 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
     setShowDeathCertificateModal(true);
   }, []);
 
+  const statusCount = (value: OutcomeFilter) => {
+    switch (value) {
+      case 'All': return stats.all;
+      case 'Admission': return stats.admission;
+      case 'In Progress': return stats.inProgress;
+      case 'Discharged': return stats.discharged;
+      case 'Deceased': return stats.deceased;
+      case 'Referred': return stats.referred;
+      case 'Step Down': return stats.stepDown;
+      default: return 0;
+    }
+  };
+
+  const resetFilters = () => {
+    setDateFilter({ period: 'All Time' });
+    setShiftFilter({ enabled: false, startTime: '08:00', endTime: '20:00' });
+  };
+
+  const isNeonatal = selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU;
+
+  const summary = (
+    <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-line bg-line">
+      {[
+        { label: 'Total', value: stats.total, dot: 'bg-slate-400' },
+        { label: 'Active', value: stats.inProgress, dot: 'bg-primary-600' },
+        { label: 'Discharged', value: stats.discharged, dot: 'bg-success-500' },
+        { label: 'Deceased', value: stats.deceased, dot: 'bg-slate-800' },
+        { label: 'Referred', value: stats.referred, dot: 'bg-warning-500' },
+        { label: 'Step down', value: stats.stepDown, dot: 'bg-teal-500' },
+      ].map((item) => (
+        <div key={item.label} className="bg-white px-3 py-2.5">
+          <dt className="flex items-center gap-1.5 text-xs text-ink-muted">
+            <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', item.dot)} />
+            {item.label}
+          </dt>
+          <dd className="mt-0.5 text-lg font-semibold tabular-nums text-ink">{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+
+  const filterFields = (
+    <div className="space-y-5">
+      <div>
+        <p className="mb-2 flex items-center gap-2 text-sm font-medium text-ink">
+          <Calendar className="h-4 w-4 text-ink-subtle" aria-hidden="true" /> Admitted
+        </p>
+        <DateFilter value={dateFilter} onChange={setDateFilter} />
+      </div>
+      <div>
+        <p className="mb-2 flex items-center gap-2 text-sm font-medium text-ink">
+          <Clock className="h-4 w-4 text-ink-subtle" aria-hidden="true" /> Shift
+        </p>
+        <ShiftFilter onFilterChange={setShiftFilter} />
+      </div>
+    </div>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-50 overflow-hidden">
+    <div className="min-h-[calc(var(--screen-h)-8rem)] bg-canvas lg:min-h-screen">
       {/* Header */}
-      <header className="flex-shrink-0 bg-white border-b border-slate-200 shadow-sm w-full overflow-hidden">
-        <div className="px-4 py-3 w-full max-w-full overflow-hidden">
-          <div className="flex items-center justify-between w-full overflow-hidden">
-            {/* Left: Back + Title */}
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <button
-                onClick={onBack}
-                className="p-2 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors text-slate-700"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-lg font-bold text-slate-900">Patient Registry</h1>
-                  <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs font-bold">{selectedUnit}</span>
-                </div>
-                <p className="text-sm text-slate-500">
-                  {`${filteredPatients.length} of ${unitPatients.length} patients`}
-                  {(outcomeFilter === 'In Progress' || outcomeFilter === 'All') && filteredActiveObservations.length > 0
-                    ? ` • ${filteredActiveObservations.length} observations`
-                    : ''}
-                </p>
-
-                {/* Prominent Inborn/Outborn/All segmented control for NICU/SNCU */}
-                {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && (
-                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg mt-2">
-                    {(['Inborn', 'Outborn', 'All'] as const).map(view => (
-                      <button
-                        key={view}
-                        onClick={() => setNicuView(view)}
-                        className={`px-3 py-1.5 text-sm font-bold rounded-md transition-all ${nicuView === view
-                          ? view === 'Inborn'
-                            ? 'bg-emerald-500 text-white shadow-sm'
-                            : view === 'Outborn'
-                              ? 'bg-amber-500 text-white shadow-sm'
-                              : 'bg-blue-500 text-white shadow-sm'
-                          : 'text-slate-600 hover:bg-slate-200'
-                          }`}
-                      >
-                        {view === 'Inborn' && '🏥 '}
-                        {view === 'Outborn' && '🚑 '}
-                        {view === 'All' && '📊 '}
-                        {view}
-                      </button>
-                    ))}
-                  </div>
-                )}
+      <header className="border-b border-line bg-white">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-3 sm:px-6 lg:px-8 lg:py-4">
+          <div className="flex items-center gap-2">
+            <IconButton label="Back" onClick={onBack} className="-ml-2 shrink-0">
+              <ChevronLeft className="h-5 w-5" />
+            </IconButton>
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="truncate text-lg font-semibold text-ink sm:text-xl">Patients</h1>
+                <Badge tone="primary">{selectedUnit === Unit.NICU ? 'NICU' : selectedUnit === Unit.PICU ? 'PICU' : selectedUnit === Unit.SNCU ? 'SNCU' : selectedUnit}</Badge>
               </div>
+              <p className="truncate text-sm text-ink-muted">
+                {`${filteredPatients.length} of ${unitPatients.length} patients`}
+                {(outcomeFilter === 'In Progress' || outcomeFilter === 'All') && filteredActiveObservations.length > 0
+                  ? ` · ${filteredActiveObservations.length} under observation`
+                  : ''}
+              </p>
             </div>
-
-            {/* Right: Actions */}
-            <div className="flex items-center gap-2 flex-shrink-0">
-              {/* Filter Button */}
-              <button
+            <div className="flex shrink-0 items-center gap-1">
+              <IconButton
+                label={hasActiveFilters ? 'Filters (some on)' : 'Filters'}
                 onClick={() => setShowFilterDrawer(true)}
-                className={`lg:hidden relative p-2 rounded-lg transition-all ${hasActiveFilters
-                  ? 'bg-blue-500 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
+                className={cn('relative lg:hidden', hasActiveFilters && 'bg-primary-50 text-primary-700')}
               >
-                <Filter className="w-5 h-5" />
-                {hasActiveFilters && (
-                  <span className="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"></span>
-                )}
-              </button>
-
-              {/* Admin Delete */}
+                <Filter className="h-5 w-5" />
+                {hasActiveFilters && <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full bg-primary-600 ring-2 ring-white" />}
+              </IconButton>
               {isAdmin && institutionId && !selectionMode && (
-                <button
-                  onClick={() => setSelectionMode(true)}
-                  className="p-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors"
-                  title="Bulk Delete"
-                >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
+                <Button variant="ghost" size="sm" onClick={() => setSelectionMode(true)} className="h-11 text-ink-muted hover:text-critical-700">
+                  <Trash2 className="h-4 w-4" />
+                  <span className="hidden sm:inline">Delete records</span>
+                </Button>
+              )}
+            </div>
+          </div>
+          {isNeonatal && (
+            <SegmentedControl
+              ariaLabel="Admission type"
+              value={nicuView}
+              onChange={(view) => setNicuView(view as 'All' | 'Inborn' | 'Outborn')}
+              options={[
+                { value: 'Inborn', label: 'Inborn' },
+                { value: 'Outborn', label: 'Outborn' },
+                { value: 'All', label: 'All' },
+              ]}
+              className="self-start"
+            />
+          )}
+        </div>
+      </header>
+
+      {/* Bulk delete toolbar */}
+      {selectionMode && (
+        <div className="border-b border-critical-200 bg-critical-50">
+          <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-2">
+              <IconButton label="Stop selecting" onClick={() => { setSelectionMode(false); clearSelection(); }}>
+                <X className="h-5 w-5" />
+              </IconButton>
+              <span className="text-sm font-semibold text-critical-800">{selectedPatientIds.size} selected</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={selectAllFiltered}>Select all ({filteredPatients.length})</Button>
+              {selectedPatientIds.size > 0 && (
+                <>
+                  <Button size="sm" variant="ghost" onClick={clearSelection}>Clear</Button>
+                  <Button size="sm" variant="danger" onClick={() => setShowDeleteConfirm(true)}>Delete selected</Button>
+                </>
               )}
             </div>
           </div>
         </div>
-      </header>
+      )}
 
-      {/* Selection Mode Toolbar */}
-      <AnimatePresence>
-        {selectionMode && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="flex-shrink-0 bg-red-500 text-white shadow-md"
-          >
-            <div className="px-4 sm:px-6 lg:px-8 py-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => {
-                      setSelectionMode(false);
-                      clearSelection();
-                    }}
-                    className="p-1.5 hover:bg-red-600 rounded-lg transition-colors"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                  <span className="font-bold text-lg">{selectedPatientIds.size} selected</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={selectAllFiltered}
-                    className="px-3 py-1.5 bg-red-600 hover:bg-red-700 rounded-lg text-sm font-medium transition-colors"
-                  >
-                    Select All ({filteredPatients.length})
-                  </button>
-                  {selectedPatientIds.size > 0 && (
-                    <>
-                      <button
-                        onClick={clearSelection}
-                        className="px-3 py-1.5 bg-red-600 hover:bg-red-700 rounded-lg text-sm font-medium transition-colors"
-                      >
-                        Clear
-                      </button>
-                      <button
-                        onClick={() => setShowDeleteConfirm(true)}
-                        className="px-4 py-1.5 bg-white text-red-600 hover:bg-red-50 rounded-lg text-sm font-bold transition-colors"
-                      >
-                        Delete Selected
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0 w-full max-w-full">
-        {/* Left Sidebar - Desktop Filters */}
-        <aside className="hidden lg:flex lg:flex-col w-72 xl:w-80 flex-shrink-0 bg-white border-r border-slate-200 overflow-hidden">
-          <div className="flex-1 overflow-y-auto p-4 space-y-6 min-h-0">
-            {/* Stats Summary */}
-            <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-xl p-4 text-white">
-              <h3 className="text-sm font-semibold text-slate-300 mb-3">Patient Overview</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-white/10 rounded-lg p-3">
-                  <p className="text-2xl font-bold">{stats.total}</p>
-                  <p className="text-xs text-slate-400">Total</p>
-                </div>
-                <div className="bg-blue-500/20 rounded-lg p-3">
-                  <p className="text-2xl font-bold text-blue-400">{stats.inProgress}</p>
-                  <p className="text-xs text-blue-300">Active</p>
-                  {stats.observation > 0 && (
-                    <p className="text-[10px] text-blue-200 mt-1">
-                      ({stats.inProgressAdmitted} admitted + {stats.observation} observation)
-                    </p>
-                  )}
-                </div>
-                <div className="bg-green-500/20 rounded-lg p-3">
-                  <p className="text-2xl font-bold text-green-400">{stats.discharged}</p>
-                  <p className="text-xs text-green-300">Discharged</p>
-                </div>
-                <div className="bg-red-500/20 rounded-lg p-3">
-                  <p className="text-2xl font-bold text-red-400">{stats.deceased}</p>
-                  <p className="text-xs text-red-300">Deceased</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3 mt-3">
-                <div className="bg-purple-500/20 rounded-lg p-3">
-                  <p className="text-xl font-bold text-purple-400">{stats.referred}</p>
-                  <p className="text-xs text-purple-300">Referred</p>
-                </div>
-                <div className="bg-amber-500/20 rounded-lg p-3">
-                  <p className="text-xl font-bold text-amber-400">{stats.stepDown}</p>
-                  <p className="text-xs text-amber-300">Step Down</p>
-                </div>
-              </div>
-              {/* Observation Patients */}
-              {filteredActiveObservations.length > 0 && (
-                <div className="mt-3 bg-orange-500/20 rounded-lg p-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-xl font-bold text-orange-400">{filteredActiveObservations.length}</p>
-                      <p className="text-xs text-orange-300">Under Observation</p>
-                    </div>
-                    <Clock className="w-6 h-6 text-orange-400 opacity-60" />
-                  </div>
-                </div>
+      <div className="mx-auto flex w-full max-w-[1440px] lg:gap-6 lg:px-8 lg:py-6">
+        {/* Desktop filters */}
+        <aside className="hidden w-72 shrink-0 lg:block" aria-label="Summary and filters">
+          <div className="sticky top-6 space-y-5">
+            {summary}
+            <div className="rounded-xl border border-line bg-white p-4">
+              <h2 className="mb-4 text-sm font-semibold text-ink">Filters</h2>
+              {filterFields}
+              {hasActiveFilters && (
+                <Button variant="ghost" size="sm" fullWidth className="mt-4" onClick={resetFilters}>Clear filters</Button>
               )}
             </div>
-
-	            {/* Date Filter */}
-	            <div>
-	              <div className="flex items-center gap-2 mb-3">
-	                <Calendar className="w-4 h-4 text-blue-500" />
-	                <h3 className="font-bold text-slate-900">Date Range</h3>
-	              </div>
-	              <DateFilter value={dateFilter} onChange={setDateFilter} />
-	            </div>
-
-            {/* Shift Filter */}
-            <div>
-              <div className="flex items-center gap-2 mb-3">
-                <Clock className="w-4 h-4 text-blue-500" />
-                <h3 className="font-bold text-slate-900">Shift Filter</h3>
-              </div>
-              <ShiftFilter onFilterChange={setShiftFilter} />
-            </div>
-
-            {/* NICU View */}
-            {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && (
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <Stethoscope className="w-4 h-4 text-blue-500" />
-                  <h3 className="font-bold text-slate-900">Admission Type</h3>
-                </div>
-                <NicuViewSelection selectedView={nicuView} onSelectView={setNicuView} />
-              </div>
-            )}
-
-            {/* Clear Filters */}
-            {hasActiveFilters && (
-              <button
-                onClick={() => {
-                  setDateFilter({ period: 'All Time' });
-                  setShiftFilter({ enabled: false, startTime: '08:00', endTime: '20:00' });
-                  setNicuView('All');
-                }}
-                className="w-full py-2 text-red-600 hover:text-red-700 text-sm font-semibold border border-red-200 rounded-lg hover:bg-red-50 transition-colors"
-              >
-                Clear All Filters
-              </button>
-            )}
           </div>
         </aside>
 
-        {/* Main Patient List Area */}
-        <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0">
-          {/* Search and Filter Bar */}
-          <div className="flex-shrink-0 bg-white border-b border-slate-200 px-4 py-3">
-            {/* Search */}
-            <div className="relative mb-3">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search patients..."
+        {/* Patient list */}
+        <main className="min-w-0 flex-1">
+          <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 space-y-3 border-b border-line bg-white/95 px-4 py-3 backdrop-blur sm:px-6 lg:static lg:rounded-t-xl lg:border lg:px-4">
+            <div className="relative">
+              <label htmlFor="registry-search" className="sr-only">Search patients</label>
+              <Input
+                id="registry-search"
+                type="search"
+                placeholder="Search by name, mother, or ID"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-11 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white transition-all"
+                leadingIcon={<Search className="h-4 w-4" />}
+                className="pr-11"
               />
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-slate-200 rounded-full transition-colors"
+                  aria-label="Clear search"
+                  className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-ink-subtle hover:bg-slate-100"
                 >
-                  <X className="w-4 h-4 text-slate-400" />
+                  <X className="h-4 w-4" />
                 </button>
               )}
             </div>
-
-            {/* Status Filter Tabs */}
-            <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-              {statusOptions.map((status) => {
-                const getCount = () => {
-                  switch (status.value) {
-                    case 'All': return stats.all;
-                    case 'Admission': return stats.admission;
-                    case 'In Progress': return stats.inProgress;
-                    case 'Discharged': return stats.discharged;
-                    case 'Deceased': return stats.deceased;
-                    case 'Referred': return stats.referred;
-                    case 'Step Down': return stats.stepDown;
-                    default: return 0;
-                  }
-                };
-                const count = getCount();
-                const isActiveStatus = outcomeFilter === status.value;
-
-                return (
-                  <button
-                    key={status.value}
-                    onClick={() => setOutcomeFilter(status.value)}
-                    className={`flex-shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-all ${isActiveStatus
-                      ? `${status.bgColor} ${status.color} shadow-sm`
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                      }`}
-                  >
-                    <span>{status.icon}</span>
-                    <span className="hidden sm:inline">{status.label}</span>
-                    <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${isActiveStatus ? 'bg-white/50' : 'bg-slate-100'
-                      }`}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedControl
+              ariaLabel="Patient status"
+              size="sm"
+              fullWidth
+              value={outcomeFilter}
+              onChange={(value) => setOutcomeFilter(value as OutcomeFilter)}
+              options={statusOptions.map((status) => ({ value: status.value, label: status.label, count: statusCount(status.value) }))}
+            />
           </div>
 
-          {/* Lazy Load Banner */}
           {isLazyLoaded && onLoadAllPatients && (
-            <div className="flex-shrink-0 bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-amber-700">
-                <AlertCircle className="w-5 h-5" />
-                <span className="font-medium">Showing recent {patients.length} patients for faster loading</span>
-              </div>
-              <button
-                onClick={onLoadAllPatients}
-                className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-semibold transition-colors"
-              >
-                Load All Patients
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning-200 bg-warning-50 px-4 py-2.5 sm:px-6 lg:border-x lg:px-4">
+              <span className="flex items-center gap-2 text-sm text-warning-800">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                Showing the latest {patients.length} patients
+              </span>
+              <Button size="sm" variant="secondary" onClick={onLoadAllPatients}>Load all</Button>
             </div>
           )}
 
-          {/* Patient List */}
-          <div className="flex-1 min-h-0 relative">
+          <div className="bg-white lg:rounded-b-xl lg:border lg:border-t-0 lg:border-line lg:overflow-hidden">
             {filteredPatients.length > 0 || ((outcomeFilter === 'In Progress' || outcomeFilter === 'All') && filteredActiveObservations.length > 0) ? (
-              <div className="absolute inset-0 overflow-y-auto overscroll-contain" style={{ WebkitOverflowScrolling: 'touch' }}>
-                {/* Observation Patients at TOP when viewing Active/In Progress - Compact Row Style */}
+              <>
                 {(outcomeFilter === 'In Progress' || outcomeFilter === 'All') && filteredActiveObservations.length > 0 && (
-                  <div className="bg-orange-50 border-b-2 border-orange-200">
+                  <ul className="divide-y divide-warning-100 border-b border-warning-200 bg-warning-50/60">
                     {filteredActiveObservations.map((obs) => (
-                      <div
-                        key={obs.id}
-                        className="flex items-center gap-2 sm:gap-3 p-3 sm:p-4 bg-orange-50 hover:bg-orange-100 border-b border-orange-200 cursor-pointer transition-colors w-full"
-                      >
-                        {/* Status Icon */}
-                        <div className="flex-shrink-0 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-orange-500 flex items-center justify-center">
-                          <Clock className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-                        </div>
-
-                        {/* Patient Info */}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="font-bold text-slate-900 text-sm sm:text-base truncate">{obs.babyName}</h3>
-                            <span className="px-2 py-0.5 bg-orange-200 text-orange-800 rounded text-[10px] sm:text-xs font-bold">
-                              OBSERVATION
-                            </span>
+                      <li key={obs.id} className="flex items-center gap-3 px-4 py-3 sm:px-6 lg:px-4">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning-100 text-warning-800">
+                          <Clock className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <p className="truncate text-sm font-semibold text-ink">{obs.babyName}</p>
+                            <Badge tone="warning">Observation</Badge>
                           </div>
-                          <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 mt-0.5">
-                            <span className="truncate">M: {obs.motherName}</span>
-                            <span className="text-slate-300">|</span>
-                            <span className="font-medium text-orange-700">{formatObservationDateTime(obs.dateOfObservation)}</span>
-                            <span className="text-slate-300">|</span>
-                            <span className="text-orange-600">{calculateObservationDuration(obs.dateOfObservation)}</span>
-                          </div>
+                          <p className="truncate text-xs text-ink-muted">
+                            Mother: {obs.motherName} · {formatObservationDateTime(obs.dateOfObservation)} · {calculateObservationDuration(obs.dateOfObservation)}
+                          </p>
                         </div>
-
-                        {/* Action Buttons - Compact */}
-                        <div className="flex-shrink-0 flex gap-1 sm:gap-2">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onConvertObservationToAdmission?.(obs); }}
-                            className="px-2 sm:px-3 py-1.5 sm:py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-bold text-xs sm:text-sm transition-colors"
-                          >
-                            Admit
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); onHandoverObservation?.(obs); }}
-                            className="px-2 sm:px-3 py-1.5 sm:py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-bold text-xs sm:text-sm transition-colors"
-                          >
-                            Handover
-                          </button>
+                        <div className="flex shrink-0 gap-1.5">
+                          <Button size="sm" onClick={() => onConvertObservationToAdmission?.(obs)}>Admit</Button>
+                          <Button size="sm" variant="secondary" onClick={() => onHandoverObservation?.(obs)}>Hand over</Button>
                         </div>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
 
-                {/* Regular Patient List */}
                 {filteredPatients.length > 0 && (
-                  <div className="bg-white">
+                  <div>
                     {filteredPatients.map((patient) => (
                       <SimplePatientRow
                         key={patient.id}
@@ -1356,161 +1208,54 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
                     ))}
                   </div>
                 )}
-              </div>
+              </>
             ) : (
-              <div className="absolute inset-0 flex items-center justify-center p-8">
-                <div className="text-center max-w-md">
-                  <div className="flex justify-center mb-6">
-                    <div className="p-6 bg-slate-100 rounded-3xl">
-                      <Users className="w-16 h-16 text-slate-400" />
-                    </div>
-                  </div>
-                  <h3 className="text-2xl font-bold text-slate-900 mb-3">No Patients Found</h3>
-                  <p className="text-slate-500 mb-6">
-                    {searchQuery
-                      ? `No results matching "${searchQuery}"`
-                      : outcomeFilter !== 'All'
-                        ? `No patients with "${outcomeFilter}" status`
-                        : 'No patients available in this unit'}
-                  </p>
-                  {(outcomeFilter !== 'In Progress' || searchQuery || hasActiveFilters) && (
-                    <button
-                      onClick={() => {
-                        setOutcomeFilter('All');
-                        setSearchQuery('');
-                        setDateFilter({ period: 'All Time' });
-                        setShiftFilter({ enabled: false, startTime: '08:00', endTime: '20:00' });
-                        setNicuView('All');
-                      }}
-                      className="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-xl font-semibold transition-colors"
-                    >
-                      Reset All Filters
-                    </button>
-                  )}
-                </div>
-              </div>
+              <EmptyState
+                className="py-16"
+                icon={<Users className="h-6 w-6" />}
+                title="No patients found"
+                description={searchQuery
+                  ? `Nothing matches "${searchQuery}".`
+                  : outcomeFilter !== 'All'
+                    ? `No ${statusOptions.find((o) => o.value === outcomeFilter)?.label.toLowerCase() ?? ''} patients for these filters.`
+                    : 'No patients in this unit for these filters.'}
+                action={(outcomeFilter !== 'In Progress' || searchQuery || hasActiveFilters) ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setOutcomeFilter('All');
+                      setSearchQuery('');
+                      resetFilters();
+                    }}
+                  >
+                    Clear search and filters
+                  </Button>
+                ) : undefined}
+              />
             )}
           </div>
         </main>
       </div>
 
-      {/* Filter Drawer - Slide from Right */}
-      <AnimatePresence>
-        {showFilterDrawer && (
+      {/* Phone filters */}
+      <Dialog
+        open={showFilterDrawer}
+        onClose={() => setShowFilterDrawer(false)}
+        title="Filters"
+        footer={
           <>
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowFilterDrawer(false)}
-              className="fixed inset-0 bg-black/40 z-[60]"
-            />
-            {/* Drawer */}
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-              className="fixed right-0 top-0 bottom-0 w-full max-w-sm bg-white shadow-2xl z-[61] flex flex-col overflow-hidden"
-            >
-              {/* Drawer Header */}
-              <div className="flex-shrink-0 bg-gradient-to-r from-blue-600 to-cyan-600 text-white px-4 py-4 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Filter className="w-5 h-5" />
-                  <h2 className="text-lg font-bold">Filters</h2>
-                </div>
-                <button
-                  onClick={() => setShowFilterDrawer(false)}
-                  className="p-2 hover:bg-white/20 rounded-lg transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Scrollable Drawer Content */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-5">
-                {/* Stats Summary */}
-                <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-xl p-4 text-white">
-                  <h3 className="text-sm font-semibold text-slate-300 mb-3">Overview</h3>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="bg-white/10 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold">{stats.total}</p>
-                      <p className="text-[10px] text-slate-400">Total</p>
-                    </div>
-                    <div className="bg-blue-500/20 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-blue-400">{stats.inProgress}</p>
-                      <p className="text-[10px] text-blue-300">Active</p>
-                      {stats.observation > 0 && (
-                        <p className="text-[8px] text-blue-200 mt-0.5">
-                          {stats.inProgressAdmitted}+{stats.observation} obs
-                        </p>
-                      )}
-                    </div>
-                    <div className="bg-green-500/20 rounded-lg p-2 text-center">
-                      <p className="text-lg font-bold text-green-400">{stats.discharged}</p>
-                      <p className="text-[10px] text-green-300">Discharged</p>
-                    </div>
-                  </div>
-                </div>
-
-	                {/* Date Filter */}
-	                <div>
-	                  <div className="flex items-center gap-2 mb-3">
-	                    <Calendar className="w-4 h-4 text-blue-500" />
-	                    <h3 className="font-bold text-slate-900">Date Range</h3>
-	                  </div>
-	                  <DateFilter value={dateFilter} onChange={setDateFilter} />
-	                </div>
-
-                {/* Shift Filter */}
-                <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <Clock className="w-4 h-4 text-blue-500" />
-                    <h3 className="font-bold text-slate-900">Shift Filter</h3>
-                  </div>
-                  <ShiftFilter onFilterChange={setShiftFilter} />
-                </div>
-
-                {/* NICU View */}
-                {(selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && (
-                  <div>
-                    <div className="flex items-center gap-2 mb-3">
-                      <Stethoscope className="w-4 h-4 text-blue-500" />
-                      <h3 className="font-bold text-slate-900">Admission Type</h3>
-                    </div>
-                    <NicuViewSelection selectedView={nicuView} onSelectView={setNicuView} />
-                  </div>
-                )}
-              </div>
-
-              {/* Fixed Footer Buttons */}
-              <div className="flex-shrink-0 p-4 border-t border-slate-200 bg-white space-y-2">
-                <button
-                  onClick={() => setShowFilterDrawer(false)}
-                  className="w-full py-3 bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white rounded-xl font-bold shadow-lg transition-all"
-                >
-                  Apply Filters
-                </button>
-
-                {hasActiveFilters && (
-                  <button
-                    onClick={() => {
-                      setDateFilter({ period: 'All Time' });
-                      setShiftFilter({ enabled: false, startTime: '08:00', endTime: '20:00' });
-                      setNicuView('All');
-                      setShowFilterDrawer(false);
-                    }}
-                    className="w-full py-2 text-red-600 hover:text-red-700 text-sm font-semibold hover:bg-red-50 rounded-xl transition-colors"
-                  >
-                    Clear All Filters
-                  </button>
-                )}
-              </div>
-            </motion.div>
+            {hasActiveFilters && (
+              <Button variant="ghost" onClick={() => { resetFilters(); setShowFilterDrawer(false); }}>Clear filters</Button>
+            )}
+            <Button onClick={() => setShowFilterDrawer(false)}>Show {filteredPatients.length} patients</Button>
           </>
-        )}
-      </AnimatePresence>
+        }
+      >
+        <div className="space-y-5 p-5">
+          {summary}
+          {filterFields}
+        </div>
+      </Dialog>
 
       {/* Delete Confirmation Modal */}
       <AnimatePresence>

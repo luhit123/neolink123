@@ -2,7 +2,7 @@
   "name": "NeoLink PICU/NICU Records",
   "short_name": "NeoLink",
   "description": "Medical Records System for PICU/NICU",
-  "theme_color": "#0891b2",
+  "theme_color": "#ffffff",
   "background_color": "#ffffff",
   "display": "standalone",
   "scope": "/",

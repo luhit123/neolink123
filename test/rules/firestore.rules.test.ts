@@ -499,6 +499,67 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
 
   // ============ INSTITUTION-SCOPED PATIENTS ============
 
+  describe('Patient stay summary (query field)', () => {
+    const OPEN = '9999-12-31T23:59:59.999Z';
+    beforeEach(async () => {
+      await seedTestData({
+        patients: [{
+          id: 'patient-a',
+          name: 'Test Patient',
+          institutionId: 'hospital-a',
+          outcome: 'In Progress',
+          admissionDate: '2026-12-01',
+          stay: { v: 1, active: true, endKey: OPEN }
+        }],
+        users: [
+          { id: 'doctor-a-123', email: 'doctor@hospital-a.com', role: 'Doctor', institutionId: 'hospital-a' },
+          { id: 'nurse-a-111', email: 'nurse@hospital-a.com', role: 'Nurse', institutionId: 'hospital-a' }
+        ]
+      });
+    });
+
+    it('should ALLOW a doctor to admit a baby with its stay summary', async () => {
+      const doctor = testContexts.getDoctorHospitalA();
+      await assertSucceeds(
+        doctor.firestore().collection('patients').add({
+          name: 'New Baby', institutionId: 'hospital-a', outcome: 'In Progress',
+          stay: { v: 1, active: true, endKey: OPEN }
+        })
+      );
+    });
+
+    it('should ALLOW a doctor to discharge a baby and update its stay summary', async () => {
+      const doctor = testContexts.getDoctorHospitalA();
+      await assertSucceeds(
+        doctor.firestore().doc('patients/patient-a').update({
+          outcome: 'Discharged',
+          finalDischargeDate: '2026-12-06T10:00:00.000Z',
+          stay: { v: 1, active: false, endKey: '2026-12-06T10:00:00.000Z' }
+        })
+      );
+    });
+
+    it('should ALLOW a nurse edit that also updates the stay summary', async () => {
+      const nurse = testContexts.getNurseHospitalA();
+      await assertSucceeds(
+        nurse.firestore().doc('patients/patient-a').update({
+          admissionDate: '2026-12-02',
+          stay: { v: 1, active: true, endKey: OPEN }
+        })
+      );
+    });
+
+    it('should still DENY a nurse from recording a discharge alongside the stay summary', async () => {
+      const nurse = testContexts.getNurseHospitalA();
+      await assertFails(
+        nurse.firestore().doc('patients/patient-a').update({
+          savedDischargeSummary: { dischargeType: 'Normal' },
+          stay: { v: 1, active: false, endKey: '2026-12-06T10:00:00.000Z' }
+        })
+      );
+    });
+  });
+
   describe('Institution-Scoped Patients', () => {
     beforeEach(async () => {
       await seedTestData({

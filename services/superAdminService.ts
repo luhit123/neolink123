@@ -21,6 +21,14 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { Institution, Patient } from '../types';
+import {
+  addDays,
+  countInDateRange,
+  countInstitutionPatients,
+  countWhere,
+  mapWithConcurrency,
+  startOfLocalDay,
+} from './aggregateStats';
 
 // ============================================
 // TYPES & INTERFACES
@@ -48,7 +56,8 @@ export interface InstitutionStats {
   deceased: number;
   totalUsers: number;
   bedOccupancy: number;
-  avgLengthOfStay: number;
+  /** Not computed: it needs every record's dates. Precompute server-side if needed. */
+  avgLengthOfStay?: number;
 }
 
 export interface AuditLog {
@@ -111,44 +120,38 @@ export interface PatientSearchFilters {
 // ============================================
 
 export async function getSystemStats(): Promise<SystemStats> {
+  // Server-side counts: no patient record is downloaded (see aggregateStats.ts).
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
-
-    const [patientsSnap, usersSnap, institutionsSnap, medicationsSnap] = await Promise.all([
-      getDocs(collection(db, 'patients')),
-      getDocs(collection(db, 'approved_users')),
-      getDocs(collection(db, 'institutions')),
-      getDocs(collection(db, 'medications'))
+    const today = startOfLocalDay();
+    const tomorrow = addDays(today, 1);
+    const [
+      totalPatients, totalUsers, totalInstitutions, totalMedications,
+      activePatients, dischargedPatients, deceasedPatients, referredPatients,
+      totalAdmissionsToday, totalDischargesToday,
+    ] = await Promise.all([
+      countWhere('patients'),
+      countWhere('approved_users'),
+      countWhere('institutions'),
+      countWhere('medications'),
+      countWhere('patients', where('outcome', '==', 'In Progress')),
+      countWhere('patients', where('outcome', '==', 'Discharged')),
+      countWhere('patients', where('outcome', '==', 'Deceased')),
+      countWhere('patients', where('outcome', '==', 'Referred')),
+      countInDateRange('patients', 'admissionDate', today, tomorrow),
+      countInDateRange('patients', 'releaseDate', today, tomorrow),
     ]);
 
-    const patients = patientsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
-
-    const activePatients = patients.filter(p => p.outcome === 'In Progress').length;
-    const dischargedPatients = patients.filter(p => p.outcome === 'Discharged').length;
-    const deceasedPatients = patients.filter(p => p.outcome === 'Deceased').length;
-    const referredPatients = patients.filter(p => p.outcome === 'Referred').length;
-
-    const todayAdmissions = patients.filter(p =>
-      p.admissionDate && p.admissionDate.startsWith(todayStr)
-    ).length;
-
-    const todayDischarges = patients.filter(p =>
-      p.releaseDate && p.releaseDate.startsWith(todayStr)
-    ).length;
-
     return {
-      totalPatients: patientsSnap.size,
-      totalUsers: usersSnap.size,
-      totalInstitutions: institutionsSnap.size,
-      totalMedications: medicationsSnap.size,
+      totalPatients,
+      totalUsers,
+      totalInstitutions,
+      totalMedications,
       activePatients,
       dischargedPatients,
       deceasedPatients,
       referredPatients,
-      totalAdmissionsToday: todayAdmissions,
-      totalDischargesToday: todayDischarges
+      totalAdmissionsToday,
+      totalDischargesToday
     };
   } catch (error) {
     console.error('Error getting system stats:', error);
@@ -194,24 +197,17 @@ export async function getSystemHealth(): Promise<SystemHealth> {
 // ============================================
 
 export async function getAllInstitutionsWithStats(): Promise<InstitutionStats[]> {
+  // Per-institution server-side counts instead of downloading every patient
+  // and every user in the country. At most 16 institutions are counted at once.
   try {
-    const [institutionsSnap, patientsSnap, usersSnap] = await Promise.all([
-      getDocs(collection(db, 'institutions')),
-      getDocs(collection(db, 'patients')),
-      getDocs(collection(db, 'approved_users'))
-    ]);
+    const institutionsSnap = await getDocs(collection(db, 'institutions'));
 
-    const patients = patientsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
-    const users = usersSnap.docs.map(doc => doc.data());
-
-    return institutionsSnap.docs.map(doc => {
-      const inst = doc.data() as Institution;
-      const instPatients = patients.filter(p => p.institutionId === doc.id);
-      const instUsers = users.filter(u => u.institutionId === doc.id);
-
-      const activePatients = instPatients.filter(p => p.outcome === 'In Progress').length;
-      const discharged = instPatients.filter(p => p.outcome === 'Discharged').length;
-      const deceased = instPatients.filter(p => p.outcome === 'Deceased').length;
+    return await mapWithConcurrency(institutionsSnap.docs, 16, async (instDoc) => {
+      const inst = instDoc.data() as Institution;
+      const [counts, totalUsers] = await Promise.all([
+        countInstitutionPatients(instDoc.id),
+        countWhere('approved_users', where('institutionId', '==', instDoc.id)),
+      ]);
 
       // Calculate bed occupancy
       const totalBeds = (inst.bedCapacity?.NICU || 0) +
@@ -219,30 +215,17 @@ export async function getAllInstitutionsWithStats(): Promise<InstitutionStats[]>
         (inst.bedCapacity?.SNCU || 0) +
         (inst.bedCapacity?.HDU || 0) +
         (inst.bedCapacity?.GENERAL_WARD || 0);
-      const bedOccupancy = totalBeds > 0 ? (activePatients / totalBeds) * 100 : 0;
-
-      // Calculate average length of stay
-      const stayDurations = instPatients
-        .filter(p => p.admissionDate && p.releaseDate)
-        .map(p => {
-          const admission = new Date(p.admissionDate);
-          const release = new Date(p.releaseDate);
-          return Math.ceil((release.getTime() - admission.getTime()) / (1000 * 60 * 60 * 24));
-        });
-      const avgLengthOfStay = stayDurations.length > 0
-        ? stayDurations.reduce((a, b) => a + b, 0) / stayDurations.length
-        : 0;
+      const bedOccupancy = totalBeds > 0 ? (counts.active / totalBeds) * 100 : 0;
 
       return {
-        institutionId: doc.id,
+        institutionId: instDoc.id,
         institutionName: inst.name,
-        totalPatients: instPatients.length,
-        activePatients,
-        discharged,
-        deceased,
-        totalUsers: instUsers.length,
+        totalPatients: counts.total,
+        activePatients: counts.active,
+        discharged: counts.discharged,
+        deceased: counts.deceased,
+        totalUsers,
         bedOccupancy: Math.round(bedOccupancy),
-        avgLengthOfStay: Math.round(avgLengthOfStay * 10) / 10
       };
     });
   } catch (error) {
@@ -281,14 +264,11 @@ export async function getPatientAnalytics(
   dateRange?: { start: string; end: string }
 ): Promise<PatientAnalytics> {
   try {
-    let q = collection(db, 'patients');
-    const snapshot = await getDocs(q);
+    // Filter by institution on the server, not after downloading everyone.
+    const snapshot = await getDocs(institutionId
+      ? query(collection(db, 'patients'), where('institutionId', '==', institutionId))
+      : collection(db, 'patients'));
     let patients = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
-
-    // Filter by institution if specified
-    if (institutionId) {
-      patients = patients.filter(p => p.institutionId === institutionId);
-    }
 
     // Filter by date range if specified
     if (dateRange) {
@@ -492,14 +472,10 @@ export async function updateSystemConfig(config: Record<string, any>): Promise<v
 
 export async function exportAllPatients(institutionId?: string): Promise<any[]> {
   try {
-    const snapshot = await getDocs(collection(db, 'patients'));
-    let patients = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
-
-    if (institutionId) {
-      patients = patients.filter(p => p.institutionId === institutionId);
-    }
-
-    return patients;
+    const snapshot = await getDocs(institutionId
+      ? query(collection(db, 'patients'), where('institutionId', '==', institutionId))
+      : collection(db, 'patients'));
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
   } catch (error) {
     console.error('Error exporting patients:', error);
     throw error;
@@ -573,17 +549,14 @@ export async function getMortalityAnalytics(institutionId?: string): Promise<{
   avgAgeAtDeath: number;
 }> {
   try {
-    const snapshot = await getDocs(collection(db, 'patients'));
-    let patients = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
-
-    if (institutionId) {
-      patients = patients.filter(p => p.institutionId === institutionId);
-    }
-
-    const deceased = patients.filter(p => p.outcome === 'Deceased');
-    const totalResolved = patients.filter(p =>
-      ['Discharged', 'Deceased'].includes(p.outcome)
-    ).length;
+    // Only deceased records are downloaded; the denominator is a server count.
+    const scope = institutionId ? [where('institutionId', '==', institutionId)] : [];
+    const [deceasedSnap, dischargedCount] = await Promise.all([
+      getDocs(query(collection(db, 'patients'), ...scope, where('outcome', '==', 'Deceased'))),
+      countWhere('patients', ...scope, where('outcome', '==', 'Discharged')),
+    ]);
+    const deceased = deceasedSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
+    const totalResolved = deceased.length + dischargedCount;
 
     // Deaths by month
     const deathsByMonth: Record<string, number> = {};
@@ -737,6 +710,26 @@ export async function searchPatients(filters: PatientSearchFilters): Promise<Pat
         (p.ntid?.toLowerCase().includes(term)) ||
         (p.id.toLowerCase().includes(term))
       );
+
+      // The filter above only sees the newest 100 records. An exact NTID or
+      // record id is also looked up directly, so any baby can be found by it.
+      const exact = filters.searchTerm.trim();
+      const [byNtid, byId] = await Promise.all([
+        getDocs(query(collection(db, 'patients'), where('ntid', '==', exact.toUpperCase()), limit(20))).catch(() => null),
+        /^[A-Za-z0-9_-]{6,}$/.test(exact) ? getDoc(doc(db, 'patients', exact)).catch(() => null) : Promise.resolve(null),
+      ]);
+      const institutions = filters.institutionId
+        ? (Array.isArray(filters.institutionId) ? filters.institutionId : [filters.institutionId])
+        : null;
+      const found = [
+        ...(byNtid?.docs ?? []).map(d => ({ id: d.id, ...d.data() } as Patient)),
+        ...(byId?.exists() ? [{ id: byId.id, ...byId.data() } as Patient] : []),
+      ].filter(p =>
+        (!institutions || institutions.length === 0 || institutions.includes(p.institutionId)) &&
+        (!filters.unit || p.unit === filters.unit) &&
+        (!filters.outcome || p.outcome === filters.outcome));
+      const seen = new Set(patients.map(p => p.id));
+      patients = [...found.filter(p => !seen.has(p.id) && (seen.add(p.id), true)), ...patients];
     }
 
     return patients;
@@ -825,15 +818,6 @@ export async function setMaintenanceMode(enabled: boolean, message: string): Pro
 // REAL-TIME SUBSCRIPTIONS
 // ============================================
 
-export function subscribeToSystemStats(callback: (stats: SystemStats) => void): () => void {
-  const patientsRef = collection(db, 'patients');
-
-  return onSnapshot(patientsRef, async () => {
-    const stats = await getSystemStats();
-    callback(stats);
-  });
-}
-
 export function subscribeToInstitutions(callback: (institutions: Institution[]) => void): () => void {
   return onSnapshot(collection(db, 'institutions'), (snapshot) => {
     const data = snapshot.docs.map(doc => ({
@@ -867,6 +851,5 @@ export default {
   triggerDataBackup,
   getBackupHistory,
   setMaintenanceMode,
-  subscribeToSystemStats,
   subscribeToInstitutions
 };

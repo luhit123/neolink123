@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
+import { fetchPatientsSince, usePatientQueryMode } from '../hooks/useInstitutionPatients';
 import { Patient, Unit, ObservationPatient, ObservationOutcome } from '../types';
 import {
   getCanonicalAdmissionType,
@@ -233,6 +234,7 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
   const [selectedUnits, setSelectedUnits] = useState<Unit[]>([selectedUnit]);
   const [nicuFilter, setNicuFilter] = useState<'all' | 'inborn' | 'outborn'>('all');
   const [patients, setPatients] = useState<Patient[]>([]);
+  const patientQueryMode = usePatientQueryMode(institutionId);
   const [observationPatients, setObservationPatients] = useState<ObservationPatient[]>([]);
   const [generating, setGenerating] = useState(false);
   const [shiftStartTime, setShiftStartTime] = useState<string | null>(null); // Start as null to detect loading
@@ -322,13 +324,11 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
     loadShiftTime();
   }, [institutionId]);
 
-  // Load patients from Firestore
-  const loadPatients = async () => {
+  // Load the records a report needs: those still in care or that ended on or
+  // after `sinceMs` (every record when the hospital's by-period switch is off).
+  const loadPatients = async (sinceMs: number | null) => {
     if (!institutionId) return [];
-    const patientsRef = collection(db, 'patients');
-    const q = query(patientsRef, where('institutionId', '==', institutionId));
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Patient));
+    return fetchPatientsSince(institutionId, patientQueryMode, sinceMs);
   };
 
   // Load observation patients from Firestore
@@ -646,7 +646,7 @@ const AIReportsPage: React.FC<AIReportsPageProps> = ({
     setGenerating(true);
     try {
       const [loadedPatients, loadedObsPatients] = await Promise.all([
-        loadPatients(),
+        loadPatients(getDateRange().startDate.getTime()),
         loadObservationPatients()
       ]);
       setPatients(loadedPatients);
@@ -1832,7 +1832,8 @@ ${summaryRows.map(row => `${row.label}: ${row.value}${row.suffix || ''}`).join('
       setGenerating(true);
       try {
         const [loadedPatients, loadedObsPatients] = await Promise.all([
-          loadPatients(),
+          // Shift reports cover at most the last 24 hours (night shift from yesterday evening).
+          loadPatients(Date.now() - 3 * 24 * 60 * 60 * 1000),
           loadObservationPatients()
         ]);
         setPatients(loadedPatients);

@@ -17,6 +17,7 @@ import { makeContext } from '../aiAnalysis/riskAnalysis';
 import { unitWatchlist } from '../aiAnalysis/watchlist';
 import type { AnalysisCase } from '../aiAnalysis/types';
 import type { Range } from './unitPerformance';
+import { getCanonicalOutcome } from '../../utils/analytics';
 
 const DAY = 86_400_000;
 
@@ -71,7 +72,13 @@ export const caseMixAdjusted = (patients: Patient[], range: Range): CaseMixResul
   if (current.length < 20) return { ...empty, reason: 'Fewer than 20 finished stays in this period.' };
 
   const expected = current.reduce((s, c) => s + scoreCase(model, c, ctx).risk, 0);
-  const watch = unitWatchlist(cases, ctx);
+  // "In the unit now" = babies the dashboard still shows in care or in step down.
+  // A record whose outcome text was left as "Step Down" after discharge is not
+  // in the unit, and it may not even be loaded when only recent stays are.
+  const stillHere = new Set(
+    patients.filter((p) => ['In Progress', 'Step Down'].includes(getCanonicalOutcome(p))).map((p) => `neolink-${p.id}`),
+  );
+  const nowScores = unitWatchlist(cases, ctx).scores.filter((s) => stillHere.has(s.case.id));
   const [low, high] = poissonLimits(observed);
   return {
     available: true,
@@ -83,7 +90,7 @@ export const caseMixAdjusted = (patients: Patient[], range: Range): CaseMixResul
     cases: current.length,
     auc: model.auc,
     trainedOn: model.trainedOn,
-    highRiskNow: watch.scores.filter((s) => s.band === 'high').length,
-    inUnitNow: watch.scores.length,
+    highRiskNow: nowScores.filter((s) => s.band === 'high').length,
+    inUnitNow: nowScores.length,
   };
 };

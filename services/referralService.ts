@@ -11,6 +11,7 @@ import {
 import { auth, db } from '../firebaseConfig';
 import { generateNTID } from '../utils/ntidGenerator';
 import { getCanonicalOutcome } from '../utils/analytics';
+import { withStay } from './patientStay';
 import {
   Institution,
   Patient,
@@ -458,7 +459,7 @@ export const admitReferral = async (
       },
     } satisfies Patient;
 
-    transaction.set(receivingPatientRef, receivingPatient);
+    transaction.set(receivingPatientRef, withStay(receivingPatient));
     transaction.update(referralRef, {
       status: 'Patient Admitted',
       receivingInstitutionPatientId: receivingPatientRef.id,

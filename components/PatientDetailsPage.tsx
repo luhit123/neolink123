@@ -49,13 +49,18 @@ interface PatientDetailsPageProps {
   isLazyLoaded?: boolean;
   onLoadAllPatients?: () => void;
   institutionId?: string;
-  onPatientsDeleted?: () => void;
+  /** Called after a bulk delete, with the ids when every one was deleted. */
+  onPatientsDeleted?: (deletedIds?: string[]) => void;
   userEmail?: string;
   userName?: string;
-  onPatientUpdate?: (patient: Patient) => void;
+  /** `base` is the copy the change was made from, so only real changes are saved. */
+  onPatientUpdate?: (patient: Patient, base?: Patient) => void | Promise<void>;
   doctors?: string[]; // List of doctors for dropdown selection
   onShowReferrals?: () => void; // Navigate to Referral Network
   shiftStartTime?: string; // Institution's shift start time (e.g., "08:00")
+  /** Older records are still loading (or failed): the list shows babies in care and recent stays meanwhile. */
+  olderRecords?: 'loading' | 'error';
+  onRetryOlderRecords?: () => void;
 }
 
 const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
@@ -82,7 +87,9 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
   onPatientUpdate,
   doctors = [],
   onShowReferrals,
-  shiftStartTime = '00:00'
+  shiftStartTime = '00:00',
+  olderRecords,
+  onRetryOlderRecords,
 }) => {
   const hasRole = (role: UserRole) => {
     return userRole === role || (allRoles && allRoles.includes(role));
@@ -549,7 +556,7 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
     const updatedPatient = { ...quickRecordPatient, progressNotes: updatedNotes };
 
     if (onPatientUpdate) {
-      onPatientUpdate(updatedPatient);
+      onPatientUpdate(updatedPatient, quickRecordPatient);
     }
     setQuickRecordPatient(null);
   }, [quickRecordPatient, onPatientUpdate]);
@@ -567,7 +574,7 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
       const updatedPatient = { ...quickRecordPatient, progressNotes: updatedNotes };
 
       if (onPatientUpdate) {
-        await onPatientUpdate(updatedPatient);
+        await onPatientUpdate(updatedPatient, quickRecordPatient);
       }
       updateNoteStatus(saveId, 'saved');
     } catch (err) {
@@ -674,7 +681,8 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
 
     setIsDeleting(true);
     try {
-      const result = await deleteMultiplePatients(institutionId, Array.from(selectedPatientIds));
+      const requestedIds = Array.from(selectedPatientIds);
+      const result = await deleteMultiplePatients(institutionId, requestedIds);
 
       if (result.failed > 0) {
         alert(`Deleted ${result.success} patients. Failed to delete ${result.failed} patients.`);
@@ -687,7 +695,7 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
       setShowDeleteConfirm(false);
 
       if (onPatientsDeleted) {
-        onPatientsDeleted();
+        onPatientsDeleted(result.failed === 0 ? requestedIds : undefined);
       }
     } catch (error) {
       console.error('Error deleting patients:', error);
@@ -950,7 +958,7 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
     if (onPatientUpdate && referPatient) {
       // The patient status will be updated by ReferralForm
       const updatedPatient = { ...referPatient, outcome: 'Referred' as PatientOutcome };
-      onPatientUpdate(updatedPatient);
+      onPatientUpdate(updatedPatient, referPatient);
     }
     setShowReferModal(false);
     setReferPatient(null);
@@ -1040,6 +1048,20 @@ const PatientDetailsPage: React.FC<PatientDetailsPageProps> = ({
                   ? ` · ${filteredActiveObservations.length} under observation`
                   : ''}
               </p>
+              {olderRecords === 'loading' && (
+                <p role="status" className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-subtle">
+                  <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-line border-t-primary-600" />
+                  Loading older records…
+                </p>
+              )}
+              {olderRecords === 'error' && (
+                <p role="alert" className="mt-0.5 text-xs text-warning-700">
+                  Older records could not be loaded.{' '}
+                  {onRetryOlderRecords && (
+                    <button type="button" onClick={onRetryOlderRecords} className="font-medium underline underline-offset-2">Try again</button>
+                  )}
+                </p>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <IconButton

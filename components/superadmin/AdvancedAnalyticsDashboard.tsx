@@ -1,7 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, where } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
+import { Unit } from '../../types';
+import {
+  addDays,
+  countInDateRange,
+  countInstitutionPatients,
+  countWhere,
+  mapWithConcurrency,
+  PATIENT_OUTCOMES,
+  startOfLocalDay,
+} from '../../services/aggregateStats';
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area } from 'recharts';
 
 interface AdvancedAnalyticsDashboardProps {
@@ -23,108 +33,89 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
   }, [institutionId]);
 
   const loadAnalyticsData = async () => {
+    // Every number below is counted by Firestore on the server; no patient
+    // record is downloaded, so this page costs the same at 1,000 or 1,000,000
+    // records. institutionId "all" (or none) means the whole network.
     try {
       setLoading(true);
-      const [patientsSnap, institutionsSnap] = await Promise.all([
-        getDocs(collection(db, 'patients')),
-        getDocs(collection(db, 'institutions')),
-      ]);
-
-      const patients = patientsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      const institutions = institutionsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const scoped = institutionId && institutionId !== 'all';
+      const scope = scoped ? [where('institutionId', '==', institutionId)] : [];
 
       // 1. Outcome Distribution
-      const outcomes = patients.reduce((acc: any, p: any) => {
-        acc[p.outcome] = (acc[p.outcome] || 0) + 1;
-        return acc;
-      }, {});
-
-      const outcomeData = Object.entries(outcomes).map(([name, value]) => ({
+      const [total, ...outcomeCounts] = await Promise.all([
+        countWhere('patients', ...scope),
+        ...PATIENT_OUTCOMES.map((o) => countWhere('patients', ...scope, where('outcome', '==', o))),
+      ]);
+      const outcomes: Record<string, number> = {};
+      PATIENT_OUTCOMES.forEach((o, i) => { if (outcomeCounts[i] > 0) outcomes[o] = outcomeCounts[i]; });
+      const otherOutcome = total - outcomeCounts.reduce((a, b) => a + b, 0);
+      if (otherOutcome > 0) outcomes.Unknown = otherOutcome;
+      setOutcomeDistribution(Object.entries(outcomes).map(([name, value]) => ({
         name,
         value,
-        percentage: ((value as number / patients.length) * 100).toFixed(1),
-      }));
-      setOutcomeDistribution(outcomeData);
+        percentage: total > 0 ? ((value / total) * 100).toFixed(1) : '0.0',
+      })));
 
       // 2. Unit Distribution
-      const units = patients.reduce((acc: any, p: any) => {
-        const unit = p.unit || 'Unknown';
-        acc[unit] = (acc[unit] || 0) + 1;
-        return acc;
-      }, {});
-
-      const unitData = Object.entries(units).map(([name, value]) => ({
+      const unitNames = Object.values(Unit);
+      const unitCounts = await Promise.all(unitNames.map((u) => countWhere('patients', ...scope, where('unit', '==', u))));
+      const units: Record<string, number> = {};
+      unitNames.forEach((u, i) => { if (unitCounts[i] > 0) units[u] = unitCounts[i]; });
+      const otherUnit = total - unitCounts.reduce((a, b) => a + b, 0);
+      if (otherUnit > 0) units.Unknown = otherUnit;
+      setUnitDistribution(Object.entries(units).map(([name, value]) => ({
         name: name.replace('Intensive Care Unit', 'ICU').replace('Special New Born Care Unit', 'SNCU'),
         value,
         fullName: name,
-      }));
-      setUnitDistribution(unitData);
+      })));
 
-      // 3. Institution Comparison
-      const instStats = institutions.map((inst: any) => {
-        const instPatients = patients.filter((p: any) => p.institutionId === inst.id);
-        const active = instPatients.filter((p: any) => p.outcome === 'In Progress').length;
-        const discharged = instPatients.filter((p: any) => p.outcome === 'Discharged').length;
-        const deceased = instPatients.filter((p: any) => p.outcome === 'Deceased').length;
-
+      // 3. Institution Comparison (top 10 by total)
+      const institutionsSnap = await getDocs(collection(db, 'institutions'));
+      const institutions = institutionsSnap.docs
+        .filter((d) => !scoped || d.id === institutionId)
+        .map((d) => ({ id: d.id, name: String(d.data().name || d.id) }));
+      const instStats = (await mapWithConcurrency(institutions, 8, async (inst) => {
+        const c = await countInstitutionPatients(inst.id);
         return {
           name: inst.name.length > 15 ? inst.name.substring(0, 15) + '...' : inst.name,
           fullName: inst.name,
-          Active: active,
-          Discharged: discharged,
-          Deceased: deceased,
-          Total: instPatients.length,
+          Active: c.active,
+          Discharged: c.discharged,
+          Deceased: c.deceased,
+          Total: c.total,
         };
-      }).sort((a, b) => b.Total - a.Total).slice(0, 10);
-
+      })).sort((a, b) => b.Total - a.Total).slice(0, 10);
       setInstitutionComparison(instStats);
 
       // 4. Monthly Admission Trends (last 6 months)
       const now = new Date();
-      const monthlyData = [];
-      for (let i = 5; i >= 0; i--) {
-        const monthDate = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
-
-        const monthPatients = patients.filter((p: any) => {
-          const admDate = new Date(p.admissionDate);
-          return admDate >= monthDate && admDate <= monthEnd;
-        });
-
-        const admissions = monthPatients.length;
-        const discharged = monthPatients.filter((p: any) => p.outcome === 'Discharged').length;
-        const deceased = monthPatients.filter((p: any) => p.outcome === 'Deceased').length;
-
-        monthlyData.push({
-          month: monthDate.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+      const months = Array.from({ length: 6 }, (_, k) => {
+        const i = 5 - k;
+        return { start: new Date(now.getFullYear(), now.getMonth() - i, 1), end: new Date(now.getFullYear(), now.getMonth() - i + 1, 1) };
+      });
+      const monthlyData = await Promise.all(months.map(async ({ start, end }) => {
+        const [admissions, discharged, deceased] = await Promise.all([
+          countInDateRange('patients', 'admissionDate', start, end, ...scope),
+          countInDateRange('patients', 'admissionDate', start, end, ...scope, where('outcome', '==', 'Discharged')),
+          countInDateRange('patients', 'admissionDate', start, end, ...scope, where('outcome', '==', 'Deceased')),
+        ]);
+        return {
+          month: start.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
           Admissions: admissions,
           Discharged: discharged,
           Deceased: deceased,
-        });
-      }
+        };
+      }));
       setMonthlyTrends(monthlyData);
 
       // 5. Daily Admission Trends (last 30 days)
-      const dailyData = [];
-      for (let i = 29; i >= 0; i--) {
-        const date = new Date();
-        date.setDate(date.getDate() - i);
-        date.setHours(0, 0, 0, 0);
-
-        const nextDate = new Date(date);
-        nextDate.setDate(nextDate.getDate() + 1);
-
-        const dayPatients = patients.filter((p: any) => {
-          const admDate = new Date(p.admissionDate);
-          return admDate >= date && admDate < nextDate;
-        });
-
-        dailyData.push({
-          date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          Admissions: dayPatients.length,
-          fullDate: date.toLocaleDateString(),
-        });
-      }
+      const today = startOfLocalDay();
+      const days = Array.from({ length: 30 }, (_, k) => addDays(today, k - 29));
+      const dailyData = await mapWithConcurrency(days, 10, async (date) => ({
+        date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        Admissions: await countInDateRange('patients', 'admissionDate', date, addDays(date, 1), ...scope),
+        fullDate: date.toLocaleDateString(),
+      }));
       setAdmissionTrends(dailyData);
 
     } catch (error) {

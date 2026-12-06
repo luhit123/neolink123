@@ -49,16 +49,22 @@ export default defineConfig(({ mode }) => {
       },
       rollupOptions: {
         output: {
-          // Manual chunk splitting for optimal loading
-          manualChunks: {
-            // Vendor chunks
-            'react-vendor': ['react', 'react-dom'],
-            'firebase-vendor': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-            'animation-vendor': ['framer-motion'],
-            'chart-vendor': ['recharts'],
-            // Feature chunks
-            'forms': ['react-hook-form', 'zod'],
-            'virtualization': ['react-virtuoso'],
+          // Manual chunk splitting for optimal loading. Matched by file path:
+          // the old name-based list let react-dom's internals land in the chart
+          // chunk, so every first load (even the login page) had to download
+          // the whole charts library before it could render.
+          manualChunks(id: string) {
+            // Rollup's CommonJS helper is shared by react-dom and recharts; keep
+            // it with React so React never imports from the chart chunk.
+            if (id.includes('commonjsHelpers')) return 'react-vendor';
+            if (!id.includes('node_modules')) return undefined;
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react-vendor';
+            if (/[\\/]node_modules[\\/](@firebase|firebase)[\\/](app|auth|firestore|component|logger|util|webchannel-wrapper)[\\/]/.test(id)) return 'firebase-vendor';
+            if (/[\\/]node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/.test(id)) return 'animation-vendor';
+            if (/[\\/]node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor|internmap|decimal\.js-light|recharts-scale|react-smooth|eventemitter3|@reduxjs|redux|reselect|immer|es-toolkit)[\\/]/.test(id)) return 'chart-vendor';
+            if (/[\\/]node_modules[\\/](react-hook-form|zod)[\\/]/.test(id)) return 'forms';
+            if (/[\\/]node_modules[\\/]react-virtuoso[\\/]/.test(id)) return 'virtualization';
+            return undefined;
           },
         },
       },

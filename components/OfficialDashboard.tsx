@@ -1,7 +1,7 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { collection, getDocs, query, where, onSnapshot, addDoc } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
-import { Institution, Official, ReportRequest, ReportRequestStatus, ReportType, Unit, Patient, UserRole } from '../types';
+import { Institution, Official, ReportRequest, ReportRequestStatus, ReportType, Unit, UserRole } from '../types';
 import { ChatProvider } from '../contexts/ChatContext';
 import { safeHttpUrl } from '../utils/security';
 
@@ -22,8 +22,6 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
   const [activeTab, setActiveTab] = useState<'institutions' | 'requests' | 'responses'>('institutions');
   const [selectedInstitution, setSelectedInstitution] = useState<Institution | null>(null);
   const [viewingDashboard, setViewingDashboard] = useState(false);
-  const [patients, setPatients] = useState<Patient[]>([]);
-  const [patientsLoading, setPatientsLoading] = useState(false);
 
   // Analytics state
   const [showAnalyticsPage, setShowAnalyticsPage] = useState(false);
@@ -96,29 +94,6 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
 
     return () => unsubscribe();
   }, [userEmail]);
-
-  // Load patients when viewing institution dashboard
-  useEffect(() => {
-    if (!selectedInstitution || !viewingDashboard) {
-      setPatients([]);
-      return;
-    }
-
-    setPatientsLoading(true);
-    const patientsRef = collection(db, 'patients');
-    const q = query(patientsRef, where('institutionId', '==', selectedInstitution.id));
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id
-      } as Patient));
-      setPatients(data);
-      setPatientsLoading(false);
-    });
-
-    return () => unsubscribe();
-  }, [selectedInstitution, viewingDashboard]);
 
   const handleViewDashboard = (institution: Institution) => {
     setSelectedInstitution(institution);
@@ -282,35 +257,26 @@ const OfficialDashboard: React.FC<OfficialDashboardProps> = ({ official, userEma
           </div>
         </div>
 
-        {/* Dashboard Content wrapped in ChatProvider */}
-        {patientsLoading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500 mx-auto mb-4"></div>
-              <p className="text-slate-500 dark:text-slate-400">Loading dashboard data...</p>
+        {/* Dashboard Content wrapped in ChatProvider (the Dashboard loads its own records) */}
+        <ChatProvider>
+          <Suspense fallback={
+            <div className="flex items-center justify-center py-20">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500"></div>
             </div>
-          </div>
-        ) : (
-          <ChatProvider>
-            <Suspense fallback={
-              <div className="flex items-center justify-center py-20">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500"></div>
-              </div>
-            }>
-              <Dashboard
-                userRole={UserRole.Official}
-                institutionId={selectedInstitution.id}
-                institutionName={selectedInstitution.name}
-                userEmail={userEmail}
-                displayName={official.displayName}
-                allowedDashboards={selectedInstitution.facilities}
-                showPatientList={false}
-                setShowPatientList={() => { }}
-                onShowAnalytics={() => setShowAnalyticsPage(true)}
-              />
-            </Suspense>
-          </ChatProvider>
-        )}
+          }>
+            <Dashboard
+              userRole={UserRole.Official}
+              institutionId={selectedInstitution.id}
+              institutionName={selectedInstitution.name}
+              userEmail={userEmail}
+              displayName={official.displayName}
+              allowedDashboards={selectedInstitution.facilities}
+              showPatientList={false}
+              setShowPatientList={() => { }}
+              onShowAnalytics={() => setShowAnalyticsPage(true)}
+            />
+          </Suspense>
+        </ChatProvider>
 
         {/* Report Request Form Modal - Rendered inside dashboard view */}
         {showRequestForm && (

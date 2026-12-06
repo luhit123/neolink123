@@ -27,7 +27,8 @@ interface PatientViewPageProps {
   userEmail?: string;
   userName?: string;
   userRole?: string;
-  onPatientUpdate?: (updatedPatient: Patient) => void;
+  /** `base` is the copy the change was made from, so only real changes are saved. */
+  onPatientUpdate?: (updatedPatient: Patient, base?: Patient) => void | Promise<void>;
 }
 
 const PatientViewPage: React.FC<PatientViewPageProps> = ({
@@ -82,7 +83,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
     const before = latestPatientRef.current;
     updatePatientState(updated);
     try {
-      await onPatientUpdate?.(updated);
+      await onPatientUpdate?.(updated, before);
     } catch (e) {
       updatePatientState(before);
       throw e;
@@ -108,7 +109,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
     const updatedNotes = [...(currentPatient.progressNotes || []), note];
     const updatedPatient = { ...currentPatient, progressNotes: updatedNotes };
     updatePatientState(updatedPatient);
-    onPatientUpdate?.(updatedPatient);
+    onPatientUpdate?.(updatedPatient, currentPatient);
     setShowNoteForm(false);
   };
 
@@ -122,7 +123,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
       const updatedNotes = [...(currentPatient.progressNotes || []), note];
       const updatedPatient = { ...currentPatient, progressNotes: updatedNotes };
       updatePatientState(updatedPatient);
-      await onPatientUpdate?.(updatedPatient);
+      await onPatientUpdate?.(updatedPatient, currentPatient);
       updateNoteStatus(saveId, 'saved');
     } catch (err) {
       console.error('Background save failed:', err);
@@ -148,7 +149,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
       }
       const updatedPatient = { ...currentPatient, progressNotes: [...(currentPatient.progressNotes || []), note] };
       updatePatientState(updatedPatient);
-      await onPatientUpdate?.(updatedPatient);
+      await onPatientUpdate?.(updatedPatient, currentPatient);
       updateNoteStatus(saveId, 'saved');
     } catch (err) {
       console.error('Background save failed:', err);
@@ -165,7 +166,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
     const currentPatient = latestPatientRef.current;
     const updatedPatient = { ...currentPatient, medications };
     updatePatientState(updatedPatient);
-    onPatientUpdate?.(updatedPatient);
+    onPatientUpdate?.(updatedPatient, currentPatient);
   };
 
   // Handle edit note (Admin only)
@@ -198,7 +199,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
       updatedNotes.splice(deleteNoteIndex, 1);
       const updatedPatient = { ...localPatient, progressNotes: updatedNotes };
       updatePatientState(updatedPatient);
-      await onPatientUpdate?.(updatedPatient);
+      await onPatientUpdate?.(updatedPatient, localPatient);
       setShowDeleteConfirm(false);
       setDeleteNoteIndex(null);
     } catch (err) {
@@ -219,7 +220,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
       updatedNotes[editingNoteIndex] = updatedNote;
       const updatedPatient = { ...localPatient, progressNotes: updatedNotes };
       updatePatientState(updatedPatient);
-      onPatientUpdate?.(updatedPatient);
+      onPatientUpdate?.(updatedPatient, localPatient);
     }
     setShowNoteForm(false);
     setEditingNote(null);
@@ -756,9 +757,10 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
                   onProcessingError={editingNote ? undefined : handleNoteProcessingError}
                   onUpdatePatient={(updatedPatient) => {
                     // Use updatePatientState to sync ref immediately (prevents race condition)
+                    const before = latestPatientRef.current;
                     updatePatientState(updatedPatient);
                     if (onPatientUpdate) {
-                      onPatientUpdate(updatedPatient);
+                      onPatientUpdate(updatedPatient, before);
                     }
                   }}
                   lastNote={editingNote || (localPatient.progressNotes?.length > 0 ? localPatient.progressNotes[localPatient.progressNotes.length - 1] : undefined)}

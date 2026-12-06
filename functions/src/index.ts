@@ -186,3 +186,6 @@ export {
 } from './sttProxy';
 
 export { medGemmaProxy } from './medGemmaProxy';
+
+// Keeps patients/{id}.stay correct so screens can load only the babies they show.
+export { syncPatientStay } from './stayTrigger';

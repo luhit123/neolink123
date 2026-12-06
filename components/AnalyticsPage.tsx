@@ -8,7 +8,7 @@
  * Definitions, targets and sources: docs/INSIGHTS_INDICATORS.md.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   Activity, BedDouble, CheckCircle2, FileText, Info, Sparkles, Target, TrendingUp, UserMinus, Users,
 } from 'lucide-react';
@@ -16,7 +16,8 @@ import {
   Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { db } from '../firebaseConfig';
-import { BedCapacity, Patient, Unit } from '../types';
+import { toStoredPatient, useLivePatients, usePatientQueryMode } from '../hooks/useInstitutionPatients';
+import { BedCapacity, Unit } from '../types';
 import {
   Button, Card, EmptyState, PageContainer, PageHeader, PageLoader, SectionLabel, SegmentedControl, Select, StatTile, cn,
 } from './ui';
@@ -44,6 +45,8 @@ interface AnalyticsPageProps {
   /** Opens AI Analysis (watchlist, risk factors). Only passed to roles that can see it. */
   onOpenAIAnalysis?: () => void;
 }
+
+const DAY_MS = 86_400_000;
 
 const UNIT_SHORT: Record<Unit, string> = {
   [Unit.NICU]: 'NICU',
@@ -87,10 +90,7 @@ const tileTone = (i: Indicator | undefined) =>
 const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
   institutionId, selectedUnit, onSelectUnit, enabledFacilities, onBack, institutionName, onOpenDetailedBuilder, onOpenAIAnalysis,
 }) => {
-  const [patients, setPatients] = useState<Patient[]>([]);
   const [bedCapacity, setBedCapacity] = useState<BedCapacity | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [preset, setPreset] = useState<PeriodPreset>('3m');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -103,16 +103,26 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
       .catch((err) => console.error('Unit performance: could not load bed capacity', err));
   }, [institutionId]);
 
-  useEffect(() => {
-    if (!institutionId) { setPatients([]); setLoading(false); return; }
-    setLoading(true);
-    const q = query(collection(db, 'patients'), where('institutionId', '==', institutionId));
-    return onSnapshot(
-      q,
-      (snap) => { setPatients(snap.docs.map((d) => ({ ...d.data(), id: d.id } as Patient))); setError(null); setLoading(false); },
-      (err) => { console.error('Unit performance: could not load patients', err); setError('Could not load patient records.'); setLoading(false); },
-    );
-  }, [institutionId]);
+  const range = useMemo(() => {
+    const r = periodRange(preset, customFrom, customTo) ?? periodRange('3m')!;
+    return { start: r.start!.getTime(), end: r.end!.getTime() };
+  }, [preset, customFrom, customTo]);
+
+  // Load only the stays this report looks at: the period, the period before it,
+  // the 12 months before it (case-mix model) and the 12-month trend.
+  const sinceMs = useMemo(() => {
+    const now = new Date();
+    const from = new Date(Math.min(
+      range.start - (range.end - range.start) - 1,
+      range.start - 365 * DAY_MS,
+      new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime(),
+    ));
+    from.setHours(0, 0, 0, 0);
+    return from.getTime();
+  }, [range]);
+  const queryMode = usePatientQueryMode(institutionId);
+  const { patients, loading: firstLoad, updating, error } = useLivePatients(institutionId, queryMode, sinceMs, toStoredPatient);
+  const loading = firstLoad || updating;
 
   const units = enabledFacilities.length ? enabledFacilities : [selectedUnit];
   const showOrigin = NEWBORN_UNITS.includes(selectedUnit);
@@ -123,11 +133,6 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     () => stays.filter((s) => s.unit === selectedUnit && matchesOrigin(s, originFilter)),
     [stays, selectedUnit, originFilter],
   );
-
-  const range = useMemo(() => {
-    const r = periodRange(preset, customFrom, customTo) ?? periodRange('3m')!;
-    return { start: r.start!.getTime(), end: r.end!.getTime() };
-  }, [preset, customFrom, customTo]);
 
   const beds = bedsFor(bedCapacity, selectedUnit, originFilter);
   const report = useMemo(() => buildReport(unitStays, range, beds), [unitStays, range, beds]);

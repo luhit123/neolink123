@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { collection, query, where, onSnapshot, orderBy } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, orderBy, limit } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { Referral } from '../types';
 import { Bell, Check, X, BedDouble, House, FileText, Circle } from 'lucide-react';
@@ -64,7 +64,10 @@ const NotificationBell: React.FC<NotificationBellProps> = ({ institutionId, plac
         const referralsQuery = query(
             collection(db, 'referrals'),
             where('fromInstitutionId', '==', institutionId),
-            orderBy('lastUpdatedAt', 'desc')
+            orderBy('lastUpdatedAt', 'desc'),
+            // The bell only needs recent activity; without a limit it would keep
+            // every referral this hospital ever sent live on every screen.
+            limit(50)
         );
 
         const unsubscribe = onSnapshot(referralsQuery, (snapshot) => {

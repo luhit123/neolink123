@@ -573,6 +573,34 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
+          "fieldPath": "outcome",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "admissionDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "patients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "institutionId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "admissionDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "patients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
           "fieldPath": "institutionId",
           "order": "ASCENDING"
         },
@@ -582,10 +610,161 @@
         },
         {
           "fieldPath": "admissionDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "patients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "institutionId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "outcome",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "unit",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "admissionDate",
           "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "referrals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "fromInstitutionId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "lastUpdatedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "patients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "institutionId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "stay.endKey",
+          "order": "ASCENDING"
         }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "progressNotes",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "medications",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "editHistory",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "savedDischargeSummary",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "savedDeathCertificate",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "deletedDeathCertificates",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "labResults",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "labInvestigations",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "maternalHistory",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "birthCare",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "arrival",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "kmc",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "vitalSigns",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "parentalConsent",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "diagnosisAtDeath",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "aiInterpretedDeathDiagnosis",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "finalDiagnosis",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "address",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "treatment",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "patients",
+      "fieldPath": "resuscitationDetails",
+      "indexes": []
+    }
+  ]
 }

@@ -34,13 +34,14 @@ import { IconHome, IconChartBar, IconUsers, IconSettings, IconUserPlus } from '@
 import { useChatContext } from '../contexts/ChatContext';
 import AddPatientChoiceModal from './AddPatientChoiceModal';
 import { Activity, ArrowDownToLine, BarChart3, BedDouble, BellOff, BellRing, CheckCircle2, ChevronRight, UserPlus } from 'lucide-react';
-import { Button, Card, EmptyState, SegmentedControl, StatTile, StatusPill } from './ui';
+import { Button, Card, EmptyState, PageLoader, SegmentedControl, StatTile, StatusPill } from './ui';
 import { initialsOf } from './shell/AppShell';
 import ObservationPatientForm from './ObservationPatientForm';
 import { ObservationPatient, ObservationOutcome } from '../types';
 
 // Supabase sync for hybrid architecture
 import { syncPatientToSupabase, deletePatientSync } from '../services/supabaseSyncService';
+import { savePatientUpdate } from '../services/patientWrites';
 import {
   getCanonicalAdmissionType,
   getCanonicalOutcome,
@@ -50,44 +51,9 @@ import {
 } from '../utils/analytics';
 import { getOperationalDateRange } from '../utils/dateRanges';
 import { useTrainWardRisk } from './insights/wardRiskStore';
-
-// Helper to convert Firestore Timestamp to ISO string
-const timestampToISO = (value: any): string | undefined => {
-  if (!value) return undefined;
-  // Firestore Timestamp object
-  if (value && typeof value.toDate === 'function') {
-    return value.toDate().toISOString();
-  }
-  // Already a string
-  if (typeof value === 'string') {
-    return value;
-  }
-  // JavaScript Date object
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  // Firestore Timestamp-like object with seconds/nanoseconds
-  if (value && typeof value.seconds === 'number') {
-    return new Date(value.seconds * 1000).toISOString();
-  }
-  return undefined;
-};
-
-// Convert all date fields in a patient document from Firestore Timestamps to ISO strings
-const convertPatientDates = (data: any): any => {
-  return {
-    ...data,
-    admissionDate: timestampToISO(data.admissionDate) || data.admissionDate,
-    admissionDateTime: timestampToISO(data.admissionDateTime) || data.admissionDateTime,
-    releaseDate: timestampToISO(data.releaseDate),
-    dischargeDateTime: timestampToISO(data.dischargeDateTime),
-    dateOfBirth: timestampToISO(data.dateOfBirth),
-    stepDownDate: timestampToISO(data.stepDownDate),
-    finalDischargeDate: timestampToISO(data.finalDischargeDate),
-    createdAt: timestampToISO(data.createdAt),
-    lastEditedAt: timestampToISO(data.lastEditedAt),
-  };
-};
+import { forgetHistoryPatients, patchHistoryPatient, useInstitutionPatients } from '../hooks/useInstitutionPatients';
+import { withStay } from '../services/patientStay';
+import { toDashboardPatient } from '../utils/patientDates';
 
 /** Commands the app shell (sidebar / bottom bar) sends to the dashboard. */
 export type DashboardShellCommand = { type: 'reset' | 'add' | 'handoff' | 'mortality' | 'open-patient'; nonce: number; patientId?: string };
@@ -206,11 +172,22 @@ const Dashboard: React.FC<DashboardProps> = ({
   const getShiftAwareRange = (period: string, customDates?: { startDate?: string; endDate?: string }) =>
     getOperationalDateRange(period, institutionShiftStartTime, customDates);
 
-  // State declarations FIRST (before using them in handlers)
-  const [patients, setPatients] = useState<Patient[]>([]);
-  // AI risk for babies in the unit, trained on this device from the hospital's own records.
-  useTrainWardRisk(patients, institutionId);
-  const [loading, setLoading] = useState(true);
+  // Newest copy of each record on this device (kept in a ref so save handlers
+  // created earlier still see the latest list).
+  const livePatientsRef = useRef<Patient[]>([]);
+  /**
+   * Saves only what changed. `base` is the copy the screen changed; without it
+   * the newest copy on this device is used and notes are only ever added, so
+   * an out-of-date screen cannot remove a colleague's note.
+   */
+  const persistPatientUpdate = async (updatedPatient: Patient, base?: Patient) => {
+    if (base) {
+      await savePatientUpdate(updatedPatient, base, 'exact');
+    } else {
+      const latest = livePatientsRef.current.find((p) => p.id === updatedPatient.id) ?? null;
+      await savePatientUpdate(updatedPatient, latest, 'latest');
+    }
+  };
   const [bedCapacity, setBedCapacity] = useState<BedCapacity | undefined>(undefined);
   const [enabledFacilities, setEnabledFacilities] = useState<Unit[]>([Unit.NICU, Unit.PICU, Unit.SNCU]); // Default to all
 
@@ -300,6 +277,34 @@ const Dashboard: React.FC<DashboardProps> = ({
   const [patientToView, setPatientToView] = useState<Patient | null>(null);
   const [showPatientViewPage, setShowPatientViewPage] = useState(false);
   const [selectedPatientForAI, setSelectedPatientForAI] = useState<Patient | null>(null);
+
+  // The hospital's records for the current view. With the hospital's by-period
+  // switch on, only babies in care and stays that ended since the start of the
+  // selected period (or of today) are loaded live; the whole history loads only
+  // for views that need it (see hooks/useInstitutionPatients).
+  const [wardRiskWantsHistory, setWardRiskWantsHistory] = useState(false);
+  const todayStartMs = getShiftAwareRange('Today').startDate.getTime();
+  const liveSinceMs = useMemo(() => {
+    const from = new Date(Math.min(selectedDateRange?.startDate.getTime() ?? Infinity, todayStartMs));
+    from.setHours(0, 0, 0, 0);
+    return from.getTime();
+  }, [selectedDateRange, todayStartMs]);
+  const needsHistory = !selectedDateRange || showPatientDetailsPage || showDeathsAnalysis || !!selectedPatientForAI || wardRiskWantsHistory;
+  const {
+    patients,
+    loading,
+    updating: patientsUpdating,
+    complete: hasAllPatients,
+    history: patientHistory,
+    refreshHistory,
+  } = useInstitutionPatients({ institutionId, since: liveSinceMs, needHistory: needsHistory });
+  livePatientsRef.current = patients;
+  // The numbers on screen are not final yet: a changed period is loading, or
+  // All Time is waiting for older records.
+  const periodLoading = patientsUpdating || (!selectedDateRange && !hasAllPatients && patientHistory.status !== 'error');
+  const periodLoadFailed = !selectedDateRange && !hasAllPatients && patientHistory.status === 'error';
+  // AI risk for babies in the unit, trained on this device from the hospital's own records.
+  useTrainWardRisk(patients, institutionId, { complete: hasAllPatients, onNeedHistory: () => setWardRiskWantsHistory(true) });
 
   // Native Android Features State
   const [showFilterSheet, setShowFilterSheet] = useState(false);
@@ -471,50 +476,12 @@ const Dashboard: React.FC<DashboardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showDeathsAnalysis, showPatientViewPage]);
 
-  // Load patients and bed capacity from Firestore with real-time updates
+  // Bed capacity, shift start and units (one-time load). Patients load through
+  // useInstitutionPatients above.
   useEffect(() => {
-    if (!institutionId) {
-      setPatients([]);
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-
-    // Set up real-time listener for patients
-    const patientsRef = collection(db, 'patients');
-    const q = query(patientsRef, where('institutionId', '==', institutionId));
-
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const allPatients = snapshot.docs.map(doc => {
-          const data = doc.data();
-          // Convert Firestore Timestamps to ISO strings for proper form handling
-          const convertedData = convertPatientDates(data);
-          return {
-            ...convertedData,
-            id: doc.id,
-          } as Patient;
-        });
-
-        setPatients(allPatients);
-        setLoading(false);
-      },
-      (error) => {
-        console.error('❌ Error loading patients:', error);
-        setPatients([]);
-        setLoading(false);
-      }
-    );
-
-    // Load bed capacity (one-time load)
     loadBedCapacity();
-
-    // Cleanup listener on unmount
-    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [institutionId]);
-
 
   const loadBedCapacity = async () => {
     if (!institutionId) {
@@ -1056,15 +1023,14 @@ const Dashboard: React.FC<DashboardProps> = ({
       let patientId: string;
 
       if (patientToEdit) {
-        // Update existing patient in top-level patients collection
-        const patientRef = doc(db, 'patients', patientToEdit.id);
-        await updateDoc(patientRef, sanitizedData);
+        // Update existing patient: write only the fields that changed
+        await savePatientUpdate({ ...sanitizedData, id: patientToEdit.id }, patientToEdit, 'exact');
         patientId = patientToEdit.id;
         console.log('✅ Patient updated in Firestore:', patientData.id);
       } else {
         // Add new patient to top-level patients collection
         const patientsRef = collection(db, 'patients');
-        const docRef = await addDoc(patientsRef, sanitizedData);
+        const docRef = await addDoc(patientsRef, withStay(sanitizedData));
         patientId = docRef.id;
         console.log('✅ Patient added to Firestore:', docRef.id);
       }
@@ -1098,6 +1064,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       // Delete patient from top-level patients collection
       const patientRef = doc(db, 'patients', id);
       await deleteDoc(patientRef);
+      forgetHistoryPatients(institutionId, [id]);
       console.log('✅ Patient deleted from Firestore:', id);
 
       // Also delete from Supabase (background, non-blocking)
@@ -1126,25 +1093,40 @@ const Dashboard: React.FC<DashboardProps> = ({
   // A patient opened from elsewhere (e.g. just admitted from a referral). The
   // live list may not hold the new record yet, so wait for it briefly.
   const [pendingOpenPatient, setPendingOpenPatient] = useState<{ id: string; since: number } | null>(null);
+  const openPendingPatient = (patient: Patient) => {
+    setPendingOpenPatient(null);
+    if (enabledFacilities.includes(patient.unit)) setSelectedUnit(patient.unit);
+    if (patient.unit === Unit.NICU || patient.unit === Unit.SNCU) {
+      setNicuView(matchesAdmissionTypeFilter(patient, 'Inborn') ? 'Inborn' : matchesAdmissionTypeFilter(patient, 'Outborn') ? 'Outborn' : 'All');
+    }
+    handleViewDetails(patient);
+  };
   useEffect(() => {
     if (!pendingOpenPatient) return;
     const patient = patients.find((p) => p.id === pendingOpenPatient.id);
     if (patient) {
-      setPendingOpenPatient(null);
-      if (enabledFacilities.includes(patient.unit)) setSelectedUnit(patient.unit);
-      if (patient.unit === Unit.NICU || patient.unit === Unit.SNCU) {
-        setNicuView(matchesAdmissionTypeFilter(patient, 'Inborn') ? 'Inborn' : matchesAdmissionTypeFilter(patient, 'Outborn') ? 'Outborn' : 'All');
-      }
-      handleViewDetails(patient);
+      openPendingPatient(patient);
       return;
+    }
+    // An older record is not in the live list: read it directly.
+    let cancelled = false;
+    if (!loading && !hasAllPatients) {
+      getDoc(doc(db, 'patients', pendingOpenPatient.id))
+        .then((snap) => {
+          const data = snap.data();
+          if (!cancelled && snap.exists() && data?.institutionId === institutionId) {
+            openPendingPatient(toDashboardPatient(snap.id, data));
+          }
+        })
+        .catch(() => { /* not readable yet: keep waiting for the live list */ });
     }
     const timer = window.setTimeout(() => {
       setPendingOpenPatient(null);
       void alertDialog({ title: 'Patient not found yet', message: 'The record was saved. Find the baby on the ward list (Outborn).' });
     }, Math.max(0, 10_000 - (Date.now() - pendingOpenPatient.since)));
-    return () => window.clearTimeout(timer);
+    return () => { cancelled = true; window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingOpenPatient, patients]);
+  }, [pendingOpenPatient, patients, loading]);
 
   useReferralOutcomeSync(patients, { userEmail, userName: displayName || userEmail, userRole });
 
@@ -1167,8 +1149,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       };
 
       // Update patient in top-level patients collection
-      const patientRef = doc(db, 'patients', patient.id);
-      await updateDoc(patientRef, { ...updatedPatient });
+      await savePatientUpdate(updatedPatient, patient, 'exact');
       console.log('✅ Patient discharged from step down:', patient.id);
 
       // Sync to Supabase (background, non-blocking)
@@ -1210,8 +1191,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       };
 
       // Update patient in top-level patients collection
-      const patientRef = doc(db, 'patients', patient.id);
-      await updateDoc(patientRef, { ...updatedPatient });
+      await savePatientUpdate(updatedPatient, patient, 'exact');
       console.log('✅ Patient readmitted from step down:', patient.id);
 
       // Sync to Supabase (background, non-blocking)
@@ -1289,6 +1269,18 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   // Desktop Deaths Analysis Page
   if (showDeathsAnalysis) {
+    if (!hasAllPatients) {
+      return patientHistory.status === 'error' ? (
+        <EmptyState
+          className="mt-10"
+          title="Could not load the unit's records"
+          description="Check your connection and try again."
+          action={<Button variant="secondary" onClick={refreshHistory}>Try again</Button>}
+        />
+      ) : (
+        <PageLoader label="Loading the unit's records…" />
+      );
+    }
     return (
       <DeathAnalyticsPage
         patients={patients}
@@ -1324,11 +1316,10 @@ const Dashboard: React.FC<DashboardProps> = ({
         userEmail={userEmail || ''}
         userName={displayName || userEmail?.split('@')[0] || 'User'}
         userRole={userRole}
-        onPatientUpdate={async (updatedPatient) => {
-          // Update patient in Firestore
+        onPatientUpdate={async (updatedPatient, base) => {
+          // Save only the fields that changed (see services/patientWrites)
           if (updatedPatient.id) {
-            const patientRef = doc(db, 'patients', updatedPatient.id);
-            await updateDoc(patientRef, { ...updatedPatient });
+            await persistPatientUpdate(updatedPatient, base);
             // Update local state
             setPatientToView(updatedPatient);
           }
@@ -1357,18 +1348,20 @@ const Dashboard: React.FC<DashboardProps> = ({
         userEmail={userEmail || ''}
         userName={displayName || userEmail?.split('@')[0] || 'User'}
         shiftStartTime={institutionShiftStartTime}
-        onPatientUpdate={async (updatedPatient) => {
-          // Update patient in Firestore
+        olderRecords={hasAllPatients ? undefined : patientHistory.status === 'error' ? 'error' : 'loading'}
+        onRetryOlderRecords={refreshHistory}
+        onPatientUpdate={async (updatedPatient, base) => {
+          // Save only the fields that changed (see services/patientWrites)
           if (updatedPatient.id) {
-            const patientRef = doc(db, 'patients', updatedPatient.id);
-            await updateDoc(patientRef, { ...updatedPatient });
-            // Update local state
-            setPatients(prev => prev.map(p => p.id === updatedPatient.id ? updatedPatient : p));
+            await persistPatientUpdate(updatedPatient, base);
+            // The live list updates itself; keep an older record's copy in step too.
+            patchHistoryPatient(institutionId, updatedPatient);
           }
         }}
-        onPatientsDeleted={() => {
-          // Real-time listener will automatically refresh patients
-          console.log('✅ Patients deleted - real-time listener will update');
+        onPatientsDeleted={(deletedIds) => {
+          // The live list updates itself; drop older records from the loaded history.
+          if (deletedIds) forgetHistoryPatients(institutionId, deletedIds);
+          else refreshHistory();
         }}
         onShowReferrals={onShowReferrals}
         onConvertObservationToAdmission={(observationPatient) => {
@@ -1497,6 +1490,18 @@ const Dashboard: React.FC<DashboardProps> = ({
                 <span className="hidden sm:inline"> · {todayText}</span>
               </p>
               <h1 className="mt-0.5 text-2xl font-semibold text-ink">{UNIT_SHORT[selectedUnit] || selectedUnit} overview</h1>
+              {periodLoading && (
+                <p role="status" className="mt-1 flex items-center gap-1.5 text-xs text-ink-subtle">
+                  <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-line border-t-primary-600" />
+                  Loading records for this period…
+                </p>
+              )}
+              {periodLoadFailed && (
+                <p role="alert" className="mt-1 text-xs text-warning-700">
+                  Older records could not be loaded, so totals cover recent stays only.{' '}
+                  <button type="button" onClick={refreshHistory} className="font-medium underline underline-offset-2">Try again</button>
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {canClinicalTools && (

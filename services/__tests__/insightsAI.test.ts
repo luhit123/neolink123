@@ -5,7 +5,7 @@ import { buildDeathReviewDraft, draftToText } from '../insights/deathReviewDraft
 import { buildReport, toStay } from '../insights/unitPerformance';
 import type { Stay } from '../insights/unitPerformance';
 import { unitSummaryFacts } from '../insights/unitSummaryFacts';
-import { buildWardRisk, scoreDraftPatient } from '../insights/wardRisk';
+import { buildWardRisk, restoreRiskModel, scoreDraftPatient, storeRiskModel, wardRiskFromModel } from '../insights/wardRisk';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 6, 12);
@@ -81,6 +81,34 @@ describe('ward risk (AI)', () => {
     expect(ward.usable).toBe(false);
     expect(ward.byPatientId).toEqual({});
     expect(scoreDraftPatient(ward, { unit: Unit.NICU })).toBeNull();
+  });
+});
+
+describe('ward risk from a saved model', () => {
+  it('scores babies in care exactly as a fresh training does', () => {
+    const history = unitHistory();
+    const inCare = [
+      baby({ daysAgo: 1, outcome: 'In Progress', birthWeight: 1.1, gestationalAgeWeeks: 29 }),
+      baby({ daysAgo: 2, outcome: 'In Progress' }),
+    ];
+    const fresh = buildWardRisk([...history, ...inCare]);
+    expect(fresh.usable).toBe(true);
+    const restored = restoreRiskModel(JSON.parse(JSON.stringify(storeRiskModel(fresh.model!))));
+    expect(restored).not.toBeNull();
+    // Only the babies in care are on the device: the saved model scores them.
+    const fromSaved = wardRiskFromModel(restored!, inCare);
+    expect(fromSaved.byPatientId).toEqual(fresh.byPatientId);
+    expect(fromSaved.auc).toBe(fresh.auc);
+    expect(fromSaved.trainedOn).toBe(fresh.trainedOn);
+  });
+
+  it('refuses a saved model whose factors no longer exist', () => {
+    const fresh = buildWardRisk(unitHistory());
+    const saved = storeRiskModel(fresh.model!);
+    expect(restoreRiskModel({ ...saved, featureIds: [...saved.featureIds.slice(1), 'no-such-factor'] })).toBeNull();
+    expect(restoreRiskModel({ ...saved, outcomeId: 'no-such-outcome' })).toBeNull();
+    expect(restoreRiskModel({ ...saved, coef: saved.coef.slice(1) })).toBeNull();
+    expect(restoreRiskModel(null)).toBeNull();
   });
 });
 

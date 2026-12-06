@@ -128,7 +128,11 @@ service cloud.firestore {
         'metadata', 'lastUpdatedBy', 'lastUpdatedByEmail', 'lastUpdatedByName',
         'lastEditedAt', 'isDraft', 'updatedAt',
         // Background for review and lab results (AI Analysis)
-        'block', 'travelToSncuMinutes', 'birthCare', 'arrival', 'kmc', 'labResults'
+        'block', 'travelToSncuMinutes', 'birthCare', 'arrival', 'kmc', 'labResults',
+        // Query summary derived from the dates above (functions/src/stay.ts). The
+        // syncPatientStay Cloud Function rewrites any wrong value, so its shape
+        // is not checked here (that check alone exceeded the rules' expression budget).
+        'stay'
       ]);
     }
 

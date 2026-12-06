@@ -5,6 +5,8 @@ import { httpsCallable } from 'firebase/functions';
 import { doc, getDoc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { MotionConfig } from 'framer-motion';
 import { auth, db, functions, authReady } from './firebaseConfig';
+import { savePatientUpdate } from './services/patientWrites';
+import { withStay } from './services/patientStay';
 import ErrorBoundary from './components/core/ErrorBoundary';
 import Login from './components/Login';
 import { UserRole, UserProfile, Patient, Unit, InstitutionUser, Official, ObservationOutcome } from './types';
@@ -798,7 +800,7 @@ function App() {
               if (isNewPatient) {
                 // Add new patient
                 const patientRef = doc(db, 'patients', patientData.id);
-                await setDoc(patientRef, patientData as any);
+                await setDoc(patientRef, withStay(patientData) as any);
                 console.log('✅ Patient added successfully with ID:', patientData.id);
 
                 // If converted from observation, update the observation patient
@@ -816,9 +818,9 @@ function App() {
                   }
                 }
               } else {
-                // Update existing patient
-                const patientRef = doc(db, 'patients', patientData.id);
-                await updateDoc(patientRef, patientData as any);
+                // Update existing patient: write only the fields that changed, so a
+                // colleague's note added while this form was open is kept.
+                await savePatientUpdate(patientData, patientToEdit, 'exact');
                 console.log('✅ Patient updated successfully:', patientData.id);
               }
 

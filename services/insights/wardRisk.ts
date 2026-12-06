@@ -12,6 +12,7 @@ import type { Patient } from '../../types';
 import { patientToCase } from '../aiAnalysis/neolinkAdapter';
 import { makeContext } from '../aiAnalysis/riskAnalysis';
 import { RiskBand, RiskModel, scoreCase } from '../aiAnalysis/riskModel';
+import { OUTCOME_BY_ID, RISK_FACTOR_BY_ID } from '../aiAnalysis/riskFactors';
 import type { FactorContext } from '../aiAnalysis/riskFactors';
 import { unitWatchlist } from '../aiAnalysis/watchlist';
 import type { AnalysisCase } from '../aiAnalysis/types';
@@ -74,6 +75,74 @@ export const buildWardRisk = (patients: Patient[]): WardRisk => {
   return {
     usable: model.usable, reason: model.reason, auc: model.auc, trainedOn: model.trainedOn, baseRisk: model.baseRisk,
     byPatientId, model, ctx,
+  };
+};
+
+/** Babies still in the unit (the ones the watchlist scores). */
+const inUnitNow = (cases: AnalysisCase[]) => cases.filter((c) => c.unitStay && !c.unitStay.outcome && c.outcome !== 'stillbirth');
+
+/**
+ * Ward risk from a model trained earlier: scores the babies in the unit now.
+ * Gives the same scores as buildWardRisk when the model came from it.
+ */
+export const wardRiskFromModel = (model: RiskModel, patients: Patient[]): WardRisk => {
+  const ctx = makeContext([]);
+  const byPatientId: Record<string, PatientRisk> = {};
+  if (model.usable) {
+    const cases = patients.map(patientToCase).filter((c): c is AnalysisCase => !!c);
+    inUnitNow(cases).forEach((c) => {
+      const id = c.id.startsWith(PREFIX) ? c.id.slice(PREFIX.length) : c.id;
+      byPatientId[id] = toPatientRisk(model, scoreCase(model, c, ctx));
+    });
+  }
+  return {
+    usable: model.usable, reason: model.reason, auc: model.auc, trainedOn: model.trainedOn, baseRisk: model.baseRisk,
+    byPatientId, model, ctx,
+  };
+};
+
+/** A trained model as plain data (factors and outcome by id), to keep on the device. */
+export interface StoredRiskModel {
+  v: 1;
+  outcomeId: string;
+  featureIds: string[];
+  intercept: number;
+  coef: number[];
+  means: number[];
+  trainedOn: number;
+  events: number;
+  auc: number | null;
+  calibration: RiskModel['calibration'];
+  baseRisk: number;
+  usable: boolean;
+  reason?: string;
+}
+
+export const storeRiskModel = (m: RiskModel): StoredRiskModel => ({
+  v: 1,
+  outcomeId: m.outcome.id,
+  featureIds: m.features.map((f) => f.id),
+  intercept: m.intercept,
+  coef: m.coef,
+  means: m.means,
+  trainedOn: m.trainedOn,
+  events: m.events,
+  auc: m.auc,
+  calibration: m.calibration,
+  baseRisk: m.baseRisk,
+  usable: m.usable,
+  ...(m.reason ? { reason: m.reason } : {}),
+});
+
+/** The model back from plain data; null if the factor library has changed since. */
+export const restoreRiskModel = (s: StoredRiskModel | null | undefined): RiskModel | null => {
+  if (!s || s.v !== 1 || !Array.isArray(s.featureIds) || !Array.isArray(s.coef) || !Array.isArray(s.means)) return null;
+  const outcome = OUTCOME_BY_ID[s.outcomeId];
+  const features = s.featureIds.map((id) => RISK_FACTOR_BY_ID[id]);
+  if (!outcome || features.some((f) => !f) || s.coef.length !== features.length || s.means.length !== features.length) return null;
+  return {
+    outcome, features, intercept: s.intercept, coef: s.coef, means: s.means, trainedOn: s.trainedOn, events: s.events,
+    auc: s.auc, calibration: s.calibration ?? [], baseRisk: s.baseRisk, usable: s.usable, ...(s.reason ? { reason: s.reason } : {}),
   };
 };
 

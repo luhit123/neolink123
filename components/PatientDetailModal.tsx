@@ -720,6 +720,7 @@ const PatientDetailModal: React.FC<PatientDetailModalProps> = ({
                 userName={userName}
                 userEmail={userEmail}
                 readOnly={false}
+                patient={localPatient}
               />
               <div className="mt-4 flex justify-end sticky bottom-0 bg-white py-3 border-t">
                 <button

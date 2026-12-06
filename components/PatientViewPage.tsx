@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Patient, ProgressNote, Unit, MaternalRiskFactor } from '../types';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import { Medication, Patient, ProgressNote, Unit, MaternalRiskFactor } from '../types';
 import { generatePatientSummary } from '../services/openaiService';
 import ClinicalNotesNavigator from './ClinicalNotesNavigator';
 import ProgressNoteForm from './ProgressNoteFormEnhanced';
 import MedicationManagement from './MedicationManagement';
+import { pendingNoteOrders, readNotesReviewedAt, subscribeNotesReviewed } from '../services/medications/noteOrders';
 import DischargeSummaryModal from './DischargeSummaryModal';
 import { getFormattedAge } from '../utils/ageCalculator';
 import { useBackgroundSave } from '../contexts/BackgroundSaveContext';
@@ -112,7 +113,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
     }
   }, [localPatient.name, addSavingNote, updateNoteStatus, onPatientUpdate]);
 
-  const handleUpdateMedications = (medications: any[]) => {
+  const handleUpdateMedications = (medications: Medication[]) => {
     // Use ref to get the LATEST patient state
     const currentPatient = latestPatientRef.current;
     const updatedPatient = { ...currentPatient, medications };
@@ -216,6 +217,13 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
     return new Date(date).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
+  // Orders in recent notes not yet on the medication chart (read on the device).
+  const notesReviewedAt = useSyncExternalStore(subscribeNotesReviewed, () => readNotesReviewedAt(localPatient.id));
+  const pendingMedOrders = useMemo(
+    () => (canWriteClinicalNotes ? pendingNoteOrders(localPatient, localPatient.medications || [], notesReviewedAt)?.pending.length : undefined) || undefined,
+    [localPatient, notesReviewedAt, canWriteClinicalNotes],
+  );
+
   const TAB_LABELS: Record<'overview' | 'notes' | 'meds' | 'ai', string> = {
     overview: 'Overview',
     notes: 'Notes',
@@ -262,7 +270,7 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
             ariaLabel="Patient record"
             value={activeTab}
             onChange={(tab) => setActiveTab(tab)}
-            tabs={(['overview', 'notes', 'meds', 'ai'] as const).map((tab) => ({ value: tab, label: TAB_LABELS[tab] }))}
+            tabs={(['overview', 'notes', 'meds', 'ai'] as const).map((tab) => ({ value: tab, label: TAB_LABELS[tab], badge: tab === 'meds' ? pendingMedOrders : undefined }))}
             className="border-b-0"
           />
         </div>
@@ -617,16 +625,15 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
 
         {/* Meds Tab */}
         {activeTab === 'meds' && (
-          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-            <MedicationManagement
-              medications={(localPatient as any).medications || []}
-              onUpdate={handleUpdateMedications}
-              userRole={userRole}
-              userName={userName}
-              userEmail={userEmail}
-              readOnly={!canWriteClinicalNotes}
-            />
-          </div>
+          <MedicationManagement
+            medications={localPatient.medications || []}
+            onUpdate={handleUpdateMedications}
+            userRole={userRole}
+            userName={userName}
+            userEmail={userEmail}
+            readOnly={!canWriteClinicalNotes}
+            patient={localPatient}
+          />
         )}
 
         {/* AI Tab */}

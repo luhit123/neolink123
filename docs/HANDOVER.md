@@ -200,3 +200,35 @@ escalation pathway before interruptive alerts or outcome claims are enabled.
 For every death, the certificate and the mortality learning loop are separate:
 chronology, cause sequence, resuscitation detail, notification, modifiable
 factors, owner, due date, action, and closure should be completed and verified.
+
+## Medication chart and AI order reading
+
+The Meds tab (`components/medications/`) is a structured chart: active orders
+grouped by class with dose, the amount for the baby's latest recorded weight,
+route, frequency, dosing times and day of therapy; a stopped list; and a
+change history on each order.
+
+- **Built-in neonatal formulary** (`services/medications/formulary.ts`): about
+  70 drugs and treatments with their spoken and written names, usual routes,
+  frequencies and wide neonatal dose ranges. The ranges exist to catch slips
+  (decimal point, mg for mcg), not to replace the unit protocol, and are only
+  applied to NICU and SNCU patients. Clinical leads should review the list
+  against the unit formulary before go-live.
+- **Safety checks** (`doseCheck.ts`): ceftriaxone with IV calcium, ceftriaxone
+  in jaundice, aminoglycoside with vancomycin or furosemide, two
+  aminoglycosides, duplicates, doses outside range, missing dose or frequency,
+  and the 48-hour antibiotic review from day 3.
+- **AI order reading** (`orderExtraction.ts`): dictated orders (ElevenLabs
+  speech-to-text) and recent clinical notes are read into structured orders.
+  The AI (OpenAI via `openaiProxy`, only for users who turned AI on, names
+  removed first) is checked against the text: an order whose drug or words are
+  not in the text is dropped and a dose whose number is not in the text is
+  cleared. An on-device reader is used when AI is off, offline or fails.
+- **Nothing changes the chart without the clinician**: every start, change and
+  stop is shown against the chart, editable, and applied only when ticked
+  (`reconcile.ts`). Applied orders keep the source words for audit. The voice
+  note's own auto-apply (`ENABLE_AI_MEDICATION_AUTO_APPLY`) stays off; orders
+  in notes surface on the Meds tab (badge and prompt) instead.
+
+No Firestore rules changed: `medications` was already in the fields nurses may
+update.

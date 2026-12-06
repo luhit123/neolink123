@@ -137,6 +137,38 @@ function makePatient(i) {
   };
 }
 
+// ------------------------------------------------------------------ medication chart demo
+// Babies in the unit get a typical newborn chart, and a recent doctor's note
+// that changes it, so the Meds tab shows dose checks, the 48-hour antibiotic
+// review and the "orders in recent notes" prompt. Every value is made up.
+function withDemoMedications(p, i) {
+  if (p.outcome !== 'In Progress' || p.unit === PICU) return p;
+  const h = (hoursAgo) => new Date(Date.now() - hoursAgo * 3600_000).toISOString();
+  const by = 'Dr. A. Sharma';
+  const meds = [
+    { name: 'Ampicillin', dose: '50 mg/kg', route: 'IV', frequency: 'q12h', startDate: h(60), isActive: true, addedBy: by, addedAt: h(60), indication: 'Suspected sepsis' },
+    { name: 'Gentamicin', dose: '5 mg/kg', route: 'IV', frequency: 'q24h', startDate: h(60), isActive: true, addedBy: by, addedAt: h(60), indication: 'Suspected sepsis' },
+    { name: 'IV fluids', dose: '80 mL/kg/day', route: 'IV', frequency: 'Continuous', startDate: h(60), isActive: true, addedBy: by, addedAt: h(60) },
+    { name: 'Vitamin K', dose: '1 mg', route: 'IM', frequency: 'STAT', startDate: h(62), isActive: false, stopDate: h(61), stoppedAt: h(61), stoppedBy: 'Sr. R. Deka', addedBy: by, addedAt: h(62) },
+  ];
+  if ((p.birthWeight ?? 3) < 2) {
+    // A deliberate slip on some charts, so the dose check can be seen.
+    meds.push({ name: 'Caffeine citrate', dose: i % 3 === 1 ? '50 mg/kg' : '5 mg/kg', route: 'PO', frequency: 'q24h', startDate: h(40), isActive: true, addedBy: by, addedAt: h(40), indication: 'Apnoea of prematurity' });
+  }
+  if (i % 4 === 1) meds.push({ name: 'Double surface phototherapy', dose: 'As per protocol', route: 'TOP', frequency: 'Continuous', startDate: h(20), isActive: true, addedBy: 'Sr. R. Deka', addedAt: h(20) });
+  const orderNote = {
+    id: `note-${i}-orders`,
+    date: h(2),
+    timestamp: h(2),
+    note: 'Day 3 review. Blood culture grew Klebsiella, resistant to ampicillin and gentamicin, sensitive to meropenem. '
+      + 'Plan: stop ampicillin and gentamicin. Start meropenem 20 mg/kg IV 8 hourly. Increase IV fluids to 100 ml/kg/day. Continue other treatment.',
+    vitals: { temperature: '36.9', hr: '148', rr: '52', spo2: '96', weight: p.birthWeight ? `${(p.birthWeight * 0.97).toFixed(2)} kg` : undefined },
+    addedBy: by,
+    addedByEmail: 'doctor@neolink.test',
+  };
+  return { ...p, medications: meds, progressNotes: [...(p.progressNotes || []), orderNote] };
+}
+
 // ------------------------------------------------------------------ 15 months of history
 // Synthetic, finished newborn stays so the Insights pages have something to show.
 // Rates are loosely shaped on published Indian SNCU studies (death risk rises
@@ -354,7 +386,7 @@ async function main() {
 
   const batch = db.batch();
   for (let i = 1; i <= 32; i++) {
-    const p = makePatient(i);
+    const p = withDemoMedications(makePatient(i), i);
     const clean = JSON.parse(JSON.stringify(p));
     batch.set(db.doc(`patients/${p.id}`), clean);
   }

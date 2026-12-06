@@ -218,6 +218,12 @@ export interface Medication {
   stoppedAt?: string; // ISO date when stopped
   lastUpdatedBy?: string; // Name of person who last updated
   lastUpdatedAt?: string; // ISO date when last updated
+  // Order details (optional, added with the medication chart redesign)
+  indication?: string; // Why it was started, e.g. "Suspected sepsis"
+  source?: 'manual' | 'voice' | 'note' | 'quick'; // How the order reached the chart
+  sourceText?: string; // Words the order was read from (voice or note), for audit
+  stopReason?: string;
+  history?: Array<{ at: string; by: string; change: string }>; // Dose/route/frequency changes
 }
 
 // Medication Database - Managed by SuperAdmin

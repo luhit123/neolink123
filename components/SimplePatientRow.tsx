@@ -5,6 +5,8 @@ import { getCanonicalOutcome } from '../utils/analytics';
 import PatientActionMenu from './PatientActionMenu';
 import { Check, ChevronRight } from 'lucide-react';
 import { StatusPill, cn } from './ui';
+import { AIRiskLine } from './insights/AIRisk';
+import { useWardRisk } from './insights/wardRiskStore';
 
 interface SimplePatientRowProps {
   patient: Patient;
@@ -49,6 +51,8 @@ const SimplePatientRow: React.FC<SimplePatientRowProps> = ({
   onToggleSelection
 }) => {
   const canonicalOutcome = getCanonicalOutcome(patient);
+  const ward = useWardRisk(patient.institutionId);
+  const aiRisk = canonicalOutcome === 'In Progress' ? ward.byPatientId[patient.id] : undefined;
 
   const getPrimaryDiagnosis = () => {
     if (patient.indicationsForAdmission && patient.indicationsForAdmission.length > 0) {
@@ -111,6 +115,7 @@ const SimplePatientRow: React.FC<SimplePatientRowProps> = ({
           <span className="hidden sm:inline"> · Admitted {formatDate(patient.admissionDate)}</span>
           <span className="hidden md:inline"> · {getPrimaryDiagnosis()}</span>
         </p>
+        <AIRiskLine risk={aiRisk} />
         {canonicalOutcome === 'Step Down' && stepDownDate && (
           <p className="mt-0.5 truncate text-xs text-teal-700">
             Stepped down {new Date(stepDownDate).toLocaleDateString()} {new Date(stepDownDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

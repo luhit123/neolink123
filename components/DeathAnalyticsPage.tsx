@@ -6,13 +6,14 @@
  * The Reports tab keeps the printable mortality reports.
  */
 import React, { useMemo, useState } from 'react';
-import { Activity, AlertTriangle, Clock, FileCheck2, FileWarning, HeartPulse, ListChecks } from 'lucide-react';
+import { Activity, AlertTriangle, Clock, FileCheck2, FileText, FileWarning, HeartPulse, ListChecks } from 'lucide-react';
 import { Patient, Unit, UserRole } from '../types';
 import {
   Badge, Card, EmptyState, PageContainer, PageHeader, SectionLabel, SegmentedControl, Select, StatTile, Tabs, Button, cn,
 } from './ui';
 import DateRangeFields from './common/DateRangeFields';
 import MortalityReportsSection from './MortalityReportsSection';
+import DeathReviewDraftDialog from './insights/DeathReviewDraftDialog';
 import { BarRows, Section } from './insights/kit';
 import {
   causesOfDeath, deathTiming, fmtPct, matchesOrigin, ORIGIN_LABEL, toStay,
@@ -54,6 +55,7 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({ patients, insti
   const [customTo, setCustomTo] = useState('');
   const [origin, setOrigin] = useState<OriginFilter>('all');
   const [shown, setShown] = useState(PAGE_SIZE);
+  const [reviewPatient, setReviewPatient] = useState<Patient | null>(null);
 
   const stays = useMemo(() => patients.map(toStay).filter((s): s is Stay => !!s), [patients]);
   const units = useMemo(() => {
@@ -233,7 +235,7 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({ patients, insti
 
           <Section
             title="Deaths to review"
-            description="Most recent first. Review each death within 48 hours and save its certificate."
+            description="Most recent first. Review each death within 48 hours; Review draft pre-fills the facts, risk factors and questions from the record."
             icon={<ListChecks className="h-5 w-5" />}
           >
             <ul className="divide-y divide-line">
@@ -259,6 +261,9 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({ patients, insti
                       {s.certified
                         ? <Badge tone="success" dot>Certificate saved</Badge>
                         : <Badge tone="critical"><FileWarning className="h-3 w-3" aria-hidden />Certificate missing</Badge>}
+                      <Button variant="secondary" size="sm" leadingIcon={<FileText className="h-4 w-4" />} onClick={() => setReviewPatient(p)}>
+                        Review draft
+                      </Button>
                     </div>
                   </li>
                 );
@@ -281,6 +286,7 @@ const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({ patients, insti
           </Card>
         </>
       )}
+      <DeathReviewDraftDialog patient={reviewPatient} onClose={() => setReviewPatient(null)} />
     </PageContainer>
   );
 };

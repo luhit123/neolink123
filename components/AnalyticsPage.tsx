@@ -30,6 +30,8 @@ import { caseMixAdjusted } from '../services/insights/caseMix';
 import { PERIOD_OPTIONS, periodRange } from '../services/aiAnalysis/period';
 import type { PeriodPreset } from '../services/aiAnalysis/period';
 import { CAUSE_INFO } from '../services/aiAnalysis/insights';
+import { unitSummaryFacts } from '../services/insights/unitSummaryFacts';
+import AISummaryCard from './aiAnalysis/AISummaryCard';
 
 interface AnalyticsPageProps {
   institutionId: string;
@@ -143,6 +145,10 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
 
   const unitName = UNIT_SHORT[selectedUnit] ?? selectedUnit;
   const subtitle = [institutionName, unitName, `${dateLabel(range.start)} – ${dateLabel(range.end)}`].filter(Boolean).join(' · ');
+  const summaryFacts = useMemo(
+    () => unitSummaryFacts(report, caseMix, `${unitName}${originFilter === 'inborn' ? ' (born here)' : originFilter === 'outborn' ? ' (born elsewhere)' : ''}`, `${dateLabel(range.start)} to ${dateLabel(range.end)}`),
+    [report, caseMix, unitName, originFilter, range],
+  );
 
   const header = (
     <PageHeader
@@ -248,6 +254,13 @@ const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           hint={beds ? `${beds} beds` : 'Set beds in Hospital admin'}
         />
       </div>
+
+      {/* AI brief, on request */}
+      <AISummaryCard
+        facts={summaryFacts}
+        title="AI brief for the unit meeting"
+        subtitle="Written from the totals on this page, in English, Assamese or Hindi · no patient details sent"
+      />
 
       {/* 2. What needs fixing first? + the AI's fair comparison */}
       <div className="grid gap-5 lg:grid-cols-5">

@@ -14,6 +14,7 @@ import { trackPatientEdit, addEditHistoryToPatient, generateChangesSummary, comp
 import { saveFormTiming } from '../services/formTimingService';
 import FormTimer from './FormTimer';
 import CelebrationAnimation from './CelebrationAnimation';
+import AdmissionChecks from './insights/AdmissionChecks';
 
 interface PatientFormProps {
   patientToEdit?: Patient | null;
@@ -2395,6 +2396,9 @@ const PatientForm: React.FC<PatientFormProps> = ({
             {/* FINAL STEP: Review & Submit */}
             {currentStep === totalSteps && (
               <>
+                {/* AI risk guide and admission checks (newborn units) */}
+                <AdmissionChecks patient={patient} institutionId={institutionId} className="mb-4" />
+
                 {/* Comprehensive Overview Card */}
                 <div className="bg-white rounded-2xl border border-sky-100 shadow-sm overflow-hidden mb-4">
                   {/* Header */}

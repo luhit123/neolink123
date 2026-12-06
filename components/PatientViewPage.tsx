@@ -8,8 +8,10 @@ import DischargeSummaryModal from './DischargeSummaryModal';
 import { getFormattedAge } from '../utils/ageCalculator';
 import { useBackgroundSave } from '../contexts/BackgroundSaveContext';
 import { getCanonicalOutcome } from '../utils/analytics';
-import { ChevronLeft, Clock, FileText, Pencil } from 'lucide-react';
-import { Button, IconButton, StatusPill, Tabs } from './ui';
+import { ChevronLeft, Clock, Copy, FileText, Pencil, Sparkles } from 'lucide-react';
+import { Button, Card, IconButton, StatusPill, Tabs } from './ui';
+import { AIRiskCard } from './insights/AIRisk';
+import { useWardRisk } from './insights/wardRiskStore';
 
 interface PatientViewPageProps {
   patient: Patient;
@@ -36,6 +38,8 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'notes' | 'meds' | 'ai'>('overview');
   const [localPatient, setLocalPatient] = useState(patient);
+  const ward = useWardRisk(patient.institutionId);
+  const aiRisk = getCanonicalOutcome(patient) === 'In Progress' ? ward.byPatientId[patient.id] ?? null : null;
   const canonicalOutcome = getCanonicalOutcome(localPatient);
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [showDischargeSummary, setShowDischargeSummary] = useState(false);
@@ -232,11 +236,11 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="truncate text-base font-semibold text-ink sm:text-lg">{localPatient.name}</h1>
-              <StatusPill outcome={localPatient.outcome} className="hidden sm:inline-flex" />
+              <span className="hidden sm:inline-flex"><StatusPill outcome={localPatient.outcome} /></span>
             </div>
             <p className="truncate text-xs text-ink-muted">
               {localPatient.ntid && <span className="font-mono">{localPatient.ntid}</span>}
-              <StatusPill outcome={localPatient.outcome} className="ml-2 sm:hidden" />
+              <span className="ml-2 inline-flex sm:hidden"><StatusPill outcome={localPatient.outcome} /></span>
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -291,6 +295,8 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
                 {localPatient.lastUpdatedByName && ` by ${localPatient.lastUpdatedByName}`}
               </p>
             )}
+
+            <AIRiskCard risk={aiRisk} ward={ward} />
 
             {/* Diagnosis */}
             <div className="bg-white rounded-xl p-3 shadow-sm border border-slate-200">
@@ -626,66 +632,39 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
         {/* AI Tab */}
         {activeTab === 'ai' && (
           <div className="space-y-3">
-            <button
-              onClick={handleGenerateSummary}
-              disabled={isLoadingSummary}
-              className="w-full py-3.5 bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-600 hover:to-purple-700 disabled:from-slate-400 disabled:to-slate-500 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-lg"
-            >
-              {isLoadingSummary ? (
-                <>
-                  <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  Generating...
-                </>
-              ) : (
-                <>
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  Generate AI Clinical Summary
-                </>
-              )}
-            </button>
-
-            {summary && (
-              <div className="bg-white rounded-xl shadow-sm border border-violet-200 overflow-hidden">
-                <div className="px-3 py-2 bg-violet-500 text-white flex items-center justify-between">
-                  <span className="font-semibold text-sm flex items-center gap-1.5">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                    </svg>
-                    AI Summary
-                  </span>
-                  <button
+            <AIRiskCard risk={aiRisk} ward={ward} />
+            <Card padding="sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                    <Sparkles className="h-4 w-4 text-primary-600" aria-hidden />
+                    AI handoff summary
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-muted">A short summary of this stay for the next shift. Check it before use.</p>
+                </div>
+                <Button size="sm" onClick={handleGenerateSummary} loading={isLoadingSummary} leadingIcon={<Sparkles className="h-4 w-4" />}>
+                  {summary ? 'Write again' : 'Write summary'}
+                </Button>
+              </div>
+              {summary && (
+                <div className="mt-3 rounded-lg bg-surface-muted p-3">
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{summary}</p>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="-ml-2 mt-2"
+                    leadingIcon={<Copy className="h-4 w-4" />}
                     onClick={() => {
                       navigator.clipboard.writeText(summary);
                       setCopied(true);
                       setTimeout(() => setCopied(false), 2000);
                     }}
-                    className="px-2 py-0.5 bg-white/20 hover:bg-white/30 rounded text-xs font-medium"
                   >
-                    {copied ? 'Copied!' : 'Copy'}
-                  </button>
+                    {copied ? 'Copied' : 'Copy'}
+                  </Button>
                 </div>
-                <div className="p-3">
-                  <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{summary}</p>
-                </div>
-              </div>
-            )}
-
-            {!summary && !isLoadingSummary && (
-              <div className="bg-violet-50 rounded-xl border border-violet-200 p-6 text-center">
-                <div className="w-12 h-12 mx-auto bg-violet-500 rounded-xl flex items-center justify-center mb-3">
-                  <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                </div>
-                <p className="text-violet-800 font-semibold">AI-Powered Summary</p>
-                <p className="text-violet-600 text-sm mt-1">Generate handoff summary for shift changes</p>
-              </div>
-            )}
+              )}
+            </Card>
           </div>
         )}
       </main>

@@ -49,6 +49,7 @@ import {
   matchesAdmissionTypeFilter,
 } from '../utils/analytics';
 import { getOperationalDateRange } from '../utils/dateRanges';
+import { useTrainWardRisk } from './insights/wardRiskStore';
 
 // Helper to convert Firestore Timestamp to ISO string
 const timestampToISO = (value: any): string | undefined => {
@@ -207,6 +208,8 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   // State declarations FIRST (before using them in handlers)
   const [patients, setPatients] = useState<Patient[]>([]);
+  // AI risk for babies in the unit, trained on this device from the hospital's own records.
+  useTrainWardRisk(patients, institutionId);
   const [loading, setLoading] = useState(true);
   const [bedCapacity, setBedCapacity] = useState<BedCapacity | undefined>(undefined);
   const [enabledFacilities, setEnabledFacilities] = useState<Unit[]>([Unit.NICU, Unit.PICU, Unit.SNCU]); // Default to all

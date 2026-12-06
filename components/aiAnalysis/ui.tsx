@@ -112,6 +112,8 @@ export const Takeaway: React.FC<{ insight: Insight; bare?: boolean }> = ({ insig
   const [open, setOpen] = React.useState(false);
   // Flag only real data problems (small numbers, missing records); general reminders stay in the detail.
   const flag = insight.caution && /too few|small numbers|missing|not recorded|no known cause/i.test(insight.caution);
+  const flagLabel = insight.caution && !/too few|small numbers/i.test(insight.caution) && /missing|not recorded/i.test(insight.caution)
+    ? 'Records missing' : 'Small numbers';
   return (
     <div className={`text-sm ${bare ? '' : 'mt-4 border-t border-line pt-3'}`}>
       <p className="font-medium leading-snug text-ink">{insight.headline ?? insight.what}</p>
@@ -122,7 +124,7 @@ export const Takeaway: React.FC<{ insight: Insight; bare?: boolean }> = ({ insig
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-ink-muted">{insight.who.replace(/\.$/, '')}</span>
         {flag && (
           <span className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 text-[11px] font-medium text-warning-800" title={insight.caution}>
-            <AlertTriangle className="h-3 w-3" aria-hidden /> Small numbers
+            <AlertTriangle className="h-3 w-3" aria-hidden /> {flagLabel}
           </span>
         )}
         <button
@@ -147,13 +149,13 @@ export const Takeaway: React.FC<{ insight: Insight; bare?: boolean }> = ({ insig
 };
 
 /** Big number tile for the top row. */
-export const Stat: React.FC<{ label: string; value: string; hint?: string; tone?: Rag | 'neutral'; bar?: number; children?: React.ReactNode }> = ({
-  label, value, hint, tone = 'neutral', bar, children,
+export const Stat: React.FC<{ label: string; value: string; hint?: string; tone?: Rag | 'neutral'; bar?: number; className?: string; children?: React.ReactNode }> = ({
+  label, value, hint, tone = 'neutral', bar, className, children,
 }) => {
   const color = tone === 'neutral' ? 'text-ink' : RAG_STYLE[tone].text;
   const barColor = tone === 'neutral' ? '#005dbc' : RAG_STYLE[tone].bar;
   return (
-    <div className="rounded-xl border border-line bg-surface p-4 shadow-xs">
+    <div className={`rounded-xl border border-line bg-surface p-4 shadow-xs ${className ?? ''}`}>
       <p className="line-clamp-2 text-sm font-medium leading-snug text-ink-muted">{label}</p>
       <p className={`mt-2 text-2xl font-semibold leading-none tabular-nums tracking-tight sm:text-[1.75rem] ${color}`}>{value}</p>
       {bar !== undefined && (

@@ -87,8 +87,10 @@ export const transportRows = (cases: AnalysisCase[]): GroupRow[] =>
   groupRows(cases.filter((c) => finished(c) && outborn(c)), (c) => {
     const t = c.journey?.transport;
     if (!t) return { key: 'not-recorded', label: 'Not recorded' };
-    return t.startsWith('ambulance') ? { key: 'ambulance', label: 'Government ambulance' } : { key: 'own', label: 'Self-arranged' };
-  }, ['ambulance', 'own', 'not-recorded']);
+    if (t.startsWith('ambulance')) return { key: 'ambulance', label: 'Government ambulance' };
+    if (t === 'other-ambulance') return { key: 'other-ambulance', label: 'Other ambulance' };
+    return { key: 'own', label: 'Self-arranged' };
+  }, ['ambulance', 'other-ambulance', 'own', 'not-recorded']);
 
 export const referralTypeRows = (cases: AnalysisCase[]): GroupRow[] =>
   groupRows(cases.filter(finished), (c) => {

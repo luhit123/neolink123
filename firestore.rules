@@ -126,7 +126,9 @@ service cloud.firestore {
         'modeOfTransport', 'doctorInCharge', 'ipNumber', 'uhid',
         'parentPhone', 'parentMobile', 'mobileNumber', 'apgarScore',
         'metadata', 'lastUpdatedBy', 'lastUpdatedByEmail', 'lastUpdatedByName',
-        'lastEditedAt', 'isDraft', 'updatedAt'
+        'lastEditedAt', 'isDraft', 'updatedAt',
+        // Background for review and lab results (AI Analysis)
+        'block', 'travelToSncuMinutes', 'birthCare', 'arrival', 'kmc', 'labResults'
       ]);
     }
 

@@ -118,7 +118,7 @@ const RiskFactorsView: React.FC<Props> = ({ cases, areas }) => {
               ))}
             </div>
             <p className="mt-3 text-[12px] text-slate-500">
-              Most of these are about the mother, the journey and the village. NeoLink admissions don't hold them yet; data entry (step 9) will add them.
+              Fill "Background for review" and "Lab results" on each baby's page to bring these in. Most are quick ticks about the mother, the birth and the journey.
             </p>
           </Panel>
         </div>

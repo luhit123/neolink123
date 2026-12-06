@@ -176,7 +176,10 @@ export interface DeliveryDetails {
 // Referral journey (each step timed)
 // ============================================================================
 
-export type Transport = 'ambulance-108' | 'ambulance-102' | 'private-vehicle' | 'public-transport' | 'on-foot' | 'none';
+export type Transport = 'ambulance-108' | 'ambulance-102' | 'other-ambulance' | 'private-vehicle' | 'public-transport' | 'on-foot' | 'none';
+
+/** Care before and during a transfer. */
+export type TransferCareGiven = 'warmth' | 'feeds-or-glucose' | 'oxygen' | 'antibiotic' | 'escort';
 
 export interface FacilityVisit {
   facilityId: string;
@@ -192,6 +195,11 @@ export interface ReferralJourney {
   departedAt?: string;
   visits: FacilityVisit[];
   firstTreatmentAt?: string;
+  /**
+   * The three delays as durations, when the record holds how long each step
+   * took rather than clock times (used only when the times are missing).
+   */
+  delayMinutes?: { deciding?: number; reaching?: number; receivingCare?: number };
   transport?: Transport;
   distanceKm?: number;
   travelMinutes?: number;
@@ -200,11 +208,15 @@ export interface ReferralJourney {
   arrivalTempC?: number;
   arrivalGlucoseMgDl?: number;
   arrivalSpo2?: number;
+  /** Done before and during the transfer; empty = none of these. */
+  careOnTransfer?: TransferCareGiven[];
   /** Clinician judgement: could have been managed at the referring facility. */
   couldHaveBeenManagedLocally?: boolean;
   /** Who sent the baby, as written in the record (facility name, not a person). */
   fromFacilityName?: string;
   fromDistrictId?: string;
+  /** Level of the facility that sent the baby, when known. */
+  fromLevel?: FacilityLevel;
   /** Sent by a health facility, or brought from home / the community. */
   referralType?: 'facility' | 'community';
 }
@@ -235,6 +247,8 @@ export interface UnitStay {
   phototherapy?: boolean;
   surfactant?: boolean;
   kmcHours?: number;
+  /** Kangaroo mother care given (when hours are not recorded). */
+  kmc?: boolean;
   feeding?: FeedingMode;
   complications?: string[];
   /** Unit occupancy at admission, % of beds. */
@@ -278,13 +292,30 @@ export interface DeathDetails {
   verbalAutopsyDone: boolean;
   /** A death certificate (MCCD) is saved for this death. */
   certified?: boolean;
+  /** Structured death review (three delays, avoidable factors by id). */
   review?: {
-    preventable: 'yes' | 'possibly' | 'no';
-    family: boolean;
-    community: boolean;
-    healthSystem: boolean;
-    facility: boolean;
+    preventable?: 'yes' | 'possibly' | 'no';
+    delays: Array<'seeking' | 'reaching' | 'receiving'>;
+    factors: string[];
   };
+}
+
+// ============================================================================
+// Lab findings during the stay
+// ============================================================================
+
+export interface CaseLabs {
+  /** A blood culture result is recorded. */
+  cultureDone?: boolean;
+  /** A blood culture grew an organism (contaminants excluded). */
+  culturePositive?: boolean;
+  /** An organism resistant to aminoglycosides and third-generation cephalosporins, or to carbapenems. */
+  resistantOrganism?: boolean;
+  organisms?: string[];
+  lowestGlucoseMgDl?: number;
+  highestBilirubinMgDl?: number;
+  highestCrpMgL?: number;
+  lowestPlatelets?: number;
 }
 
 export interface FollowUp {
@@ -323,6 +354,11 @@ export interface AnalysisCase {
   unitStay?: UnitStay;
   death?: DeathDetails;
   followUp?: FollowUp;
+  labs?: CaseLabs;
+  /** Usual travel time from home to the nearest SNCU, as the family reported it. */
+  homeTravelMinToSncu?: number;
+  /** Home block as written in the record (blockId is its key). */
+  blockName?: string;
   /** Link to a NeoLink patient record, when the baby was admitted in NeoLink. */
   neolinkPatientId?: string;
   /** Short reference for lists (NeoLink tracking ID or IP number); never a name. */

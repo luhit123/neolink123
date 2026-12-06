@@ -36,6 +36,7 @@ const completeCertificate = {
   deathNotifiedToCMO: true,
   qualityImprovementAction: 'Introduce a senior review checklist for deterioration handover.',
   modifiableFactors: ['Handover documentation'],
+  reviewFindings: { preventable: 'possibly', delays: ['receiving'], factors: ['monitoring-gap'] },
   reviewStatus: 'Closed',
   reviewOwner: 'Quality lead',
   reviewDueDate: '2026-08-17',
@@ -51,6 +52,7 @@ describe('death review readiness', () => {
     expect(readiness?.status).toBe('Action required');
     expect(readiness?.gaps.map((gap) => gap.id)).toEqual(expect.arrayContaining([
       'learning-action-missing',
+      'findings-missing',
       'review-not-closed',
     ]));
   });

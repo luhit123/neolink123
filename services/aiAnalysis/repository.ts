@@ -6,7 +6,7 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
 import type { AnalysisCase, Area, Dataset, Facility } from './types';
 import type { Institution, Patient } from '../../types';
-import { districtsFromPatients, facilitiesFromInstitutions, patientToCase } from './neolinkAdapter';
+import { blocksFromPatients, districtsFromPatients, facilitiesFromInstitutions, patientToCase, withOccupancy } from './neolinkAdapter';
 
 export interface AnalysisData {
   dataset: Dataset;
@@ -51,13 +51,15 @@ const loadNeolinkAdmissions = async (scope: AnalysisScope): Promise<Omit<Analysi
     const snap = await getDocs(query(collection(db, 'institutions'), where('isActive', '==', true)));
     institutions = snap.docs.map((d) => ({ ...(d.data() as Institution), id: d.id }));
   }
-  const cases = patients.map(patientToCase).filter((c): c is AnalysisCase => c !== null);
-  const used = new Set(cases.map((c) => c.reportingInstitutionId));
+  const converted = patients.map(patientToCase).filter((c): c is AnalysisCase => c !== null);
+  const used = new Set(converted.map((c) => c.reportingInstitutionId));
+  const inUse = patients.filter((p) => used.has(p.institutionId));
+  const facilities = facilitiesFromInstitutions(institutions.filter((i) => used.has(i.id)));
   return {
     dataset: 'live',
-    cases,
-    areas: districtsFromPatients(patients.filter((p) => used.has(p.institutionId))),
-    facilities: facilitiesFromInstitutions(institutions.filter((i) => used.has(i.id))),
+    cases: withOccupancy(converted, facilities),
+    areas: [...districtsFromPatients(inUse), ...blocksFromPatients(inUse)],
+    facilities,
   };
 };
 

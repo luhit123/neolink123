@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AnalysisCase, Area } from '../../services/aiAnalysis/types';
-import { districtRows, weightBandMortality, WEIGHT_BAND_LABEL } from '../../services/aiAnalysis/hospitalMetrics';
+import { districtRows, hospitalRates, weightBandMortality, WEIGHT_BAND_LABEL } from '../../services/aiAnalysis/hospitalMetrics';
 import { areaDrivers } from '../../services/aiAnalysis/areas';
 import { analyseAllFactors, makeContext } from '../../services/aiAnalysis/riskAnalysis';
 import { OUTCOME_BY_ID } from '../../services/aiAnalysis/riskFactors';
@@ -38,12 +38,26 @@ const AreaProfiles: React.FC<Props> = ({ cases, areas, districtId, onSelect }) =
   const profile = useMemo(() => {
     if (!current) return null;
     const subset = cases.filter((c) => c.districtId === current.districtId);
+    // Home blocks within the district (finished stays), worst first.
+    const blockNames = new Map(areas.filter((x) => x.level === 'block').map((x) => [x.id, x.name]));
+    const byBlock = new Map<string, AnalysisCase[]>();
+    for (const c of subset) {
+      if (!c.blockId) continue;
+      const list = byBlock.get(c.blockId);
+      if (list) list.push(c); else byBlock.set(c.blockId, [c]);
+    }
+    const blocks = [...byBlock.entries()]
+      .map(([id, list]) => ({ id, name: blockNames.get(id) ?? list[0].blockName ?? 'Block', rates: hospitalRates(list) }))
+      .filter((b) => b.rates.admissions > 0)
+      .sort((x, y) => (y.rates.deathRate.value ?? -1) - (x.rates.deathRate.value ?? -1) || y.rates.admissions - x.rates.admissions);
     return {
       drivers: areaDrivers(cases, current.districtId, 'district', a.linked, a.ctx),
       causes: causesOfDeath(subset.filter((c) => c.unitStay?.outcome === 'died'), false).slice(0, 4),
       bands: weightBandMortality(subset).filter((b) => b.band !== 'not recorded'),
+      blocks,
+      noBlock: subset.filter((c) => !!c.unitStay?.outcome && !c.blockId).length,
     };
-  }, [cases, current, a]);
+  }, [cases, areas, current, a]);
 
   if (!ranked.length) {
     return <Panel title="No home districts recorded"><p className="text-sm text-slate-600">Babies' home district is not filled in for this selection.</p></Panel>;
@@ -127,6 +141,28 @@ const AreaProfiles: React.FC<Props> = ({ cases, areas, districtId, onSelect }) =
                 ))}
               </ul>
             </div>
+          </div>
+
+          <div className="mt-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Died, by home block</p>
+            {profile.blocks.length > 0 && (
+              <ul className="mt-2 space-y-1.5 text-[13px]">
+                {profile.blocks.slice(0, 8).map((b) => (
+                  <li key={b.id} className="flex justify-between gap-2">
+                    <span className="min-w-0 truncate text-slate-700">{b.name}</span>
+                    <span className="shrink-0 tabular-nums text-slate-800">
+                      {b.rates.deaths}/{b.rates.admissions}
+                      {b.rates.deathRate.reliability !== 'insufficient' && <span className="text-slate-500"> · {fmt(b.rates.deathRate.value)}%</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {profile.noBlock > 0 && (
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                Block not recorded for {profile.noBlock} of {current.rates.admissions} babies. Add it in "Background for review" on the baby's page.
+              </p>
+            )}
           </div>
         </Panel>
       )}

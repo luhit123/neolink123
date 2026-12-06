@@ -151,6 +151,115 @@ export interface MaternalHistory {
   previousNICUAdmissions?: number;
   previousNeonatalDeaths?: number;
   previousStillbirths?: number;
+
+  // Background for the mortality review (AI Analysis). Empty means "not known".
+  education?: MotherEducation; // Mother's schooling
+  bplCard?: boolean; // Household has a below-poverty-line (BPL) card
+  heightCm?: number;
+  muacCm?: number; // Mid-upper arm circumference
+  birthIntervalMonths?: number; // Months since the previous birth (not asked for a first baby)
+  firstAncWeek?: number; // Week of pregnancy at the first antenatal visit
+  ifaTablets?: number; // Iron–folic acid tablets taken in this pregnancy
+  calciumGiven?: boolean;
+  tdDoses?: number; // Td/TT doses in this pregnancy: 0, 1, or 2 (two doses or a booster)
+  hbReadings?: MaternalHbReading[]; // g/dL, by trimester and at delivery
+  anemiaTreatment?: AnemiaTreatmentGiven[];
+  hiv?: ViralMarkerStatus;
+  malaria?: boolean; // Malaria during this pregnancy
+}
+
+// ==================== BACKGROUND FOR THE MORTALITY REVIEW ====================
+// Facts the AI Analysis needs to find gaps in care (mother, birth, journey,
+// labs). Every field is optional: empty means "not known", never "no".
+
+export type MotherEducation = 'none' | 'primary' | 'secondary' | 'higher';
+export type HbTiming = 'T1' | 'T2' | 'T3' | 'delivery';
+export interface MaternalHbReading {
+  at: HbTiming;
+  /** g/dL */
+  value: number;
+}
+export type AnemiaTreatmentGiven = 'oral-iron' | 'iv-iron' | 'transfusion';
+
+export type BirthAttendant = 'doctor' | 'nurse' | 'ANM' | 'TBA' | 'relative' | 'none';
+
+/** Who delivered the baby, the labour, and essential newborn care at birth. */
+export interface BirthCare {
+  attendant?: BirthAttendant;
+  labourHours?: number;
+  /** Warm chain followed: dried, wrapped, cap, bath delayed. */
+  keptWarm?: boolean;
+  skinToSkin?: boolean;
+  breastfedWithin1h?: boolean;
+  vitaminK?: boolean;
+}
+
+export type ArrivalTransport = 'ambulance-108' | 'ambulance-102' | 'other-ambulance' | 'private-vehicle' | 'public-transport' | 'on-foot';
+/** Care before and during a transfer. */
+export type TransferCare = 'warmth' | 'feeds-or-glucose' | 'oxygen' | 'antibiotic' | 'escort';
+export type FacilityLevelCode = 'SC' | 'PHC' | 'CHC' | 'SDH' | 'DH' | 'MC' | 'Private';
+
+/** How a baby born elsewhere reached this unit (outborn admissions). */
+export interface ArrivalDetails {
+  /** First temperature here, °C. */
+  tempC?: number;
+  /** First blood sugar here, mg/dL. */
+  glucoseMgDl?: number;
+  /** First SpO₂ here, %. */
+  spo2?: number;
+  /** Hours from noticing the problem to deciding to seek care (or to refer). */
+  hoursToDecide?: number;
+  /** Hours from that decision to arriving here. */
+  hoursToReach?: number;
+  /** Minutes from arrival to the first treatment here. */
+  minutesToTreatment?: number;
+  transport?: ArrivalTransport;
+  /** This unit was told before the baby arrived (phone call or NeoLink referral). */
+  informedBeforehand?: boolean;
+  /** A nearer hospital with a newborn unit was passed on the way. */
+  passedNearerUnit?: boolean;
+  /** Done before and during the transfer; an empty list means none of these. */
+  careOnTransfer?: TransferCare[];
+  /** Referring facility's level and block (its name and district are referringHospital / referringDistrict). */
+  fromLevel?: FacilityLevelCode;
+  fromBlock?: string;
+}
+
+/** Kangaroo mother care in the unit. */
+export interface KmcRecord {
+  given: boolean;
+  hoursPerDay?: number;
+}
+
+export type LabTest = 'blood-culture' | 'glucose' | 'bilirubin' | 'hb' | 'crp' | 'platelets' | 'tlc';
+
+/** One lab result, entered by staff or read from a note and confirmed. */
+export interface LabResult {
+  id: string;
+  test: LabTest;
+  /** In the test's standard unit (see LAB_TESTS). Not used for blood culture. */
+  value?: number;
+  /** Blood culture only. */
+  growth?: 'no-growth' | 'grew' | 'contaminant';
+  organism?: string;
+  resistantTo?: string[];
+  sensitiveTo?: string[];
+  /** When the sample was taken, ISO. */
+  takenAt: string;
+  source: 'entered' | 'note';
+  /** The words a result read from a note came from. */
+  sourceText?: string;
+  addedBy?: string;
+  addedAt?: string;
+}
+
+/** Structured findings of a newborn death review (three delays, avoidable factors). */
+export interface DeathReviewFindings {
+  preventable?: 'yes' | 'possibly' | 'no';
+  /** Which of the three delays happened. */
+  delays?: Array<'seeking' | 'reaching' | 'receiving'>;
+  /** Avoidable factors found, by id (see DEATH_REVIEW_FACTORS). */
+  factors?: string[];
 }
 
 export interface AdmissionIndication {
@@ -355,6 +464,8 @@ export interface Patient {
   category?: Category; // General/OBC/SC/ST
   address?: string; // Complete Address with Village Name/Ward No.
   village?: string; // Village/Ward Name
+  block?: string; // Home block (health block / BPHC or development block)
+  travelToSncuMinutes?: number; // Usual travel time from home to the nearest SNCU, minutes
   postOffice?: string; // Post Office Name
   pinCode?: string; // 6-digit PIN code
   district?: string; // District Name
@@ -394,6 +505,12 @@ export interface Patient {
   referringHospital?: string; // Referred From
   referringDistrict?: string;
   modeOfTransport?: ModeOfTransport; // Self Arranged / Govt. Provided
+
+  // Background for the mortality review (see BirthCare, ArrivalDetails)
+  birthCare?: BirthCare;
+  arrival?: ArrivalDetails; // Outborn babies: how the baby reached this unit
+  kmc?: KmcRecord;
+  labResults?: LabResult[];
 
   // Discharge Details
   dischargeDateTime?: string; // ISO string with time
@@ -1227,6 +1344,7 @@ export interface DeathCertificate {
   // Mortality learning loop (separate from the legal certificate)
   qualityImprovementAction?: string;
   modifiableFactors?: string[];
+  reviewFindings?: DeathReviewFindings; // Structured review: preventable, three delays, avoidable factors
   reviewStatus?: 'Not started' | 'In review' | 'Action assigned' | 'Closed';
   reviewOwner?: string;
   reviewDueDate?: string;
@@ -1303,6 +1421,7 @@ export interface DeathCertificateOptions {
   // Mortality learning loop (separate from the legal certificate)
   qualityImprovementAction?: string;
   modifiableFactors?: string[];
+  reviewFindings?: DeathReviewFindings; // Structured review: preventable, three delays, avoidable factors
   reviewStatus?: 'Not started' | 'In review' | 'Action assigned' | 'Closed';
   reviewOwner?: string;
   reviewDueDate?: string;

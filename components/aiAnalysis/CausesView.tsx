@@ -9,6 +9,7 @@ import { causesOfDeath } from '../../services/aiAnalysis/metrics';
 import { causeMatrix, CauseDimension, DIMENSION_LABEL } from '../../services/aiAnalysis/causeAnalysis';
 import { factorsBehindCause, makeContext } from '../../services/aiAnalysis/riskAnalysis';
 import { behindCauseInsight, CAUSE_INFO, causeMatrixInsight, causesInsight, fmt } from '../../services/aiAnalysis/insights';
+import { reviewInsight, reviewSummary } from '../../services/aiAnalysis/reviewFindings';
 import { HeatTable, Panel, RiskForest, Stat } from './ui';
 
 interface Props {
@@ -32,6 +33,7 @@ const CausesView: React.FC<Props> = ({ cases, areas }) => {
   const [picked, setPicked] = useState<CauseOfDeath | null>(null);
   const cause = picked ?? causes.find((c) => c.cause !== 'unknown' && c.cause !== 'other')?.cause ?? causes[0]?.cause ?? null;
   const matrix = useMemo(() => causeMatrix(cases, dim), [cases, dim]);
+  const reviews = useMemo(() => reviewSummary(cases), [cases]);
   const behind = useMemo(() => {
     if (!cause) return [];
     // Babies who died of this cause vs all other admitted babies whose stay ended.
@@ -131,6 +133,58 @@ const CausesView: React.FC<Props> = ({ cases, areas }) => {
           )}
         </Panel>
       )}
+
+      <Panel
+        title="What death reviews found"
+        subtitle="From the review findings ticked on each death certificate"
+        insight={reviewInsight(reviews)}
+      >
+        {reviews.reviewed > 0 ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+              <Stat label="Reviewed" value={`${reviews.reviewed}/${reviews.deaths}`} bar={(reviews.reviewed / reviews.deaths) * 100} />
+              <Stat
+                label="Could have been prevented"
+                value={reviews.judged ? `${fmt((reviews.preventable / reviews.judged) * 100, 0)}%` : '–'}
+                tone={reviews.judged && reviews.preventable / reviews.judged >= 0.5 ? 'red' : 'neutral'}
+                hint={reviews.judged ? `${reviews.preventable} of ${reviews.judged}, incl. "possibly"` : 'not answered'}
+              />
+              <Stat className="col-span-2 sm:col-span-1" label="Avoidable factors named" value={String(reviews.factors.reduce((n, f) => n + f.deaths, 0))} hint={`${reviews.factors.length} different`} />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Delays</p>
+                <ul className="mt-2 space-y-2">
+                  {reviews.delays.map((d) => (
+                    <li key={d.id} className="text-[13px]">
+                      <div className="flex justify-between gap-2"><span className="min-w-0 truncate text-slate-700">{d.label}</span><span className="shrink-0 tabular-nums font-semibold text-slate-800">{d.deaths}</span></div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-500" style={{ width: `${(d.deaths / reviews.reviewed) * 100}%` }} /></div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Avoidable factors named most</p>
+                {reviews.factors.length ? (
+                  <ul className="mt-2 space-y-2">
+                    {reviews.factors.slice(0, 6).map((f) => (
+                      <li key={f.id} className="text-[13px]">
+                        <div className="flex justify-between gap-2">
+                          <span className="min-w-0 truncate text-slate-700" title={`${f.label} · ${f.levelLabel}`}>{f.label}</span>
+                          <span className="shrink-0 tabular-nums font-semibold text-slate-800">{f.deaths}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">{f.levelLabel}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="mt-2 text-[13px] text-slate-500">None ticked yet.</p>}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="rounded-xl bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">No death in this selection has review findings yet.</p>
+        )}
+      </Panel>
     </div>
   );
 };

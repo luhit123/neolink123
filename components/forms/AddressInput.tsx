@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { getAllStateNames, getDistrictsByState } from '../../data/indiaGeoData';
 import { collection, getDocs, addDoc, query, where } from 'firebase/firestore';
 import { db } from '../../firebaseConfig';
+import { blockSuggestions } from '../../services/background/places';
 
 export interface AddressData {
   address?: string;
@@ -285,6 +286,27 @@ const AddressInput: React.FC<AddressInputProps> = ({
             />
           </div>
         )}
+
+        {/* Block: for the block-wise picture in AI Analysis */}
+        <div>
+          <label htmlFor="block" className="block text-sm font-medium text-black font-bold mb-1">
+            Block
+          </label>
+          <input
+            type="text"
+            id="block"
+            name="block"
+            list="address-block-suggestions"
+            autoComplete="off"
+            value={address.block || ''}
+            onChange={(e) => handleChange('block', e.target.value)}
+            placeholder="Health block (BPHC) or development block"
+            className="w-full px-4 py-2 bg-white border-2 border-blue-600 rounded-lg text-black placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+          />
+          <datalist id="address-block-suggestions">
+            {blockSuggestions(address.district).map((b) => <option key={b} value={b} />)}
+          </datalist>
+        </div>
       </div>
 
       {/* Full Address */}

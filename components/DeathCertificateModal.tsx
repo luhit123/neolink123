@@ -28,6 +28,10 @@ import {
   generateEnhancedCauseOfDeathAnalysis
 } from '../services/openaiService';
 import { generateComprehensiveClinicalSummary, ClinicalWarning } from '../services/clinicalIntelligenceService';
+import type { DeathReviewFindings } from '../types';
+import DeathReviewFields from './background/DeathReviewFields';
+import { findingsSuggestedByRecord, hasFindings } from '../services/background/deathReview';
+import { isOutborn } from '../services/background/questions';
 import { haptics } from '../utils/haptics';
 import { AgeUnit } from '../types';
 
@@ -159,6 +163,8 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
   // Mortality learning loop (not part of the legal certificate)
   const [qualityImprovementAction, setQualityImprovementAction] = useState('');
   const [modifiableFactorsText, setModifiableFactorsText] = useState('');
+  const [reviewFindings, setReviewFindings] = useState<DeathReviewFindings | undefined>(undefined);
+  const reviewSuggestions = React.useMemo(() => findingsSuggestedByRecord(patient), [patient]);
   const [reviewStatus, setReviewStatus] = useState<DeathCertificate['reviewStatus']>('Not started');
   const [reviewOwner, setReviewOwner] = useState('');
   const [reviewDueDate, setReviewDueDate] = useState('');
@@ -270,6 +276,7 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
     if (cert.deathNotifiedToCMO) setDeathNotifiedToCMO(cert.deathNotifiedToCMO);
     if (cert.qualityImprovementAction) setQualityImprovementAction(cert.qualityImprovementAction);
     if (cert.modifiableFactors) setModifiableFactorsText(cert.modifiableFactors.join('\n'));
+    if (cert.reviewFindings) setReviewFindings(cert.reviewFindings);
     if (cert.reviewStatus) setReviewStatus(cert.reviewStatus);
     if (cert.reviewOwner) setReviewOwner(cert.reviewOwner);
     if (cert.reviewDueDate) setReviewDueDate(cert.reviewDueDate);
@@ -456,6 +463,13 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
         .split(/\n|,/)
         .map((factor) => factor.trim())
         .filter(Boolean),
+      reviewFindings: hasFindings(reviewFindings)
+        ? {
+          ...(reviewFindings?.preventable ? { preventable: reviewFindings.preventable } : {}),
+          delays: reviewFindings?.delays ?? [],
+          factors: reviewFindings?.factors ?? [],
+        }
+        : undefined,
       reviewStatus,
       reviewOwner: reviewOwner.trim() || undefined,
       reviewDueDate: reviewDueDate || undefined,
@@ -1360,6 +1374,16 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
                         <option>Closed</option>
                       </select>
                     </div>
+                    <div className="border-t border-indigo-200 pt-3">
+                      <h5 className="text-sm font-bold text-indigo-900">Review findings</h5>
+                      <p className="mb-3 text-xs leading-5 text-indigo-800">Tick what the review team found. AI Analysis counts these across deaths to show where care breaks down.</p>
+                      <DeathReviewFields
+                        value={reviewFindings}
+                        onChange={setReviewFindings}
+                        outborn={isOutborn(patient)}
+                        suggested={reviewSuggestions}
+                      />
+                    </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
                         <label className="block text-xs font-semibold text-indigo-800 mb-1">Action owner</label>
@@ -1391,11 +1415,11 @@ const DeathCertificateModal: React.FC<DeathCertificateModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-indigo-800 mb-1">Modifiable factors</label>
+                      <label className="block text-xs font-semibold text-indigo-800 mb-1">Other factors</label>
                       <textarea
                         value={modifiableFactorsText}
                         onChange={(e) => setModifiableFactorsText(e.target.value)}
-                        placeholder="One factor per line: delay, referral barrier, documentation gap, equipment, staffing, etc."
+                        placeholder="Anything not in the lists above, one per line."
                         className="w-full h-20 p-3 border border-indigo-200 rounded-xl text-sm resize-none bg-white"
                       />
                     </div>

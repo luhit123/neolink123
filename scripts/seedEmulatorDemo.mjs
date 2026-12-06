@@ -405,6 +405,151 @@ function makeHistoryStay(i, startMs, spanMs) {
   return patient;
 }
 
+// ------------------------------------------------------------------ background for review, labs, death reviews
+// Synthetic answers to the stage-1 questions, from their own random stream so
+// the stays above stay the same. Deaths lean towards the gaps (cold arrival,
+// no ambulance, late antibiotics...) so AI Analysis has patterns to find.
+// Some answers are left blank on purpose: real records are never complete.
+const brnd = rand(99);
+const bpick = (arr) => arr[Math.floor(brnd() * arr.length)];
+const bbetween = (a, b) => a + brnd() * (b - a);
+const chance = (p) => brnd() < p;
+const blocksOf = (district) => [`${district} Sadar`, `${district} North`, `${district} East`];
+const BLOCK_TRAVEL = [[20, 60], [60, 150], [90, 240]];
+
+function withBackground(p, { recent = false } = {}) {
+  const neo = p.unit !== PICU;
+  if (!neo || !chance(recent ? 0.6 : 0.78)) return p;
+  const died = p.outcome === 'Deceased';
+  const outborn = p.admissionType !== 'Inborn';
+  const facilityReferral = p.admissionType === 'Outborn (Health Facility Referred)';
+  const home = p.placeOfDelivery === 'Home';
+  const lbw = (p.birthWeight ?? 3) < 2.5;
+  const admitMs = Date.parse(p.admissionDateTime);
+  const at = (minutes) => new Date(admitMs + minutes * 60_000).toISOString();
+  const bi = Math.floor(brnd() * 3);
+  const out = { ...p, maternalHistory: { ...(p.maternalHistory ?? {}) } };
+  const mh = out.maternalHistory;
+
+  out.block = blocksOf(p.district)[bi];
+  out.travelToSncuMinutes = Math.round(bbetween(...BLOCK_TRAVEL[bi]) * (died ? 1.3 : 1));
+
+  const gravida = 1 + Math.floor(brnd() * 4);
+  Object.assign(mh, {
+    gravida,
+    ...(gravida > 1 ? { birthIntervalMonths: Math.round(bbetween(died ? 8 : 12, 60)) } : {}),
+    education: bpick(died ? ['none', 'none', 'primary', 'secondary'] : ['none', 'primary', 'secondary', 'secondary', 'higher']),
+    bplCard: chance(died ? 0.7 : 0.5),
+    heightCm: Math.round(bbetween(140, 162)),
+    muacCm: +bbetween(died ? 19.5 : 21, 28).toFixed(1),
+    ...((mh.ancVisits ?? 1) > 0 ? { firstAncWeek: Math.round(bbetween(6, died ? 26 : 18)) } : {}),
+    ifaTablets: Math.round(bbetween(died ? 20 : 60, 200)),
+    calciumGiven: chance(died ? 0.45 : 0.7),
+    tdDoses: chance(0.08) ? 0 : chance(0.2) ? 1 : 2,
+    hiv: chance(0.8) ? 'Negative' : 'Not Done',
+    malaria: chance(0.03),
+  });
+  const t1 = +bbetween(died ? 7.5 : 9, 12.5).toFixed(1);
+  const t3 = +(t1 - bbetween(-0.5, died ? 3 : 1.5)).toFixed(1);
+  mh.hbReadings = [{ at: 'T1', value: t1 }, { at: 'T3', value: t3 }];
+  const lowest = Math.min(t1, t3);
+  if (lowest < 10) mh.anemiaTreatment = lowest < 7 && chance(0.5) ? [chance(0.5) ? 'iv-iron' : 'transfusion'] : ['oral-iron'];
+
+  out.birthCare = {
+    attendant: home ? bpick(['TBA', 'relative', 'ANM']) : bpick(['doctor', 'nurse', 'nurse', 'ANM']),
+    labourHours: Math.round(bbetween(4, died ? 26 : 18)),
+    keptWarm: chance(outborn ? (died ? 0.4 : 0.65) : 0.85),
+    skinToSkin: chance(outborn ? 0.45 : 0.75),
+    breastfedWithin1h: chance(outborn ? 0.4 : 0.7),
+    vitaminK: chance(home ? 0.3 : outborn ? 0.75 : 0.95),
+  };
+
+  if (outborn) {
+    const temp = Number(p.vitalSigns?.temperature);
+    const careOnTransfer = [
+      chance(died ? 0.4 : 0.65) && 'warmth', chance(died ? 0.25 : 0.45) && 'feeds-or-glucose', chance(0.2) && 'oxygen',
+      chance(0.25) && 'antibiotic', facilityReferral && chance(died ? 0.2 : 0.4) && 'escort',
+    ].filter(Boolean);
+    out.arrival = {
+      ...(Number.isFinite(temp) ? { tempC: temp } : {}),
+      glucoseMgDl: Math.round(chance(died ? 0.35 : 0.15) ? bbetween(20, 44) : bbetween(50, 110)),
+      spo2: Math.round(chance(died ? 0.4 : 0.15) ? bbetween(75, 89) : bbetween(90, 99)),
+      hoursToDecide: +bbetween(0.25, facilityReferral ? 3 : 8).toFixed(2),
+      hoursToReach: +bbetween(0.5, BLOCK_TRAVEL[bi][1] / 60 + 1).toFixed(2),
+      minutesToTreatment: Math.round(bbetween(5, died ? 90 : 40)),
+      transport: p.modeOfTransport === 'Government Provided' ? bpick(['ambulance-108', 'ambulance-102']) : bpick(['private-vehicle', 'public-transport', 'other-ambulance']),
+      informedBeforehand: chance(died ? 0.25 : 0.45),
+      passedNearerUnit: chance(0.15),
+      careOnTransfer,
+      ...(facilityReferral ? { fromLevel: bpick(['PHC', 'CHC', 'CHC', 'SDH', 'DH', 'Private']), fromBlock: blocksOf(p.district)[bi] } : {}),
+    };
+    if (chance(0.25)) delete out.arrival.minutesToTreatment; // left blank
+  }
+
+  if (lbw && p.outcome !== 'In Progress') out.kmc = chance(died ? 0.3 : 0.8) ? { given: true, hoursPerDay: Math.round(bbetween(3, 14)) } : { given: false };
+
+  // Lab results and the first antibiotic.
+  const labs = [];
+  const add = (test, minutes, extra) => labs.push({ id: `lab-${p.id}-${labs.length}`, test, takenAt: at(minutes), source: 'entered', addedBy: 'Sr. R. Deka', ...extra });
+  add('glucose', 20, { value: Math.round(chance(died ? 0.3 : 0.12) ? bbetween(25, 44) : bbetween(50, 120)) });
+  const septic = /sepsis|septic/i.test(p.diagnosis) || chance(0.3);
+  if (septic) {
+    add('crp', 240, { value: Math.round(chance(died ? 0.7 : 0.35) ? bbetween(12, 96) : bbetween(1, 9)) });
+    add('platelets', 240, { value: Math.round(chance(died ? 0.35 : 0.08) ? bbetween(18, 49) : bbetween(90, 320)) });
+    if (chance(0.7)) {
+      const grew = chance(died ? 0.5 : 0.15);
+      const mdr = grew && chance(0.5);
+      add('blood-culture', 120, grew
+        ? { growth: 'grew', organism: bpick(['Klebsiella pneumoniae', 'Escherichia coli', 'Acinetobacter baumannii', 'Staphylococcus aureus']),
+            resistantTo: mdr ? ['Ampicillin', 'Gentamicin', 'Cefotaxime'] : ['Ampicillin'], sensitiveTo: mdr ? ['Meropenem', 'Colistin'] : ['Gentamicin', 'Amikacin'] }
+        : { growth: chance(0.1) ? 'contaminant' : 'no-growth' });
+    }
+    if (!recent) {
+      out.medications = [
+        { name: 'Ampicillin', dose: '50 mg/kg', route: 'IV', frequency: 'q12h', startDate: at(Math.round(bbetween(10, died ? 200 : 80))), isActive: false, stopDate: at(7 * 1440), addedBy: 'Dr. A. Sharma', addedAt: at(5) },
+        { name: 'Gentamicin', dose: '5 mg/kg', route: 'IV', frequency: 'q24h', startDate: at(Math.round(bbetween(10, died ? 200 : 80))), isActive: false, stopDate: at(7 * 1440), addedBy: 'Dr. A. Sharma', addedAt: at(5) },
+      ];
+    }
+  }
+  if (/jaundice/i.test(p.diagnosis)) add('bilirubin', 360, { value: +bbetween(12, died ? 26 : 21).toFixed(1) });
+  if (recent) out.labResults = [...(p.labResults ?? []), ...labs];
+  else out.labResults = labs;
+
+  // A structured review on most certified deaths.
+  if (died && p.savedDeathCertificate && chance(0.75)) {
+    const factors = [];
+    if (outborn && out.arrival?.tempC < 36.5) factors.push('cold-in-transit');
+    if (outborn && !String(out.arrival?.transport).includes('ambulance')) factors.push('no-ambulance');
+    if (outborn && out.arrival?.informedBeforehand === false) factors.push('not-informed');
+    if (facilityReferral && !out.arrival?.careOnTransfer?.includes('escort')) factors.push('no-escort');
+    if (['TBA', 'relative', 'none'].includes(out.birthCare.attendant)) factors.push('unskilled-birth');
+    if (outborn && chance(0.4)) factors.push('care-sought-late');
+    if (chance(0.3)) factors.push(bpick(['triage-delay', 'no-bed-equipment', 'staff-shortage', 'drug-blood-shortage', 'infection-control', 'monitoring-gap', 'treatment-delay']));
+    const delays = [outborn && chance(0.5) && 'seeking', outborn && chance(0.6) && 'reaching', chance(0.35) && 'receiving'].filter(Boolean);
+    out.savedDeathCertificate = {
+      ...p.savedDeathCertificate,
+      reviewFindings: { preventable: factors.length >= 2 ? bpick(['yes', 'possibly']) : bpick(['possibly', 'no', 'no']), delays, factors },
+    };
+  }
+  return out;
+}
+
+/** One baby in the unit with lab results written in a note but not yet in the list. */
+function withLabNote(p) {
+  const h = (hoursAgo) => new Date(Date.now() - hoursAgo * 3600_000).toISOString();
+  return {
+    ...p,
+    progressNotes: [...(p.progressNotes ?? []), {
+      id: `note-${p.id}-labs`,
+      date: h(3),
+      timestamp: h(3),
+      note: 'Reports: CRP 38 mg/L. Platelets 92,000. TSB 13.8 mg/dL.\nBlood culture: grew Klebsiella pneumoniae, resistant to ampicillin, gentamicin and cefotaxime, sensitive to meropenem.\nPlan: change antibiotics as per sensitivity.',
+      addedBy: 'Dr. A. Sharma',
+      addedByEmail: 'doctor@neolink.test',
+    }],
+  };
+}
+
 const COLLEGE_ID = 'demo-medical-college';
 const COLLEGE_NAME = 'Demo Medical College';
 
@@ -566,8 +711,10 @@ async function main() {
   });
 
   const batch = db.batch();
+  let labNoteDone = false;
   for (let i = 1; i <= 32; i++) {
-    const p = withDemoMedications(makePatient(i), i);
+    let p = withBackground(withDemoMedications(makePatient(i), i), { recent: true });
+    if (!labNoteDone && p.outcome === 'In Progress' && p.unit !== PICU) { p = withLabNote(p); labNoteDone = true; }
     const clean = JSON.parse(JSON.stringify(p));
     batch.set(db.doc(`patients/${p.id}`), clean);
   }
@@ -579,7 +726,7 @@ async function main() {
   for (let from = 1; from <= HISTORY; from += 400) {
     const b = db.batch();
     for (let i = from; i < Math.min(from + 400, HISTORY + 1); i++) {
-      const p = makeHistoryStay(i, start, span);
+      const p = withBackground(makeHistoryStay(i, start, span));
       b.set(db.doc(`patients/${p.id}`), JSON.parse(JSON.stringify(p)));
     }
     await b.commit();

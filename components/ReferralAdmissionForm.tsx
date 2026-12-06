@@ -8,6 +8,12 @@ import {
   buildReferralAdmissionPatient,
 } from '../services/referralAdmission';
 import { Alert, Button, Dialog, Field, Input, Select, Textarea } from './ui';
+import { Chips, MultiChips, NumberInput } from './background/controls';
+import { TRANSFER_CARE_LABEL, TRANSPORT_LABEL } from '../services/background/labels';
+import type { ArrivalTransport, TransferCare } from '../types';
+
+const TRANSPORT_OPTIONS = (Object.keys(TRANSPORT_LABEL) as ArrivalTransport[]).map((value) => ({ value, label: TRANSPORT_LABEL[value] }));
+const CARE_OPTIONS = (Object.keys(TRANSFER_CARE_LABEL) as TransferCare[]).map((value) => ({ value, label: TRANSFER_CARE_LABEL[value] }));
 
 interface ReferralAdmissionFormProps {
   referral: Referral;
@@ -181,6 +187,31 @@ const ReferralAdmissionForm: React.FC<ReferralAdmissionFormProps> = ({
           <Field label="Condition on arrival" required className="sm:col-span-2" hint="Sent to the referring hospital.">
             {(p) => <Textarea {...p} rows={3} value={values.condition} onChange={(e) => set('condition', e.target.value)} placeholder="e.g. Pink on CPAP, HR 150, SpO2 95%, CRT < 3 s, temp 36.6 °C" />}
           </Field>
+        </div>
+
+        <div className="space-y-4 rounded-lg border border-line px-4 py-3">
+          <div>
+            <p className="text-sm font-medium text-ink">First readings here</p>
+            <p className="text-xs text-ink-subtle">A baby who arrives cold, with low sugar or low oxygen points to gaps on the way. Leave empty if not measured.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <NumberInput label="Temperature on arrival" unit="°C" step="0.1" min={28} max={43} value={values.arrivalTempC} onChange={(v) => set('arrivalTempC', v)} />
+              <NumberInput label="Blood sugar on arrival" unit="mg/dL" min={5} max={700} value={values.arrivalGlucose} onChange={(v) => set('arrivalGlucose', v)} />
+              <NumberInput label="SpO₂ on arrival" unit="% SpO₂" min={30} max={100} value={values.arrivalSpo2} onChange={(v) => set('arrivalSpo2', v)} />
+            </div>
+          </div>
+          <div>
+            <p className="mb-1.5 text-sm font-medium text-ink">Transport</p>
+            <Chips label="Transport" options={TRANSPORT_OPTIONS} value={values.transport} onChange={(v) => set('transport', v)} />
+          </div>
+          <div>
+            <p className="text-sm font-medium text-ink">Care before and during the transfer</p>
+            {referral.referralDetails.treatmentsProvided?.length > 0 && (
+              <p className="text-xs text-ink-subtle">Ticked from the referral: {referral.referralDetails.treatmentsProvided.join(', ')}. Check with the escort.</p>
+            )}
+            <div className="mt-1.5">
+              <MultiChips label="Care before and during the transfer" options={CARE_OPTIONS} noneLabel="None of these" value={values.careOnTransfer} onChange={(v) => set('careOnTransfer', v)} />
+            </div>
+          </div>
         </div>
 
         {problems.length > 0 && (

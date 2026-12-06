@@ -37,6 +37,7 @@ export type RiskDomain =
   | 'newborn'
   | 'access-referral'
   | 'facility-care'
+  | 'labs'
   | 'season';
 
 export type Actor = 'ASHA' | 'ANM' | 'Medical officer' | 'Facility in-charge' | 'District officer';
@@ -73,6 +74,7 @@ export const RISK_DOMAINS: Record<RiskDomain, string> = {
   newborn: 'Newborn at birth',
   'access-referral': 'Distance & referral',
   'facility-care': 'Care in the newborn unit',
+  labs: 'Lab findings',
   season: 'Season',
 };
 
@@ -295,10 +297,10 @@ export const RISK_FACTORS: RiskFactor[] = [
 
   // ------------------------------------------------------ access & referral
   { id: 'long-travel-to-sncu', label: 'Lives over 1 hour from an SNCU', domain: 'access-referral', population: 'births',
-    definition: 'Usual travel time from the village to a working SNCU above the "long" threshold (default 60 min).',
+    definition: 'Usual travel time from home to a working SNCU above the "long" threshold (default 60 min).',
     action: 'Better ambulance placement; birth-waiting homes; stabilise before transfer.',
     actors: ['District officer'],
-    test: (c, ctx) => known(ctx.village(c.villageId)?.travelTimeToSncuMin, (v) => v > ctx.settings.travel.longMin) },
+    test: (c, ctx) => known(c.homeTravelMinToSncu ?? ctx.village(c.villageId)?.travelTimeToSncuMin, (v) => v > ctx.settings.travel.longMin) },
   { id: 'outborn', label: 'Brought from outside (outborn)', domain: 'access-referral', population: 'admitted',
     definition: 'Baby born elsewhere and brought to the newborn unit.',
     action: 'Promote delivery at SNCU facilities for high-risk mothers; safe transport.',
@@ -323,7 +325,17 @@ export const RISK_FACTORS: RiskFactor[] = [
     definition: 'Travelled by private vehicle, public transport or on foot.',
     action: 'Improve 102/108 availability and awareness.',
     actors: ['District officer', 'ASHA'],
-    test: (c) => known(j(c)?.transport, (v) => !['ambulance-108', 'ambulance-102'].includes(v)) },
+    test: (c) => known(j(c)?.transport, (v) => !['ambulance-108', 'ambulance-102', 'other-ambulance'].includes(v)) },
+  { id: 'not-stabilised', label: 'Not kept warm and fed on the way', domain: 'access-referral', population: 'referred',
+    definition: 'Before and during the transfer the baby was not both kept warm and given feeds or IV glucose.',
+    action: 'Before every transfer: warmth (KMC or wrapping) and feeds or IV glucose; check temperature and sugar.',
+    actors: ['Medical officer', 'Facility in-charge', 'ASHA'],
+    test: (c) => known(j(c)?.careOnTransfer, (v) => !(v.includes('warmth') && v.includes('feeds-or-glucose'))) },
+  { id: 'no-escort', label: 'No health worker came along', domain: 'access-referral', population: 'referred',
+    definition: 'Sent by a facility without a health worker travelling with the baby.',
+    action: 'A trained health worker travels with every sick newborn referred between facilities.',
+    actors: ['Medical officer', 'Facility in-charge'],
+    test: (c) => (j(c)?.referralType === 'facility' ? known(j(c)?.careOnTransfer, (v) => !v.includes('escort')) : null) },
   { id: 'skipped-facility', label: 'Bypassed a nearer facility', domain: 'access-referral', population: 'referred',
     definition: 'One or more facilities were skipped on the way.',
     action: 'Strengthen first-level newborn care so families trust nearer facilities.',
@@ -359,7 +371,43 @@ export const RISK_FACTORS: RiskFactor[] = [
     definition: 'Low-birth-weight baby with no KMC hours recorded.',
     action: 'KMC for every eligible LBW baby; KMC chairs and space.',
     actors: ['Facility in-charge', 'ASHA'],
-    test: (c) => ((d(c)?.birthWeightG ?? 9999) < 2500 && u(c) ? known(u(c)!.kmcHours, (v) => v === 0) : null) },
+    test: (c) => {
+      if ((d(c)?.birthWeightG ?? 9999) >= 2500 || !u(c)) return null;
+      const s = u(c)!;
+      return known(s.kmcHours !== undefined ? s.kmcHours > 0 : s.kmc, no);
+    } },
+
+  // ----------------------------------------------------------------- labs
+  { id: 'culture-positive', label: 'Blood culture grew an organism', domain: 'labs', population: 'admitted',
+    definition: 'A blood culture grew an organism (contaminants not counted). Babies with a culture result only.',
+    action: 'Send a blood culture before the first antibiotic; review which organisms grow in this unit every month.',
+    actors: ['Facility in-charge', 'Medical officer'],
+    test: (c) => (c.labs?.cultureDone ? !!c.labs.culturePositive : null) },
+  { id: 'resistant-organism', label: 'Multidrug-resistant infection', domain: 'labs', population: 'admitted',
+    definition: 'Blood culture organism resistant to gentamicin or amikacin and to cefotaxime, ceftriaxone or ceftazidime, or to carbapenems.',
+    action: 'Match the first-line antibiotic policy to recent cultures; hand hygiene and infection-control audit.',
+    actors: ['Facility in-charge', 'District officer'],
+    test: (c) => (c.labs?.cultureDone ? !!c.labs.resistantOrganism : null) },
+  { id: 'low-sugar-in-unit', label: 'Low blood sugar (< 45 mg/dL)', domain: 'labs', population: 'admitted',
+    definition: 'Any blood sugar below 45 mg/dL recorded during the stay.',
+    action: 'Early feeds or IV glucose, sugar checks on a schedule for small and sick babies.',
+    actors: ['Facility in-charge'],
+    test: (c) => known(c.labs?.lowestGlucoseMgDl, (v) => v < 45) },
+  { id: 'high-bilirubin', label: 'Bilirubin 20 mg/dL or more', domain: 'labs', population: 'admitted',
+    definition: 'A total serum bilirubin of 20 mg/dL or more during the stay.',
+    action: 'Jaundice checks before discharge and at home visits; phototherapy started early.',
+    actors: ['ASHA', 'Facility in-charge'],
+    test: (c) => known(c.labs?.highestBilirubinMgDl, (v) => v >= 20) },
+  { id: 'raised-crp', label: 'CRP above 10 mg/L', domain: 'labs', population: 'admitted',
+    definition: 'A CRP above 10 mg/L during the stay (a sign of infection).',
+    action: 'Sepsis screen and timely antibiotics; look for infection sources in the unit.',
+    actors: ['Facility in-charge', 'Medical officer'],
+    test: (c) => known(c.labs?.highestCrpMgL, (v) => v > 10) },
+  { id: 'low-platelets', label: 'Platelets below 50,000', domain: 'labs', population: 'admitted',
+    definition: 'A platelet count below 50 ×10³/µL during the stay (often severe infection).',
+    action: 'Watch for bleeding; platelets available; treat the infection behind it.',
+    actors: ['Facility in-charge'],
+    test: (c) => known(c.labs?.lowestPlatelets, (v) => v < 50) },
 
   // ----------------------------------------------------------------- season
   { id: 'winter-birth', label: 'Born in winter (Dec–Feb)', domain: 'season', population: 'births',

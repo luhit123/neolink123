@@ -545,8 +545,18 @@ export const generateSampleDataset = (seed = 20261015): SampleDataset => {
         mainCause, contributingCauses: contributing, verbalAutopsyDone: placeOfDeath === 'facility' ? false : r.chance(0.7),
         review: r.chance(0.8) ? {
           preventable: delayDecide || delayReach || delayCare || cold || lateAbx ? (r.chance(0.6) ? 'yes' : 'possibly') : r.chance(0.3) ? 'possibly' : 'no',
-          family: delayDecide, community: !atFacility && !delivery.warmthCare, healthSystem: delayReach || !journey?.receivingFacilityInformed,
-          facility: delayCare || lateAbx || (unitStay?.occupancyPct ?? 0) > 100,
+          delays: [
+            ...(delayDecide ? ['seeking' as const] : []),
+            ...(delayReach ? ['reaching' as const] : []),
+            ...(delayCare ? ['receiving' as const] : []),
+          ],
+          factors: [
+            ...(delayDecide ? ['care-sought-late'] : []),
+            ...(!atFacility && !delivery.warmthCare ? ['cold-in-transit'] : []),
+            ...(journey && !journey.receivingFacilityInformed ? ['not-informed'] : []),
+            ...(lateAbx ? ['treatment-delay'] : []),
+            ...((unitStay?.occupancyPct ?? 0) > 100 ? ['no-bed-equipment'] : []),
+          ],
         } : undefined,
       };
       if (unitStay) { unitStay.outcome = 'died'; unitStay.endedAt = diedAt; }

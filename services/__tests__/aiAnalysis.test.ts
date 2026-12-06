@@ -111,7 +111,7 @@ describe('risk factor list', () => {
       expect(f.actors.length).toBeGreaterThan(0);
     }
     const domains = new Set(RISK_FACTORS.map((f) => f.domain));
-    for (const d of ['mother', 'pregnancy-care', 'maternal-illness', 'anemia', 'delivery', 'newborn', 'access-referral', 'facility-care', 'season']) {
+    for (const d of ['mother', 'pregnancy-care', 'maternal-illness', 'anemia', 'delivery', 'newborn', 'access-referral', 'facility-care', 'labs', 'season']) {
       expect(domains.has(d as never)).toBe(true);
     }
     // anemia is one group among many, not the focus

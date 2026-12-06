@@ -6,7 +6,9 @@
  * contact the referring hospital sent, and a link back to the referral.
  */
 import { AdmissionType, AgeUnit, Patient, Referral, Unit } from '../types';
+import type { ArrivalDetails, ArrivalTransport, TransferCare } from '../types';
 import { calculateAgeAtDate } from '../utils/ageCalculator';
+import { levelFromName, transferCareFromText } from './background/labels';
 
 export interface ReferralAdmissionValues {
   name: string;
@@ -29,6 +31,13 @@ export interface ReferralAdmissionValues {
   contactNo?: string;
   diagnosis: string;
   condition: string;
+  /** First readings here: °C, mg/dL, %. */
+  arrivalTempC?: number;
+  arrivalGlucose?: number;
+  arrivalSpo2?: number;
+  transport?: ArrivalTransport;
+  /** Done before and during the transfer; empty = none of these. */
+  careOnTransfer?: TransferCare[];
 }
 
 const gaCategory = (weeks: number): Patient['gestationalAgeCategory'] =>
@@ -45,6 +54,9 @@ const validDate = (value?: string): string | undefined => {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 };
+
+const defined = <T extends object>(value: T): T =>
+  Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined && v !== '')) as T;
 
 /** The form's starting values: what the referring hospital sent. */
 export const admissionDefaults = (referral: Referral, now = new Date()): ReferralAdmissionValues => {
@@ -65,6 +77,10 @@ export const admissionDefaults = (referral: Referral, now = new Date()): Referra
     contactNo: snap.contactNo1,
     diagnosis: referral.referralDetails.diagnosisAtReferral || '',
     condition: '',
+    careOnTransfer: (() => {
+      const found = transferCareFromText(referral.referralDetails.treatmentsProvided);
+      return found.length ? found : undefined;
+    })(),
   };
 };
 
@@ -86,11 +102,33 @@ export const admissionProblems = (v: ReferralAdmissionValues, now = Date.now()):
   if (v.gestationalAgeDays !== undefined && (v.gestationalAgeDays < 0 || v.gestationalAgeDays > 6)) problems.push('Gestation days should be 0 to 6.');
   if (!v.diagnosis.trim()) problems.push('Enter the diagnosis.');
   if (!v.condition.trim()) problems.push('Describe the condition on arrival.');
+  const outside = (n: number | undefined, min: number, max: number) => n !== undefined && (!Number.isFinite(n) || n < min || n > max);
+  if (outside(v.arrivalTempC, 28, 43)) problems.push('Temperature on arrival should be in °C (for example 36.5).');
+  if (outside(v.arrivalGlucose, 5, 700)) problems.push('Blood sugar on arrival should be in mg/dL (for example 60).');
+  if (outside(v.arrivalSpo2, 30, 100)) problems.push('SpO₂ on arrival should be a percentage, 30 to 100.');
   return problems;
 };
 
-const defined = <T extends object>(value: T): T =>
-  Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined && v !== '')) as T;
+/**
+ * How the baby reached this unit, as far as the referral and the admitting
+ * team know: the unit was told (it is a NeoLink referral), the time from the
+ * referral to arrival, the first readings, transport and care on the way.
+ */
+export const arrivalFromReferral = (referral: Referral, v: ReferralAdmissionValues): ArrivalDetails => {
+  const sent = Date.parse(referral.referralDate);
+  const arrived = Date.parse(v.arrivalAt);
+  const hours = (arrived - sent) / 3_600_000;
+  return defined({
+    tempC: v.arrivalTempC,
+    glucoseMgDl: v.arrivalGlucose,
+    spo2: v.arrivalSpo2,
+    transport: v.transport,
+    careOnTransfer: v.careOnTransfer,
+    informedBeforehand: true,
+    hoursToReach: Number.isFinite(hours) && hours >= 0 && hours < 24 * 30 ? Math.round(hours * 100) / 100 : undefined,
+    fromLevel: levelFromName(referral.fromInstitutionName),
+  });
+};
 
 /** The new patient record for this hospital. */
 export const buildReferralAdmissionPatient = (
@@ -144,6 +182,7 @@ export const buildReferralAdmissionPatient = (
     pinCode: snap.pinCode,
     mctsNo: snap.mctsNo,
     category: snap.category as Patient['category'],
+    arrival: arrivalFromReferral(referral, v),
     metadata: {
       referralId: referral.id,
       referringPatientId: referral.patientId,

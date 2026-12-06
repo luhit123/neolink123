@@ -434,6 +434,41 @@ describe.skipIf(!EMULATOR_AVAILABLE)('Firestore Security Rules', () => {
       );
     });
 
+    it('should ALLOW a nurse to fill the background for review', async () => {
+      const nurse = testContexts.getNurseHospitalA();
+      await assertSucceeds(
+        nurse.firestore().doc('patients/patient-a').update({
+          block: 'Chenga',
+          travelToSncuMinutes: 90,
+          birthCare: { attendant: 'ANM', keptWarm: true },
+          arrival: { tempC: 35.8, transport: 'ambulance-108', careOnTransfer: ['warmth'] },
+          kmc: { given: true, hoursPerDay: 6 },
+          maternalHistory: { education: 'primary', bplCard: true },
+          lastEditedAt: new Date().toISOString(),
+          lastUpdatedByName: 'Nurse One'
+        })
+      );
+    });
+
+    it('should ALLOW a Data Operator to enter lab results', async () => {
+      const operator = testContexts.getDataOperatorHospitalA();
+      await assertSucceeds(
+        operator.firestore().doc('patients/patient-a').update({
+          labResults: [{ id: 'l1', test: 'crp', value: 24, takenAt: new Date().toISOString(), source: 'entered' }]
+        })
+      );
+    });
+
+    it('should still DENY a nurse from changing drugs or the death certificate', async () => {
+      const nurse = testContexts.getNurseHospitalA();
+      await assertFails(
+        nurse.firestore().doc('patients/patient-a').update({ medications: [{ name: 'Ampicillin', dose: '50 mg/kg' }] })
+      );
+      await assertFails(
+        nurse.firestore().doc('patients/patient-a').update({ savedDeathCertificate: { reviewFindings: { preventable: 'no' } } })
+      );
+    });
+
     it('should DENY a Data Operator from creating a clinical note subdocument', async () => {
       const operator = testContexts.getDataOperatorHospitalA();
       await assertFails(

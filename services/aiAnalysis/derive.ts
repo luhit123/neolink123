@@ -133,9 +133,10 @@ export const threeDelays = (c: AnalysisCase, s: AnalysisSettings = DEFAULT_SETTI
   const j = c.journey;
   if (!j) return null;
   const lastVisit = j.visits[j.visits.length - 1];
-  const deciding = minutesBetween(j.recognisedAt ?? j.problemStartedAt, j.decisionAt);
-  const reaching = minutesBetween(j.decisionAt, lastVisit?.arrivedAt);
-  const receivingCare = minutesBetween(lastVisit?.arrivedAt, j.firstTreatmentAt);
+  const reported = (v?: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const deciding = minutesBetween(j.recognisedAt ?? j.problemStartedAt, j.decisionAt) ?? reported(j.delayMinutes?.deciding);
+  const reaching = minutesBetween(j.decisionAt, lastVisit?.arrivedAt) ?? reported(j.delayMinutes?.reaching);
+  const receivingCare = minutesBetween(lastVisit?.arrivedAt, j.firstTreatmentAt) ?? reported(j.delayMinutes?.receivingCare);
   return {
     deciding: deciding === null ? null : deciding > s.delays.decisionMin,
     reaching: reaching === null ? null : reaching > s.delays.reachingMin,

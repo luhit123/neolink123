@@ -40,7 +40,7 @@ const STAGES: Array<{ id: DraftStage['id']; label: string; domains: RiskDomain[]
   { id: 'before-birth', label: 'Before birth', domains: ['mother', 'pregnancy-care', 'maternal-illness', 'anemia'] },
   { id: 'birth', label: 'At birth', domains: ['delivery', 'newborn'] },
   { id: 'getting-to-care', label: 'Getting to care', domains: ['access-referral'] },
-  { id: 'in-unit', label: 'In the unit', domains: ['facility-care'] },
+  { id: 'in-unit', label: 'In the unit', domains: ['facility-care', 'labs'] },
 ];
 
 /** Details that matter most for a newborn death review, and the factor that needs each. */

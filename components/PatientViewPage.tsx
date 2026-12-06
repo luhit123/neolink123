@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import ReferralTrailCard from './referrals/ReferralTrailCard';
+import BackgroundCard from './background/BackgroundCard';
+import LabResultsCard from './labs/LabResultsCard';
+import { isInScope } from '../services/aiAnalysis/neolinkAdapter';
 import { Medication, Patient, ProgressNote, Unit, MaternalRiskFactor } from '../types';
 import { generatePatientSummary } from '../services/openaiService';
 import ClinicalNotesNavigator from './ClinicalNotesNavigator';
@@ -73,6 +76,19 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
     latestPatientRef.current = newPatient; // Update ref immediately (sync)
     setLocalPatient(newPatient); // Schedule state update (async)
   };
+
+  /** Save a change to the record; the screen goes back if the save fails. */
+  const saveRecord = async (updated: Patient) => {
+    const before = latestPatientRef.current;
+    updatePatientState(updated);
+    try {
+      await onPatientUpdate?.(updated);
+    } catch (e) {
+      updatePatientState(before);
+      throw e;
+    }
+  };
+  const inAnalysisScope = isInScope(localPatient);
 
   const handleGenerateSummary = async () => {
     setIsLoadingSummary(true);
@@ -523,6 +539,14 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
               </div>
             )}
 
+            {/* Lab results: entered, or read from notes and confirmed */}
+            <LabResultsCard
+              patient={localPatient}
+              canEdit={canEdit && !!onPatientUpdate}
+              onSave={saveRecord}
+              userName={userName || userEmail}
+            />
+
             {/* Discharge/Outcome Details */}
             {localPatient.releaseDate && (
               <div className={`rounded-xl p-3 shadow-sm border ${
@@ -584,6 +608,17 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
 
             {/* Referrals: where the baby came from and went */}
             <ReferralTrailCard patient={localPatient} />
+
+            {/* Background for the mortality review (AI Analysis) */}
+            {inAnalysisScope && (
+              <BackgroundCard
+                patient={localPatient}
+                canEdit={canEdit}
+                onSave={onPatientUpdate ? saveRecord : undefined}
+                userName={userName || userEmail}
+                userEmail={userEmail}
+              />
+            )}
 
             {/* Edit History */}
             {(localPatient.editHistory && localPatient.editHistory.length > 0) && (

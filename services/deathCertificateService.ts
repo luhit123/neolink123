@@ -806,6 +806,7 @@ export function createDeathCertificateFromPatient(
     // Mortality learning loop (kept separate from the legal certificate fields)
     qualityImprovementAction: options.qualityImprovementAction,
     modifiableFactors: options.modifiableFactors,
+    reviewFindings: options.reviewFindings,
     reviewStatus: options.reviewStatus,
     reviewOwner: options.reviewOwner,
     reviewDueDate: options.reviewDueDate,

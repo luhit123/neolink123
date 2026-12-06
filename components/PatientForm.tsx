@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import SimpleDateTimeInput from './forms/SimpleDateTimeInput';
 import { Patient, Unit, AgeUnit, UserRole, ProgressNote, AdmissionType, Category, PlaceOfDelivery, ModeOfTransport, ModeOfDelivery, AdmissionIndication, BloodGroup, MaternalRiskFactor, MaternalHistory, MultipleBirthType, ViralMarkerStatus } from '../types';
+import type { ArrivalDetails, FacilityLevelCode } from '../types';
+import { FACILITY_LEVEL_LABEL } from '../services/background/labels';
+import { blockSuggestions, rememberBlock } from '../services/background/places';
 import { XIcon, PlusIcon, TrashIcon } from './common/Icons';
 import ReferralForm from './ReferralForm';
 import AddressInput, { AddressData } from './forms/AddressInput';
@@ -616,11 +619,17 @@ const PatientForm: React.FC<PatientFormProps> = ({
     }
   }
 
+  /** Arrival details of a baby born elsewhere (background for the mortality review). */
+  const setArrival = (patch: Partial<ArrivalDetails>) => {
+    setPatient(prev => ({ ...prev, arrival: { ...(prev.arrival || {}), ...patch } }));
+  };
+
   const handleAddressChange = (address: AddressData) => {
     setPatient(prev => ({
       ...prev,
       address: address.address,
       village: address.village,
+      block: address.block,
       postOffice: address.postOffice,
       district: address.district,
       state: address.state
@@ -638,6 +647,8 @@ const PatientForm: React.FC<PatientFormProps> = ({
     // Show loading overlay
     setIsSaving(true);
     setSaveSuccess(false);
+    rememberBlock(patient.district, patient.block);
+    rememberBlock(patient.referringDistrict, patient.arrival?.fromBlock);
 
     // Give user visual feedback
     await new Promise(resolve => setTimeout(resolve, 500));
@@ -785,6 +796,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
           // Address
           address: patient.address,
           village: patient.village,
+          block: patient.block,
           postOffice: patient.postOffice,
           district: patient.district,
           state: patient.state,
@@ -1527,6 +1539,61 @@ const PatientForm: React.FC<PatientFormProps> = ({
                               <label htmlFor="referringDistrict" className="block text-sm font-medium text-slate-600 mb-1.5">Referring District</label>
                               <input type="text" name="referringDistrict" id="referringDistrict" value={patient.referringDistrict || ''} onChange={handleChange} className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20" placeholder="District name" />
                             </div>
+                            {patient.admissionType === AdmissionType.OutbornHealthFacility && (
+                              <>
+                                <div>
+                                  <label htmlFor="arrivalFromLevel" className="block text-sm font-medium text-slate-600 mb-1.5">Referring Facility Level</label>
+                                  <select
+                                    id="arrivalFromLevel"
+                                    value={patient.arrival?.fromLevel || ''}
+                                    onChange={(e) => setArrival({ fromLevel: (e.target.value || undefined) as FacilityLevelCode | undefined })}
+                                    className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
+                                  >
+                                    <option value="">Select level</option>
+                                    {(Object.keys(FACILITY_LEVEL_LABEL) as FacilityLevelCode[]).map((l) => <option key={l} value={l}>{FACILITY_LEVEL_LABEL[l]}</option>)}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label htmlFor="arrivalFromBlock" className="block text-sm font-medium text-slate-600 mb-1.5">Block of Referring Facility</label>
+                                  <input
+                                    type="text"
+                                    id="arrivalFromBlock"
+                                    list="referring-block-suggestions"
+                                    autoComplete="off"
+                                    value={patient.arrival?.fromBlock || ''}
+                                    onChange={(e) => setArrival({ fromBlock: e.target.value })}
+                                    className="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
+                                    placeholder="Block name"
+                                  />
+                                  <datalist id="referring-block-suggestions">
+                                    {blockSuggestions(patient.referringDistrict).map((b) => <option key={b} value={b} />)}
+                                  </datalist>
+                                </div>
+                              </>
+                            )}
+                            <div className="md:col-span-2">
+                              <p className="block text-sm font-medium text-slate-600 mb-1.5">First Readings on Arrival</p>
+                              <div className="grid grid-cols-3 gap-2">
+                                {([
+                                  ['tempC', 'Temp °C', '0.1', 'Temperature on arrival (°C)'],
+                                  ['glucoseMgDl', 'Sugar mg/dL', '1', 'Blood sugar on arrival (mg/dL)'],
+                                  ['spo2', 'SpO₂ %', '1', 'SpO₂ on arrival (%)'],
+                                ] as const).map(([key, placeholder, step, label]) => (
+                                  <input
+                                    key={key}
+                                    type="number"
+                                    inputMode="decimal"
+                                    step={step}
+                                    aria-label={label}
+                                    placeholder={placeholder}
+                                    value={patient.arrival?.[key] ?? ''}
+                                    onChange={(e) => setArrival({ [key]: e.target.value.trim() === '' ? undefined : Number(e.target.value) })}
+                                    className="w-full min-w-0 px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20"
+                                  />
+                                ))}
+                              </div>
+                              <p className="mt-1 text-xs text-slate-500">Arrived cold, low sugar or low oxygen points to gaps in care before and during the transfer.</p>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1659,6 +1726,7 @@ const PatientForm: React.FC<PatientFormProps> = ({
                         address={{
                           address: patient.address,
                           village: patient.village,
+                          block: patient.block,
                           postOffice: patient.postOffice,
                           district: patient.district,
                           state: patient.state

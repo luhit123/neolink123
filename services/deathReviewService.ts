@@ -137,6 +137,20 @@ export const getDeathReviewReadiness = (
     });
   }
 
+  const findings = certificate?.reviewFindings;
+  const hasFindings = !!findings?.preventable
+    && (findings.preventable === 'no' || (findings.delays?.length ?? 0) > 0 || (findings.factors?.length ?? 0) > 0);
+  addField('Review findings', hasFindings, 'Preventable or not, the delays and the avoidable factors, ticked so they can be counted across deaths.');
+  if (!hasFindings) {
+    gaps.push({
+      id: 'findings-missing',
+      severity: 'info',
+      title: 'Review findings are not ticked',
+      detail: 'Written notes cannot be counted. AI Analysis needs the preventability, the delays and the avoidable factors as ticks.',
+      action: 'In the death certificate review section, tick whether the death was preventable, the delays and the avoidable factors.',
+    });
+  }
+
   const reviewClosed = certificate?.reviewStatus === 'Closed';
   addField('Review closure', reviewClosed, 'Close the review only after the action has been assigned and the team has recorded the response.');
   if (!reviewClosed) {

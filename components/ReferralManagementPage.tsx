@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { confirmDialog, promptDialog } from '../utils/confirmDialog';
+import { alertDialog, confirmDialog, promptDialog } from '../utils/confirmDialog';
 import { collection, onSnapshot, query, where, orderBy } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 import { Referral, UserRole } from '../types';
@@ -9,6 +9,7 @@ import ReferralAdmissionForm from './ReferralAdmissionForm';
 import ReferralDidNotArriveModal from './ReferralDidNotArriveModal';
 import {
   acceptReferral,
+  keepPatientAfterClosedReferral,
   markReferralRead,
   rejectReferral,
   updateReferralDate,
@@ -60,6 +61,8 @@ interface ReferralManagementPageProps {
   userRole: UserRole;
   userName: string;
   onBack: () => void;
+  /** Opens a patient record of this hospital (the ward list's patient view). */
+  onOpenPatient?: (patientId: string) => void;
 }
 
 // Animation variants
@@ -83,7 +86,8 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
   userEmail,
   userRole,
   userName,
-  onBack
+  onBack,
+  onOpenPatient,
 }) => {
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [loading, setLoading] = useState(true);
@@ -393,16 +397,50 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
     }
   };
 
+  const showError = (title: string, error: unknown) => {
+    console.error(title, error);
+    void alertDialog({ title, message: error instanceof Error ? error.message : 'Please try again.' });
+  };
+
   const handleAcceptReferral = async (referral: Referral) => {
-    if (!(await confirmDialog({ title: 'Accept this referral?', message: 'The patient will be marked for admission.', confirmLabel: 'Accept referral' }))) return;
+    if (!(await confirmDialog({
+      title: 'Accept this referral?',
+      message: `${referral.fromInstitutionName} will see that a bed is ready. Admit the baby here when the baby arrives.`,
+      confirmLabel: 'Accept referral',
+    }))) return;
     try {
       await acceptReferral(referral.id, { userEmail, userName, userRole });
-      alert('Referral accepted successfully!');
       setSelectedReferral(null);
     } catch (error) {
-      console.error('Error accepting referral:', error);
-      alert('Failed to accept referral.');
+      showError('The referral could not be accepted', error);
     }
+  };
+
+  const handleKeepPatient = async (referral: Referral) => {
+    if (!(await confirmDialog({
+      title: `Keep ${referral.patientName} here?`,
+      message: 'The baby goes back on your ward list as an active patient. You can refer the baby to another hospital from the patient record.',
+      confirmLabel: 'Keep baby here',
+    }))) return;
+    try {
+      await keepPatientAfterClosedReferral(referral.id, { userEmail, userName, userRole });
+      setSelectedReferral(null);
+    } catch (error) {
+      showError('The baby could not be put back on the ward list', error);
+    }
+  };
+
+  const handleAdmitted = async (patientId: string, patientName: string) => {
+    setShowAdmissionForm(false);
+    setSelectedReferral(null);
+    if (!onOpenPatient) return;
+    const open = await confirmDialog({
+      title: `${patientName} admitted`,
+      message: 'The baby is on your ward list as a new outborn admission, and the referring hospital has been told.',
+      confirmLabel: 'Open patient record',
+      cancelLabel: 'Stay on referrals',
+    });
+    if (open) onOpenPatient(patientId);
   };
 
   const handleRejectReferral = async (referral: Referral) => {
@@ -410,11 +448,9 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
     if (!reason?.trim()) return;
     try {
       await rejectReferral(referral.id, reason, { userEmail, userName, userRole });
-      alert('Referral rejected.');
       setSelectedReferral(null);
     } catch (error) {
-      console.error('Error rejecting referral:', error);
-      alert('Failed to reject referral.');
+      showError('The referral could not be declined', error);
     }
   };
 
@@ -500,13 +536,13 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
     if (!selectedReferral || !editedReferralDate) return;
 
     if (selectedReferral.fromInstitutionId !== institutionId) {
-      alert('Only the referring institution can update the referral date.');
+      void alertDialog('Only the referring hospital can change the referral date.');
       return;
     }
 
     const parsedDate = new Date(editedReferralDate);
-    if (Number.isNaN(parsedDate.getTime())) {
-      alert('Please enter a valid referral date and time.');
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() > Date.now() + 5 * 60_000) {
+      void alertDialog('Enter a referral date and time that is not in the future.');
       return;
     }
 
@@ -514,11 +550,9 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
     setUpdatingReferralDate(true);
     try {
       await updateReferralDate(selectedReferral.id, newReferralDate, { userEmail, userName, userRole });
-
-      alert('Referral date updated successfully.');
+      void alertDialog('Referral date saved.');
     } catch (error) {
-      console.error('Error updating referral date:', error);
-      alert('Failed to update referral date.');
+      showError('The referral date could not be saved', error);
     } finally {
       setUpdatingReferralDate(false);
     }
@@ -1218,8 +1252,8 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                     />
                   </div>
 
-                  {/* Right: Actions & Timeline */}
-                  <div className="space-y-6">
+                  {/* Right: Actions & Timeline (first on a phone, so the actions are not below the whole ticket) */}
+                  <div className="order-first space-y-6 lg:order-none">
                     {/* Actions */}
                     {(selectedReferral.toInstitutionId === institutionId ||
                       selectedReferral.fromInstitutionId === institutionId) && (
@@ -1279,21 +1313,68 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
                           </div>
                         )}
 
-                        {canManageIncomingReferral && selectedReferral.toInstitutionId === institutionId && selectedReferral.status === 'Patient Admitted' && (
+                        {selectedReferral.toInstitutionId === institutionId && selectedReferral.receivingInstitutionPatientId && onOpenPatient && (
+                          <div className="space-y-2">
+                            <button
+                              onClick={() => onOpenPatient(selectedReferral.receivingInstitutionPatientId!)}
+                              className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
+                            >
+                              <Eye className="w-5 h-5" />
+                              Open patient record
+                            </button>
+                            {selectedReferral.status === 'Patient Admitted' && (
+                              <p className="text-xs text-slate-600">
+                                Discharge the baby, or record a death, in the patient record. {selectedReferral.fromInstitutionName} is told automatically.
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Older referrals admitted before the patient was linked: update the outcome by hand. */}
+                        {canManageIncomingReferral && selectedReferral.toInstitutionId === institutionId && selectedReferral.status === 'Patient Admitted' && !selectedReferral.receivingInstitutionPatientId && (
                           <button
                             onClick={() => setShowStatusUpdate(true)}
                             className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
                           >
                             <RefreshCw className="w-5 h-5" />
-                            Update Patient Status
+                            Record discharge or death
                           </button>
                         )}
 
-                        {selectedReferral.status === 'Rejected' && (
-                          <p className="text-sm text-center text-slate-500 italic">
-                            No further actions available.
-                          </p>
-                        )}
+                        {selectedReferral.fromInstitutionId === institutionId && (() => {
+                          const closed = selectedReferral.status === 'Rejected' || selectedReferral.status === 'Patient Did Not Arrive';
+                          const kept = (selectedReferral.statusUpdates || []).some((u) => u.status === 'Kept at Referring Hospital');
+                          return (
+                            <div className="space-y-2">
+                              {closed && !kept && (
+                                <>
+                                  <p className="text-sm text-slate-700">
+                                    {selectedReferral.status === 'Rejected'
+                                      ? `${selectedReferral.toInstitutionName} declined this referral.`
+                                      : `${selectedReferral.toInstitutionName} reports the baby did not arrive.`}{' '}
+                                    The baby is still recorded as referred.
+                                  </p>
+                                  <button
+                                    onClick={() => handleKeepPatient(selectedReferral)}
+                                    className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-semibold shadow-sm transition-all flex items-center justify-center gap-2"
+                                  >
+                                    <Baby className="w-5 h-5" />
+                                    Keep baby here
+                                  </button>
+                                </>
+                              )}
+                              {onOpenPatient && (
+                                <button
+                                  onClick={() => onOpenPatient(selectedReferral.patientId)}
+                                  className="w-full py-2.5 bg-white border border-sky-200 text-sky-700 hover:bg-sky-50 rounded-xl font-semibold transition-all flex items-center justify-center gap-2"
+                                >
+                                  <Eye className="w-4 h-4" />
+                                  Open our patient record
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {selectedReferral.fromInstitutionId === institutionId && (
                           <div className="mt-4 pt-4 border-t border-sky-200">
@@ -1367,10 +1448,7 @@ const ReferralManagementPage: React.FC<ReferralManagementPageProps> = ({
             setShowAdmissionForm(false);
             setSelectedReferral(null);
           }}
-          onSuccess={() => {
-            setShowAdmissionForm(false);
-            setSelectedReferral(null);
-          }}
+          onSuccess={(patientId) => { void handleAdmitted(patientId, selectedReferral.patientName); }}
         />
       )}
 

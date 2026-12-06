@@ -626,6 +626,32 @@ export interface ReferralDetails {
   investigationsPerformed?: string; // Lab reports, imaging, etc.
   recommendedTreatment?: string; // Suggested treatment at receiving hospital
   clinicalSummary?: string; // Brief clinical summary
+  /** Copied from the referring hospital's record when the referral is sent, so the receiving hospital can admit the baby with complete details. */
+  patientSnapshot?: ReferralPatientSnapshot;
+}
+
+/** Details the receiving hospital needs to admit a referred baby. */
+export interface ReferralPatientSnapshot {
+  dateOfBirth?: string;
+  birthWeight?: number;
+  weightOnAdmission?: number;
+  currentWeight?: number;
+  gestationalAgeWeeks?: number;
+  gestationalAgeDays?: number;
+  modeOfDelivery?: string;
+  motherName?: string;
+  fatherName?: string;
+  contactNo1?: string;
+  contactRelation1?: string;
+  address?: string;
+  village?: string;
+  district?: string;
+  state?: string;
+  pinCode?: string;
+  mctsNo?: string;
+  category?: string;
+  /** Active medication orders when the baby was referred, e.g. "Ampicillin 50 mg/kg IV q12h". */
+  activeMedications?: string[];
 }
 
 export interface ReferralStatusUpdate {

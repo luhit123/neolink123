@@ -4,6 +4,7 @@ import { db } from '../firebaseConfig';
 import { Patient, Institution, Unit, UserRole, ReferralDetails, VitalSigns, ProgressNote, Medication } from '../types';
 import { generateReferralLetter } from '../utils/openaiService';
 import { createReferral } from '../services/referralService';
+import { alertDialog } from '../utils/confirmDialog';
 
 // Helper function to format clinical notes for display
 const formatClinicalNotes = (notes: ProgressNote[]): string => {
@@ -297,9 +298,10 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
       setShowLetterPreview(true);
     } catch (error) {
       console.error('Error generating referral summary:', error);
-      alert(
-        `Failed to generate referral summary: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
+      void alertDialog({
+        title: 'The referral letter could not be written',
+        message: `${error instanceof Error ? error.message : 'Unknown error'}. You can still send the referral without it.`,
+      });
     } finally {
       setGeneratingLetter(false);
     }
@@ -342,7 +344,10 @@ const ReferralForm: React.FC<ReferralFormProps> = ({
       setShowSuccessModal(true);
     } catch (error) {
       console.error('Error creating referral:', error);
-      alert('Unable to send the referral. Verify the selected institution and patient details, then try again.');
+      void alertDialog({
+        title: 'The referral was not sent',
+        message: error instanceof Error ? error.message : 'Check the hospital and patient details, then try again.',
+      });
       setLoading(false);
     }
   };

@@ -1,6 +1,7 @@
 import React from 'react';
 import { VitalSigns, ReferralDetails } from '../types';
 import jsPDF from 'jspdf';
+import { alertDialog } from '../utils/confirmDialog';
 
 interface ReferralTicketProps {
     data: {
@@ -178,7 +179,7 @@ const ReferralTicket: React.FC<ReferralTicketProps> = ({ data }) => {
             pdf.setFontSize(10);
             pdf.setTextColor(60, 60, 60);
             pdf.setFont('helvetica', 'normal');
-            pdf.text(`${from.unit || 'Unit Not Specified'} | Dr. ${from.referredBy}`, margin + 5, y + 25);
+            pdf.text(`${from.unit || 'Unit Not Specified'} | ${/^dr\.?\s/i.test(from.referredBy || '') ? from.referredBy : `Dr. ${from.referredBy}`}`, margin + 5, y + 25);
 
             // Arrow
             pdf.setFontSize(22);
@@ -365,7 +366,7 @@ const ReferralTicket: React.FC<ReferralTicketProps> = ({ data }) => {
             }
         } catch (error) {
             console.error('Error generating PDF:', error);
-            alert('Failed to generate PDF. Please try again.');
+            void alertDialog('The referral sheet could not be made. Please try again.');
             const button = document.querySelector('.download-pdf-btn') as HTMLButtonElement;
             if (button) {
                 button.disabled = false;
@@ -410,7 +411,7 @@ const ReferralTicket: React.FC<ReferralTicketProps> = ({ data }) => {
                         <p className="font-bold text-lg text-slate-800">{from.institutionName}</p>
                         <p className="text-sm text-slate-600">{from.unit || 'Unit Not Specified'}</p>
                         <div className="mt-2 text-sm">
-                            <p className="font-semibold text-slate-700">Ref. By: Dr. {from.referredBy}</p>
+                            <p className="font-semibold text-slate-700">Ref. By: {/^dr\.?\s/i.test(from.referredBy || '') ? from.referredBy : `Dr. ${from.referredBy}`}</p>
                             <p className="text-slate-500 text-xs">{from.referredByRole}</p>
                         </div>
                     </div>

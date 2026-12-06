@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { confirmDialog } from '../utils/confirmDialog';
+import { alertDialog, confirmDialog } from '../utils/confirmDialog';
 import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { motion } from 'framer-motion';
 import { db } from '../firebaseConfig';
@@ -22,7 +22,7 @@ import DeathsAnalysis from './DeathsAnalysis';
 import DeathAnalyticsPage from './DeathAnalyticsPage';
 
 import PatientDetailsPage from './PatientDetailsPage';
-import ReferralInbox from './ReferralInbox';
+import { useReferralOutcomeSync } from '../hooks/useReferralOutcomeSync';
 
 // Native Android Components
 import BottomSheet from './material/BottomSheet';
@@ -90,7 +90,7 @@ const convertPatientDates = (data: any): any => {
 };
 
 /** Commands the app shell (sidebar / bottom bar) sends to the dashboard. */
-export type DashboardShellCommand = { type: 'reset' | 'add' | 'handoff' | 'mortality'; nonce: number };
+export type DashboardShellCommand = { type: 'reset' | 'add' | 'handoff' | 'mortality' | 'open-patient'; nonce: number; patientId?: string };
 
 export const UNIT_SHORT: Record<string, string> = {
   [Unit.NICU]: 'NICU',
@@ -270,7 +270,6 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const [showSmartHandoff, setShowSmartHandoff] = useState(false);
 
-  const [showReferralInbox, setShowReferralInbox] = useState(false);
   const [showAdvancedAnalytics, setShowAdvancedAnalytics] = useState(true); // Enable by default for world-class UX
   const [unreadReferrals, setUnreadReferrals] = useState(0);
   const [referralSoundEnabled, setReferralSoundEnabled] = useState(() =>
@@ -460,6 +459,9 @@ const Dashboard: React.FC<DashboardProps> = ({
     if (shellCommand.type === 'add') setShowAddPatientChoice(true);
     if (shellCommand.type === 'handoff') setShowSmartHandoff(true);
     if (shellCommand.type === 'mortality') setShowDeathsAnalysis(true);
+    if (shellCommand.type === 'open-patient' && shellCommand.patientId) {
+      setPendingOpenPatient({ id: shellCommand.patientId, since: Date.now() });
+    }
     onShellCommandHandled?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shellCommand?.nonce]);
@@ -1121,6 +1123,31 @@ const Dashboard: React.FC<DashboardProps> = ({
     window.history.pushState({ patientView: true }, '');
   };
 
+  // A patient opened from elsewhere (e.g. just admitted from a referral). The
+  // live list may not hold the new record yet, so wait for it briefly.
+  const [pendingOpenPatient, setPendingOpenPatient] = useState<{ id: string; since: number } | null>(null);
+  useEffect(() => {
+    if (!pendingOpenPatient) return;
+    const patient = patients.find((p) => p.id === pendingOpenPatient.id);
+    if (patient) {
+      setPendingOpenPatient(null);
+      if (enabledFacilities.includes(patient.unit)) setSelectedUnit(patient.unit);
+      if (patient.unit === Unit.NICU || patient.unit === Unit.SNCU) {
+        setNicuView(matchesAdmissionTypeFilter(patient, 'Inborn') ? 'Inborn' : matchesAdmissionTypeFilter(patient, 'Outborn') ? 'Outborn' : 'All');
+      }
+      handleViewDetails(patient);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPendingOpenPatient(null);
+      void alertDialog({ title: 'Patient not found yet', message: 'The record was saved. Find the baby on the ward list (Outborn).' });
+    }, Math.max(0, 10_000 - (Date.now() - pendingOpenPatient.since)));
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingOpenPatient, patients]);
+
+  useReferralOutcomeSync(patients, { userEmail, userName: displayName || userEmail, userRole });
+
   const handleStepDownDischarge = async (patient: Patient) => {
     if (!(await confirmDialog({ title: `Discharge ${patient.name} from step down?`, message: 'This will be their final discharge from the hospital.', confirmLabel: 'Discharge' }))) {
       return;
@@ -1675,16 +1702,6 @@ const Dashboard: React.FC<DashboardProps> = ({
           />
         )}
 
-        {showReferralInbox && institutionId && institutionName && userEmail && (
-          <ReferralInbox
-            institutionId={institutionId}
-            institutionName={institutionName}
-            userEmail={userEmail}
-            userRole={userRole}
-            userName={userEmail.split('@')[0] || 'User'}
-            onBack={() => setShowReferralInbox(false)}
-          />
-        )}
       </div>
 
       {addPatientModals}

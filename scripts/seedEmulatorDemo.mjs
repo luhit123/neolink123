@@ -405,10 +405,114 @@ function makeHistoryStay(i, startMs, spanMs) {
   return patient;
 }
 
+const COLLEGE_ID = 'demo-medical-college';
+const COLLEGE_NAME = 'Demo Medical College';
+
+/**
+ * Two hospitals referring babies to each other, one referral at each step:
+ * waiting for a reply, declined (the baby is still marked referred), admitted
+ * at the medical college (discharge it there to see the referral close), and
+ * one coming the other way.
+ */
+async function seedReferrals(doctorUid, collegeUid) {
+  const h = (hoursAgo) => new Date(Date.now() - hoursAgo * 3600_000).toISOString();
+  const baby = (id, inst, instName, name, mother, extra = {}) => ({
+    id, ntid: `REF${id.replace(/\D/g, '')}`, name, age: 3, ageUnit: 'days', gender: 'Female',
+    admissionDate: h(70), admissionDateTime: h(70), admissionYearMonth: h(70).slice(0, 7),
+    dateOfBirth: h(74), birthWeight: 1.62, weightOnAdmission: 1.6, gestationalAgeWeeks: 33, gestationalAgeDays: 2,
+    gestationalAgeCategory: 'Moderate to Late Preterm', modeOfDelivery: 'Normal Vaginal Delivery',
+    diagnosis: 'Respiratory distress syndrome', progressNotes: [], outcome: 'In Progress',
+    unit: NICU, currentUnit: NICU, institutionId: inst, institutionName: instName,
+    admissionType: 'Inborn', motherName: mother, contactNo1: '9864000000', contactRelation1: 'Mother',
+    district: 'Kamrup', state: 'Assam', doctorInCharge: 'Dr. A. Sharma',
+    medications: [
+      { name: 'Caffeine citrate', dose: '5 mg/kg', route: 'PO', frequency: 'q24h', startDate: h(60), isActive: true, addedBy: 'Dr. A. Sharma', addedAt: h(60) },
+      { name: 'Ampicillin', dose: '50 mg/kg', route: 'IV', frequency: 'q12h', startDate: h(60), isActive: true, addedBy: 'Dr. A. Sharma', addedAt: h(60) },
+    ],
+    createdAt: h(70), createdBy: 'doctor@neolink.test',
+    ...extra,
+  });
+  const snapshotOf = (p) => ({
+    dateOfBirth: p.dateOfBirth, birthWeight: p.birthWeight, weightOnAdmission: p.weightOnAdmission,
+    gestationalAgeWeeks: p.gestationalAgeWeeks, gestationalAgeDays: p.gestationalAgeDays, modeOfDelivery: p.modeOfDelivery,
+    motherName: p.motherName, contactNo1: p.contactNo1, contactRelation1: p.contactRelation1, district: p.district, state: p.state,
+    activeMedications: p.medications.map((m) => `${m.name} ${m.dose} ${m.route} ${m.frequency}`),
+  });
+  const update = (status, hoursAgo, by, uid, notes, condition) => ({
+    timestamp: h(hoursAgo), updatedBy: by, updatedByEmail: by === 'Dr. A. Sharma' ? 'doctor@neolink.test' : 'college@neolink.test',
+    updatedByRole: by === 'Dr. A. Sharma' ? 'Doctor' : 'Admin', updatedByUid: uid, status,
+    ...(notes ? { notes } : {}), ...(condition ? { condition } : {}),
+  });
+  const referral = (p, from, to, status, updates, hoursAgo, extra = {}) => ({
+    patientId: p.id, patientName: p.name, patientAge: p.age, patientAgeUnit: p.ageUnit, patientGender: p.gender,
+    patientAdmissionDate: p.admissionDate,
+    fromInstitutionId: from.id, fromInstitutionName: from.name, fromUnit: NICU,
+    referredBy: from.by, referredByEmail: from.email, referredByRole: from.role, referredByUid: from.uid,
+    referralDate: h(hoursAgo), toInstitutionId: to.id, toInstitutionName: to.name, toUnit: NICU,
+    referralDetails: {
+      reasonForReferral: 'Needs mechanical ventilation; no ventilator bed free',
+      diagnosisAtReferral: p.diagnosis,
+      conditionAtReferral: 'On CPAP 7 cmH2O, FiO2 60%, Silverman score 6, SpO2 89%',
+      treatmentsProvided: ['CPAP', 'Caffeine citrate', 'Ampicillin'],
+      vitalSignsAtReferral: { temperature: '36.7', hr: '168', rr: '72', spo2: '89' },
+      patientSnapshot: snapshotOf(p),
+    },
+    status, statusUpdates: updates, createdAt: h(hoursAgo), lastUpdatedAt: updates.at(-1).timestamp,
+    lastUpdatedByUid: updates.at(-1).updatedByUid, createdByUid: from.uid, isRead: status !== 'Pending', priority: 'High',
+    ...extra,
+  });
+  const district = { id: INST_ID, name: INST_NAME, by: 'Dr. A. Sharma', email: 'doctor@neolink.test', role: 'Doctor', uid: doctorUid };
+  const college = { id: COLLEGE_ID, name: COLLEGE_NAME, by: 'Dr. College Admin', email: 'college@neolink.test', role: 'Admin', uid: collegeUid };
+  const referredOut = (hoursAgo) => ({ outcome: 'Referred', referredTo: COLLEGE_NAME, releaseDate: h(hoursAgo), referralReason: 'Needs mechanical ventilation; no ventilator bed free' });
+
+  const waiting = baby('ref-src-1', INST_ID, INST_NAME, 'Baby of Bina Kalita', 'Bina Kalita', referredOut(1));
+  const declined = baby('ref-src-2', INST_ID, INST_NAME, 'Baby of Gita Bora', 'Gita Bora', referredOut(20));
+  const admittedSource = baby('ref-src-3', INST_ID, INST_NAME, 'Baby of Lata Deka', 'Lata Deka', referredOut(40));
+  const admittedThere = baby('college-p1', COLLEGE_ID, COLLEGE_NAME, 'Baby of Lata Deka', 'Lata Deka', {
+    admissionType: 'Outborn (Health Facility Referred)', referringHospital: INST_NAME, admissionDate: h(37), admissionDateTime: h(37),
+    medications: [], doctorInCharge: 'Dr. College Admin', createdBy: 'college@neolink.test',
+    metadata: { referralId: 'ref-demo-3', referringPatientId: 'ref-src-3', referredFromInstitutionId: INST_ID, referredFromInstitutionName: INST_NAME },
+  });
+  const collegeBaby = baby('college-p2', COLLEGE_ID, COLLEGE_NAME, 'Baby of Moni Saikia', 'Moni Saikia', {
+    ...referredOut(2), referredTo: INST_NAME, doctorInCharge: 'Dr. College Admin', createdBy: 'college@neolink.test',
+    diagnosis: 'Preterm 34 wk, stable, for step-down care near home',
+  });
+
+  const docs = [
+    [`patients/${waiting.id}`, waiting],
+    [`patients/${declined.id}`, declined],
+    [`patients/${admittedSource.id}`, admittedSource],
+    [`patients/${admittedThere.id}`, admittedThere],
+    [`patients/${collegeBaby.id}`, collegeBaby],
+    ['referrals/ref-demo-1', referral(waiting, district, college, 'Pending', [update('Referral Created', 1, district.by, doctorUid, 'Patient referral initiated.')], 1)],
+    ['referrals/ref-demo-2', referral(declined, district, college, 'Rejected', [
+      update('Referral Created', 20, district.by, doctorUid, 'Patient referral initiated.'),
+      update('Rejected', 19, college.by, collegeUid, 'No ventilator bed free today. Please try GMCH.'),
+    ], 20, { responseNotes: 'No ventilator bed free today. Please try GMCH.' })],
+    ['referrals/ref-demo-3', referral(admittedSource, district, college, 'Patient Admitted', [
+      update('Referral Created', 40, district.by, doctorUid, 'Patient referral initiated.'),
+      update('Accepted', 39, college.by, collegeUid, 'Bed ready.'),
+      update('Patient Admitted', 37, college.by, collegeUid, 'Patient arrived and was admitted at the receiving institution.', 'Arrived on CPAP, SpO2 90%'),
+    ], 40, { receivingInstitutionPatientId: 'college-p1', acceptedBy: college.by, acceptedByEmail: college.email, acceptedAt: h(39) })],
+    ['referrals/ref-demo-4', referral(collegeBaby, college, district, 'Pending', [update('Referral Created', 2, college.by, collegeUid, 'Patient referral initiated.')], 2, {
+      referralDetails: { ...referral(collegeBaby, college, district, 'Pending', [update('x', 2, '', '', '')], 2).referralDetails,
+        reasonForReferral: 'Stable preterm for step-down care near home', conditionAtReferral: 'Stable in room air, on full feeds' },
+    })],
+  ];
+  // Babies admitted from these referrals on an earlier run are removed, so the
+  // referrals can be tried again from the start.
+  const earlier = await db.collection('patients').where('metadata.referralId', 'in', ['ref-demo-1', 'ref-demo-2', 'ref-demo-4']).get();
+  const batch = db.batch();
+  for (const d of earlier.docs) batch.delete(d.ref);
+  for (const [path, data] of docs) batch.set(db.doc(path), JSON.parse(JSON.stringify(data)));
+  await batch.commit();
+}
+
 async function main() {
   const superUid = await ensureUser('superadmin@neolink.test', 'Demo SuperAdmin');
   const adminUid = await ensureUser('admin@neolink.test', 'Dr. Demo Admin');
   const doctorUid = await ensureUser('doctor@neolink.test', 'Dr. A. Sharma');
+  const collegeUid = await ensureUser('college@neolink.test', 'Dr. College Admin');
 
   await db.doc('superAdmins/superadmin@neolink.test').set({
     email: 'superadmin@neolink.test', displayName: 'Demo SuperAdmin', enabled: true, firebaseUid: superUid,
@@ -430,6 +534,23 @@ async function main() {
     state: 'Assam',
     institutionType: 'District Hospital',
     doctors: doctors,
+  });
+
+  await db.doc(`institutions/${COLLEGE_ID}`).set({
+    id: COLLEGE_ID,
+    name: COLLEGE_NAME,
+    adminEmail: 'college@neolink.test',
+    adminName: 'Dr. College Admin',
+    firebaseUid: collegeUid,
+    createdAt: new Date().toISOString(),
+    createdBy: 'superadmin@neolink.test',
+    isActive: true,
+    facilities: [NICU, PICU],
+    bedCapacity: { NICU: 40, PICU: 20 },
+    district: 'Kamrup Metro',
+    state: 'Assam',
+    institutionType: 'Medical College',
+    doctors: ['Dr. College Admin'],
   });
 
   await db.doc('approved_users/doctor-demo').set({
@@ -466,8 +587,9 @@ async function main() {
   // The app creates this document on first read if it is missing, but the rules
   // only let SuperAdmins write it, so a missing document makes every signed-in
   // client retry the write in a loop. Production has it; seed it here too.
+  await seedReferrals(doctorUid, collegeUid);
   await db.doc('globalConfig/clinicalNoteAI').set({ provider: 'gpt4o', updatedAt: new Date().toISOString(), updatedBy: 'system' });
-  console.log(`Seeded emulator: 3 logins, 1 hospital, 32 recent + ${HISTORY} historical synthetic patients.`);
+  console.log(`Seeded emulator: 4 logins, 2 hospitals, 32 recent + ${HISTORY} historical synthetic patients, 4 referrals.`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -52,12 +52,35 @@ The supported referral path is:
    patient `Referred` in one Firestore transaction. The transaction rechecks
    the patient tenant and destination institution, preventing stale-screen and
    duplicate-routing races.
-4. The receiving institution sees the referral in
-   `ReferralManagementPage`/`ReferralInbox` and may mark it read, accept it,
-   or reject it with a reason.
-5. The receiving team can progress an accepted referral to `Patient Admitted`,
-   then to `Patient Discharged` or `Patient Deceased`.
-6. Every mutation appends a bounded, actor-stamped status history entry.
+4. The referral carries a `referralDetails.patientSnapshot` (birth date,
+   birth weight, gestation, family contact, address, drugs running at
+   referral), because the receiving hospital cannot read the source record.
+   A baby with a referral in progress (Pending, Accepted, Patient Admitted)
+   cannot be referred again; after a decline or a no-show it can.
+5. The receiving institution sees the referral in `ReferralManagementPage`
+   and may accept it, decline it with a reason, mark that the baby did not
+   arrive, or admit the baby.
+6. Admitting (`ReferralAdmissionForm` → `services/referralAdmission.ts` →
+   `admitReferral`) creates a new patient at the receiving hospital: outcome
+   In Progress, admission type Outborn (Health Facility Referred), the
+   snapshot's birth details and contact, weight on arrival, and
+   `metadata.referralId`. The referral becomes `Patient Admitted` and is
+   linked by `receivingInstitutionPatientId`. Drugs running at referral are
+   shown but not added to the chart; the receiving doctor prescribes.
+7. The receiving hospital discharges, records a death, or refers on in the
+   patient record as usual. `hooks/useReferralOutcomeSync.ts` (Dashboard,
+   doctors and admins) then moves the referral to `Patient Discharged` or
+   `Patient Deceased`, so the referring hospital can follow the baby. Only
+   outcomes from the last 60 days are checked.
+8. After a decline or a no-show, the referring hospital can choose "Keep baby
+   here" (`keepPatientAfterClosedReferral`): the baby goes back to In Progress
+   and the referral history records "Kept at Referring Hospital".
+9. Both patient records show `components/referrals/ReferralTrailCard.tsx`:
+   where the baby came from, and each referral sent with its timeline.
+10. Every mutation appends a bounded, actor-stamped status history entry.
+
+The emulator seed has two hospitals (`college@neolink.test` is the second)
+and one referral at each step; re-running the seed resets them.
 
 The allowed lifecycle is:
 

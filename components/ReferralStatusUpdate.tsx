@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Referral, UserRole, VitalSigns } from '../types';
 import { updateReferralStatus } from '../services/referralService';
+import { alertDialog } from '../utils/confirmDialog';
 
 interface ReferralStatusUpdateProps {
   referral: Referral;
@@ -21,7 +22,7 @@ const ReferralStatusUpdate: React.FC<ReferralStatusUpdateProps> = ({
 }) => {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string>(
-    referral.status === 'Accepted' ? 'Patient Admitted' : referral.status
+    referral.status === 'Accepted' ? 'Patient Admitted' : ''
   );
   const [condition, setCondition] = useState('');
   const [notes, setNotes] = useState('');
@@ -36,11 +37,10 @@ const ReferralStatusUpdate: React.FC<ReferralStatusUpdateProps> = ({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const statusOptions = [
-    'Patient Admitted',
-    'Patient Discharged',
-    'Patient Deceased'
-  ];
+  // Only the next steps the referral can take (the current status is not a choice).
+  const statusOptions = referral.status === 'Patient Admitted'
+    ? ['Patient Discharged', 'Patient Deceased']
+    : ['Patient Admitted'];
 
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
@@ -68,11 +68,10 @@ const ReferralStatusUpdate: React.FC<ReferralStatusUpdateProps> = ({
         { userEmail, userName, userRole },
       );
 
-      alert('Status updated successfully! The referring hospital has been notified.');
       onSuccess();
     } catch (error) {
       console.error('Error updating status:', error);
-      alert('Unable to update the referral status. It may have changed already; refresh and try again.');
+      void alertDialog({ title: 'The status could not be updated', message: error instanceof Error ? error.message : 'It may have changed already; refresh and try again.' });
     } finally {
       setLoading(false);
     }

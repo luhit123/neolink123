@@ -716,8 +716,12 @@ function App() {
           institutionName={userProfile.institutionName || ''}
           userEmail={user.email || ''}
           userRole={userProfile.role}
-          userName={userProfile.displayName || ''}
+          userName={userProfile.displayName || userProfile.email || ''}
           onBack={() => goToShellPage('home')}
+          onOpenPatient={(patientId) => {
+            goToShellPage('home');
+            setShellCommand({ type: 'open-patient', patientId, nonce: Date.now() });
+          }}
         />
       </Suspense>
     );

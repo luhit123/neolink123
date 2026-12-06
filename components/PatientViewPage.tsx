@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import ReferralTrailCard from './referrals/ReferralTrailCard';
 import { Medication, Patient, ProgressNote, Unit, MaternalRiskFactor } from '../types';
 import { generatePatientSummary } from '../services/openaiService';
 import ClinicalNotesNavigator from './ClinicalNotesNavigator';
@@ -581,21 +582,8 @@ const PatientViewPage: React.FC<PatientViewPageProps> = ({
               </div>
             )}
 
-            {/* Referral Info */}
-            {localPatient.outcome === 'Referred' && (localPatient.referredTo || localPatient.referralReason) && (
-              <div className="bg-amber-50 rounded-xl p-3 shadow-sm border border-amber-200">
-                <SectionTitle icon="M17 8l4 4m0 0l-4 4m4-4H3" title="Referral Details" color="amber" />
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 mt-2">
-                  <DataItem label="Referred To" value={localPatient.referredTo} />
-                </div>
-                {localPatient.referralReason && (
-                  <div className="mt-2 pt-2 border-t border-amber-200">
-                    <span className="text-[10px] text-amber-600 font-medium uppercase">Reason</span>
-                    <p className="text-xs text-slate-700 mt-0.5">{localPatient.referralReason}</p>
-                  </div>
-                )}
-              </div>
-            )}
+            {/* Referrals: where the baby came from and went */}
+            <ReferralTrailCard patient={localPatient} />
 
             {/* Edit History */}
             {(localPatient.editHistory && localPatient.editHistory.length > 0) && (

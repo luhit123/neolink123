@@ -1,16 +1,22 @@
 import {
   collection,
+  deleteField,
   doc,
+  getDocs,
+  query,
   runTransaction,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { auth, db } from '../firebaseConfig';
 import { generateNTID } from '../utils/ntidGenerator';
+import { getCanonicalOutcome } from '../utils/analytics';
 import {
   Institution,
   Patient,
   Referral,
   ReferralDetails,
+  ReferralPatientSnapshot,
   ReferralStatusUpdate,
   Unit,
   UserRole,
@@ -124,6 +130,68 @@ const assertStatusTransition = (current: ReferralStatus, next: ReferralStatus) =
   }
 };
 
+/** A referral still in progress: the baby may not be referred again until it is closed. */
+export const OPEN_REFERRAL_STATUSES: ReferralStatus[] = ['Pending', 'Accepted', 'Patient Admitted'];
+
+/** Referrals this hospital sent for a patient, newest first. */
+export const referralsForPatient = async (patientId: string, institutionId: string): Promise<Referral[]> => {
+  const snapshot = await getDocs(query(
+    collection(db, 'referrals'),
+    where('fromInstitutionId', '==', institutionId),
+    where('patientId', '==', patientId),
+  ));
+  return snapshot.docs
+    .map((d) => ({ id: d.id, ...d.data() } as Referral))
+    .sort((a, b) => String(b.referralDate).localeCompare(String(a.referralDate)));
+};
+
+const toIsoDate = (value: unknown): string | undefined => {
+  if (!value) return undefined;
+  const maybe = value as { toDate?: () => Date };
+  const date = typeof maybe.toDate === 'function' ? maybe.toDate() : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+};
+const toNumber = (value: unknown): number | undefined => {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+};
+const toText = (value: unknown, max = 200): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
+
+/**
+ * What the receiving hospital needs to admit the baby: birth details, family
+ * contact and the drugs running at referral. Read from the patient record when
+ * the referral is sent (the receiving hospital cannot read that record).
+ */
+export const buildPatientSnapshot = (patient: Record<string, any>): ReferralPatientSnapshot => {
+  const medications = (Array.isArray(patient.medications) ? patient.medications : [])
+    .filter((m: any) => m && m.name && m.isActive !== false && !m.stopDate)
+    .slice(0, 40)
+    .map((m: any) => [m.name, m.dose, m.route, m.frequency].filter(Boolean).join(' ').slice(0, 160));
+  const snapshot: ReferralPatientSnapshot = {
+    dateOfBirth: toIsoDate(patient.dateOfBirth),
+    birthWeight: toNumber(patient.birthWeight),
+    weightOnAdmission: toNumber(patient.weightOnAdmission),
+    currentWeight: toNumber(patient.currentWeight),
+    gestationalAgeWeeks: toNumber(patient.gestationalAgeWeeks),
+    gestationalAgeDays: toNumber(patient.gestationalAgeDays),
+    modeOfDelivery: toText(patient.modeOfDelivery, 60),
+    motherName: toText(patient.motherName),
+    fatherName: toText(patient.fatherName),
+    contactNo1: toText(patient.contactNo1, 30),
+    contactRelation1: toText(patient.contactRelation1, 60),
+    address: toText(patient.address, 500),
+    village: toText(patient.village),
+    district: toText(patient.district),
+    state: toText(patient.state),
+    pinCode: toText(patient.pinCode, 12),
+    mctsNo: toText(patient.mctsNo, 60),
+    category: toText(patient.category, 30),
+    activeMedications: medications.length ? medications : undefined,
+  };
+  return Object.fromEntries(Object.entries(snapshot).filter(([, v]) => v !== undefined)) as ReferralPatientSnapshot;
+};
+
 /**
  * Create the referral and mark the source patient as referred atomically.
  * The transaction re-reads the patient and destination institution so a stale
@@ -139,6 +207,14 @@ export const createReferral = async (input: CreateReferralInput): Promise<string
   }
   if (input.receivingInstitution.id.startsWith('custom_')) {
     throw new Error('Only verified institutions in the referral network can receive referrals.');
+  }
+
+  // A baby whose earlier referral was declined, or who did not arrive, may be
+  // referred again; one with a referral still in progress may not.
+  const open = (await referralsForPatient(input.patient.id, input.currentInstitutionId))
+    .find((r) => OPEN_REFERRAL_STATUSES.includes(r.status));
+  if (open) {
+    throw new Error(`This baby already has a referral in progress to ${open.toInstitutionName} (${open.status.toLowerCase()}).`);
   }
 
   const patientRef = doc(db, 'patients', input.patient.id);
@@ -162,8 +238,8 @@ export const createReferral = async (input: CreateReferralInput): Promise<string
     }
 
     const outcome = String(patientData.outcome || input.patient.outcome || '').toLowerCase();
-    if (['discharged', 'deceased', 'referred'].includes(outcome)) {
-      throw new Error('A discharged, deceased, or already referred patient cannot be referred again.');
+    if (['discharged', 'deceased'].includes(outcome)) {
+      throw new Error('A discharged or deceased patient cannot be referred.');
     }
 
     const destination = destinationSnapshot.data();
@@ -188,6 +264,7 @@ export const createReferral = async (input: CreateReferralInput): Promise<string
       referralDetails: {
         ...input.referralDetails,
         vitalSignsAtReferral: input.vitalSigns,
+        patientSnapshot: buildPatientSnapshot(patientData),
       },
       ...(input.referralLetter ? { referralLetter: boundedText(input.referralLetter, 'Referral letter') } : {}),
       status: 'Pending' as const,
@@ -453,5 +530,97 @@ export const updateReferralDate = async (
       lastUpdatedByUid: actor.uid,
       statusUpdates: appendStatusUpdate(referral.statusUpdates, update),
     });
+  });
+};
+
+/**
+ * The receiving hospital declined the referral, or the baby did not arrive, and
+ * the baby is still with the referring hospital: put the baby back on its
+ * active list and record that on the referral.
+ */
+export const keepPatientAfterClosedReferral = async (
+  referralId: string,
+  input: Pick<CreateReferralInput, 'userEmail' | 'userName' | 'userRole'>,
+) => {
+  const actor = requireActor(input);
+  const referralRef = doc(db, 'referrals', referralId);
+
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(referralRef);
+    if (!snapshot.exists()) throw new Error('Referral not found.');
+    const referral = { id: snapshot.id, ...snapshot.data() } as Referral;
+    if (referral.status !== 'Rejected' && referral.status !== 'Patient Did Not Arrive') {
+      throw new Error('Only a declined referral, or one where the baby did not arrive, can be closed this way.');
+    }
+    const patientRef = doc(db, 'patients', referral.patientId);
+    const patientSnapshot = await transaction.get(patientRef);
+    if (!patientSnapshot.exists()) throw new Error('The patient record could not be found.');
+    if (String(patientSnapshot.data().outcome || '').toLowerCase() !== 'referred') {
+      throw new Error('This baby is no longer recorded as referred.');
+    }
+    const now = new Date().toISOString();
+    const update = createStatusUpdate(actor, 'Kept at Referring Hospital', `Care continues at ${referral.fromInstitutionName}.`);
+    transaction.update(patientRef, {
+      outcome: 'In Progress',
+      referredTo: deleteField(),
+      referralReason: deleteField(),
+      releaseDate: deleteField(),
+      lastUpdatedBy: actor.role,
+      lastUpdatedByEmail: actor.email,
+      lastEditedAt: now,
+      'metadata.lastUpdatedBy': actor.email,
+      'metadata.lastUpdatedAt': now,
+    });
+    transaction.update(referralRef, {
+      lastUpdatedAt: now,
+      lastUpdatedByUid: actor.uid,
+      statusUpdates: appendStatusUpdate(referral.statusUpdates, update),
+    });
+  });
+};
+
+/** The referral status that matches what happened to the baby at the receiving hospital. */
+export const referralStatusForOutcome = (patient: Partial<Patient>): { status: ReferralStatus; condition: string; note: string } | null => {
+  const outcome = getCanonicalOutcome(patient);
+  if (outcome === 'Deceased') return { status: 'Patient Deceased', condition: 'Deceased', note: 'Died at the receiving hospital.' };
+  if (outcome === 'Discharged') return { status: 'Patient Discharged', condition: 'Discharged', note: 'Discharged from the receiving hospital.' };
+  if (outcome === 'Referred') {
+    return { status: 'Patient Discharged', condition: 'Referred on', note: `Referred on to ${patient.referredTo || 'another hospital'}.` };
+  }
+  return null;
+};
+
+/**
+ * Closes the loop with the referring hospital: when a baby admitted from a
+ * referral is discharged, dies or is referred on, the referral says so.
+ * Safe to call repeatedly; returns true when it changed the referral.
+ */
+export const syncReferralFromPatient = async (
+  patient: Patient,
+  input: Pick<CreateReferralInput, 'userEmail' | 'userName' | 'userRole'>,
+): Promise<boolean> => {
+  const referralId = typeof patient.metadata?.referralId === 'string' ? patient.metadata.referralId : '';
+  const next = referralStatusForOutcome(patient);
+  if (!referralId || !next) return false;
+  const actor = requireActor(input);
+  const referralRef = doc(db, 'referrals', referralId);
+
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(referralRef);
+    if (!snapshot.exists()) return false;
+    const referral = snapshot.data() as Referral;
+    if (referral.status !== 'Patient Admitted' ||
+        referral.receivingInstitutionPatientId !== patient.id ||
+        referral.toInstitutionId !== patient.institutionId) {
+      return false;
+    }
+    const update = createStatusUpdate(actor, next.status, next.note, next.condition);
+    transaction.update(referralRef, {
+      status: next.status,
+      lastUpdatedAt: update.timestamp,
+      lastUpdatedByUid: actor.uid,
+      statusUpdates: appendStatusUpdate(referral.statusUpdates, update),
+    });
+    return true;
   });
 };

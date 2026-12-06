@@ -17,7 +17,7 @@ This separation follows the safety direction in the WHO guidance on ethics and g
 - `services/operationsIntelligenceService.ts` calculates current occupancy, admissions rhythm, a transparent baseline for the next 24 hours, structured observation signals, data-quality gaps, and selected newborn-care documentation indicators.
 - `services/operationsAiService.ts` sends aggregate metrics only to the authenticated AI proxy. It has a deterministic fallback, a short output contract, and explicit limitations.
 - `components/ClinicalCommandCenter.tsx` is the focused landing view for “what needs attention now?”
-- `components/ReportsWorkspace.tsx` provides safety, quality, capacity, and mortality views without removing the detailed report builder.
+- `components/AnalyticsPage.tsx` (Unit performance) provides the quality scorecard, gaps and mortality views without removing the detailed report builder (see `docs/INSIGHTS_INDICATORS.md`).
 - `services/deathReviewService.ts` distinguishes a legal certificate from a completed mortality review.
 - `DeathCertificateModal` now captures a review status, action owner, due date, modifiable factors, and a verified improvement action.
 

@@ -1,11 +1,26 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import DateRangeFields from './common/DateRangeFields';
+/**
+ * Mortality review: a review board for the unit's death review meeting.
+ * It shows how many babies died, why and when, which avoidable factors were
+ * present, and which deaths still need their paperwork (MoHFW Child Death
+ * Review asks for a facility review of every newborn death within 48 hours).
+ * The Reports tab keeps the printable mortality reports.
+ */
+import React, { useMemo, useState } from 'react';
+import { Activity, AlertTriangle, Clock, FileCheck2, FileWarning, HeartPulse, ListChecks } from 'lucide-react';
 import { Patient, Unit, UserRole } from '../types';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, Calendar, Filter, BarChart3, TrendingDown, FileText, Download, PieChart, Activity, ArrowUpRight, Settings2 } from 'lucide-react';
-import DeathDiagnosisAnalytics from './DeathDiagnosisAnalytics';
+import {
+  Badge, Card, EmptyState, PageContainer, PageHeader, SectionLabel, SegmentedControl, Select, StatTile, Tabs, Button, cn,
+} from './ui';
+import DateRangeFields from './common/DateRangeFields';
 import MortalityReportsSection from './MortalityReportsSection';
-import { calculatePercentage, getCanonicalAdmissionType, getCanonicalOutcome, getPatientDeathDate, toAnalyticsPatients } from '../utils/analytics';
+import { BarRows, Section } from './insights/kit';
+import {
+  causesOfDeath, deathTiming, fmtPct, matchesOrigin, ORIGIN_LABEL, toStay,
+} from '../services/insights/unitPerformance';
+import type { OriginFilter, Stay } from '../services/insights/unitPerformance';
+import { PERIOD_OPTIONS, periodLabel, periodRange } from '../services/aiAnalysis/period';
+import type { PeriodPreset } from '../services/aiAnalysis/period';
+import { CAUSE_INFO } from '../services/aiAnalysis/insights';
 
 interface DeathAnalyticsPageProps {
   patients: Patient[];
@@ -15,426 +30,258 @@ interface DeathAnalyticsPageProps {
   userRole?: UserRole;
 }
 
-type BirthType = 'all' | 'inborn' | 'outborn';
-type ViewTab = 'analytics' | 'reports';
+type ViewTab = 'review' | 'reports';
 
-const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({
-  patients,
-  institutionName,
-  selectedUnit,
-  onBack,
-  userRole
-}) => {
-  const [deceasedPatients, setDeceasedPatients] = useState<Patient[]>([]);
-  const [selectedTimeRange, setSelectedTimeRange] = useState<'all' | 'month' | 'year' | 'custom'>('month');
-  const [selectedUnitFilter, setSelectedUnitFilter] = useState<Unit | 'all'>(selectedUnit);
-  const [birthTypeFilter, setBirthTypeFilter] = useState<BirthType>('all');
-  const [customStartDate, setCustomStartDate] = useState<string>('');
-  const [customEndDate, setCustomEndDate] = useState<string>('');
-  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  });
-  const [selectedYear, setSelectedYear] = useState<string>('');
-  const [showFilters, setShowFilters] = useState(false);
-  const [activeTab, setActiveTab] = useState<ViewTab>('analytics');
-  const analyticsPatients = useMemo(() => toAnalyticsPatients(patients), [patients]);
+const UNIT_SHORT: Record<string, string> = {
+  [Unit.NICU]: 'NICU', [Unit.SNCU]: 'SNCU', [Unit.PICU]: 'PICU', [Unit.HDU]: 'HDU', [Unit.GENERAL_WARD]: 'Ward',
+};
 
-  useEffect(() => {
-    let filtered = analyticsPatients.filter(p => getCanonicalOutcome(p) === 'Deceased');
+const fmtDate = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtHours = (h: number | null) => {
+  if (h === null) return 'Time not recorded';
+  if (h < 1) return 'Within 1 h of admission';
+  if (h < 48) return `${Math.round(h)} h after admission`;
+  return `Day ${Math.floor(h / 24) + 1} of stay`;
+};
 
-    // Filter by unit
-    if (selectedUnitFilter !== 'all') {
-      filtered = filtered.filter(p => p.unit === selectedUnitFilter);
-    }
+const PAGE_SIZE = 12;
 
-    // Filter by birth type (NICU only)
-    if (birthTypeFilter !== 'all') {
-      if (birthTypeFilter === 'inborn') {
-        filtered = filtered.filter(p => p.unit === Unit.NICU && getCanonicalAdmissionType(p) === 'Inborn');
-      } else if (birthTypeFilter === 'outborn') {
-        filtered = filtered.filter(p => p.unit === Unit.NICU && getCanonicalAdmissionType(p) === 'Outborn');
-      }
-    }
+const DeathAnalyticsPage: React.FC<DeathAnalyticsPageProps> = ({ patients, institutionName, selectedUnit, onBack }) => {
+  const [tab, setTab] = useState<ViewTab>('review');
+  const [unit, setUnit] = useState<Unit | 'all'>(selectedUnit);
+  const [preset, setPreset] = useState<PeriodPreset>('3m');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [origin, setOrigin] = useState<OriginFilter>('all');
+  const [shown, setShown] = useState(PAGE_SIZE);
 
-    // Filter by time range
-    if (selectedTimeRange === 'month' && selectedMonth) {
-      const [year, month] = selectedMonth.split('-');
-      filtered = filtered.filter(p => {
-        const deathDate = getPatientDeathDate(p);
-        if (!deathDate) return false;
-        return deathDate.getFullYear() === parseInt(year) &&
-               deathDate.getMonth() === parseInt(month) - 1;
-      });
-    } else if (selectedTimeRange === 'year' && selectedYear) {
-      filtered = filtered.filter(p => {
-        const deathDate = getPatientDeathDate(p);
-        if (!deathDate) return false;
-        return deathDate.getFullYear() === parseInt(selectedYear);
-      });
-    } else if (selectedTimeRange === 'custom' && customStartDate && customEndDate) {
-      // Local calendar days (new Date('YYYY-MM-DD') would be UTC midnight = 5:30 am in India).
-      const [sy, sm, sd] = customStartDate.split('-').map(Number);
-      const [ey, em, ed] = customEndDate.split('-').map(Number);
-      const start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
-      const end = new Date(ey, em - 1, ed, 23, 59, 59, 999);
-      filtered = filtered.filter(p => {
-        const deathDate = getPatientDeathDate(p);
-        if (!deathDate) return false;
-        return deathDate >= start && deathDate <= end;
-      });
-    }
+  const stays = useMemo(() => patients.map(toStay).filter((s): s is Stay => !!s), [patients]);
+  const units = useMemo(() => {
+    const present = new Set(stays.map((s) => s.unit));
+    return Object.values(Unit).filter((u) => present.has(u));
+  }, [stays]);
+  const newbornView = unit === Unit.NICU || unit === Unit.SNCU;
+  const originFilter: OriginFilter = newbornView ? origin : 'all';
 
-    setDeceasedPatients(filtered);
-  }, [analyticsPatients, selectedTimeRange, selectedUnitFilter, birthTypeFilter, customStartDate, customEndDate, selectedMonth, selectedYear]);
+  const range = useMemo(() => {
+    const r = periodRange(preset, customFrom, customTo) ?? { start: null, end: null };
+    return { start: r.start?.getTime() ?? -Infinity, end: r.end?.getTime() ?? Infinity, label: periodLabel(r) || 'All time' };
+  }, [preset, customFrom, customTo]);
 
-  const getTimeRangeLabel = () => {
-    if (selectedTimeRange === 'month' && selectedMonth) {
-      const date = new Date(selectedMonth);
-      return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    }
-    if (selectedTimeRange === 'year' && selectedYear) {
-      return selectedYear;
-    }
-    if (selectedTimeRange === 'custom' && customStartDate && customEndDate) {
-      return `${new Date(customStartDate).toLocaleDateString()} - ${new Date(customEndDate).toLocaleDateString()}`;
-    }
-    return 'All Time';
-  };
+  const scoped = useMemo(
+    () => stays.filter((s) => (unit === 'all' || s.unit === unit) && matchesOrigin(s, originFilter)),
+    [stays, unit, originFilter],
+  );
+  const finished = useMemo(
+    () => scoped.filter((s) => s.endedAt !== null && s.endedAt >= range.start && s.endedAt <= range.end),
+    [scoped, range],
+  );
+  const deaths = useMemo(
+    () => finished.filter((s) => s.outcome === 'died').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)),
+    [finished],
+  );
 
-  const aiAnalyzedCount = deceasedPatients.filter(p => p.aiInterpretedDeathDiagnosis).length;
-  const manualCount = deceasedPatients.filter(p => !p.aiInterpretedDeathDiagnosis && p.diagnosisAtDeath).length;
-  const missingCount = deceasedPatients.filter(p => !p.diagnosisAtDeath).length;
+  const causes = useMemo(() => causesOfDeath(deaths), [deaths]);
+  const timing = useMemo(() => deathTiming(deaths), [deaths]);
+  const within24 = timing.find((t) => t.id === 'lt24h')?.rate;
+  const certified = deaths.filter((s) => s.certified).length;
+  const topCause = causes.find((c) => c.cause !== 'unknown') ?? causes[0];
 
-  // Calculate quick stats for compact display
-  const totalAdmissions = patients.length;
-  const totalDeaths = deceasedPatients.length;
-  const calculatedMortalityRate = calculatePercentage(totalDeaths, totalAdmissions, 1).toFixed(1);
+  // Factors that care can change, among the babies who died.
+  const factors = useMemo(() => {
+    const withTemp = deaths.filter((s) => s.admissionTempC !== null);
+    const preterm = deaths.filter((s) => s.gestationWeeks !== null && s.gestationWeeks < 34 && s.steroids !== null);
+    const weighed = deaths.filter((s) => s.birthWeightG !== null);
+    const known = deaths.filter((s) => s.origin !== 'unknown');
+    const row = (key: string, label: string, n: number, d: number, sub: string) => ({
+      key, label, value: d ? (n / d) * 100 : 0, display: d ? fmtPct((n / d) * 100) : '–', sub: d ? `${n} of ${d} ${sub}` : 'Not recorded', tone: 'warning' as const, muted: !d,
+    });
+    return [
+      row('cold', 'Cold on arrival (below 36.5 °C)', withTemp.filter((s) => s.admissionTempC! < 36.5).length, withTemp.length, 'with a temperature recorded'),
+      row('steroids', 'Under 34 weeks, no maternal steroids', preterm.filter((s) => s.steroids === false).length, preterm.length, 'preterm deaths with steroids recorded'),
+      row('outborn', 'Born elsewhere and brought in', known.filter((s) => s.origin !== 'inborn').length, known.length, 'with place of birth recorded'),
+      row('vlbw', 'Under 1.5 kg at birth', weighed.filter((s) => s.birthWeightG! < 1500).length, weighed.length, 'weighed'),
+    ];
+  }, [deaths]);
+
+  const unitLabel = unit === 'all' ? 'All units' : UNIT_SHORT[unit] ?? unit;
+  const reportsDeceased = useMemo(() => deaths.map((s) => s.patient), [deaths]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas">
-      {/* Compact Professional Header */}
-      <header className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 flex-shrink-0 border-b border-line bg-white/95 backdrop-blur lg:top-0">
-        <div className="px-3 sm:px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            {/* Left: Back + Title + Quick Stats */}
-            <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={onBack}
-                aria-label="Back"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-slate-100 hover:text-ink"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-
-              <div className="flex items-center gap-3 sm:gap-6 min-w-0">
-                <div className="min-w-0">
-                  <h1 className="truncate text-base font-semibold text-ink sm:text-lg">Mortality review</h1>
-                  <div className="flex items-center gap-2 text-[10px] sm:text-xs text-slate-500">
-                    <span className="truncate max-w-[100px] sm:max-w-none">{institutionName}</span>
-                    <span className="hidden sm:inline">•</span>
-                    <span className="hidden sm:flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      {getTimeRangeLabel()}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Inline Quick Stats - Desktop */}
-                <div className="hidden md:flex items-center gap-3 border-l border-slate-200 pl-4">
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 bg-red-500 rounded-full"></div>
-                    <span className="text-sm font-semibold text-slate-800">{totalDeaths}</span>
-                    <span className="text-xs text-slate-500">deaths</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 bg-amber-500 rounded-full"></div>
-                    <span className="text-sm font-semibold text-red-600">{calculatedMortalityRate}%</span>
-                    <span className="text-xs text-slate-500">rate</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 bg-emerald-500 rounded-full"></div>
-                    <span className="text-sm font-semibold text-emerald-600">{aiAnalyzedCount}</span>
-                    <span className="text-xs text-slate-500">analyzed</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Right: Tab Toggle + Filter */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              {/* Tab Toggle */}
-              <div className="flex bg-slate-100 rounded-lg p-0.5">
-                <button
-                  onClick={() => setActiveTab('analytics')}
-                  className={`flex h-10 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-all sm:text-sm ${
-                    activeTab === 'analytics'
-                      ? 'bg-white text-slate-800 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="sr-only sm:not-sr-only">Analytics</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('reports')}
-                  className={`flex h-10 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-all sm:text-sm ${
-                    activeTab === 'reports'
-                      ? 'bg-white text-slate-800 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="sr-only sm:not-sr-only">Reports</span>
-                </button>
-              </div>
-
-              {/* Filter Button */}
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                aria-expanded={showFilters}
-                aria-label="Filters"
-                className={`flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 transition-colors ${
-                  showFilters
-                    ? 'bg-primary-50 text-primary-700'
-                    : 'text-ink-muted hover:bg-slate-100 hover:text-ink'
-                }`}
-              >
-                <Settings2 className="w-4 h-4" />
-                <span className="hidden sm:inline text-xs font-medium">Filters</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile Quick Stats Bar */}
-          <div className="flex md:hidden items-center justify-between mt-2 pt-2 border-t border-slate-100">
-            <div className="flex items-center gap-4 text-xs">
-              <div className="flex items-center gap-1">
-                <span className="font-bold text-slate-800">{totalDeaths}</span>
-                <span className="text-slate-500">deaths</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="font-bold text-red-600">{calculatedMortalityRate}%</span>
-                <span className="text-slate-500">rate</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="font-bold text-emerald-600">{aiAnalyzedCount}</span>
-                <span className="text-slate-500">AI</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1 text-[10px] text-slate-500 sm:hidden">
-              <Calendar className="w-3 h-3" />
-              {getTimeRangeLabel()}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Compact Filters Panel */}
-      <AnimatePresence>
-        {showFilters && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="flex-shrink-0 border-b border-line bg-surface-muted"
-          >
-            <div className="px-3 sm:px-4 py-3 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {/* Time Period */}
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 uppercase mb-1.5">Period</label>
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { value: 'all', label: 'All' },
-                      { value: 'month', label: 'Month' },
-                      { value: 'year', label: 'Year' },
-                      { value: 'custom', label: 'Custom' }
-                    ].map(option => (
-                      <button
-                        key={option.value}
-                        onClick={() => setSelectedTimeRange(option.value as any)}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                          selectedTimeRange === option.value
-                            ? 'bg-slate-800 text-white'
-                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                  {selectedTimeRange === 'month' && (
-                    <input
-                      type="month"
-                      value={selectedMonth}
-                      onChange={(e) => setSelectedMonth(e.target.value)}
-                      className="mt-2 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-500 bg-white"
-                    />
-                  )}
-                  {selectedTimeRange === 'year' && (
-                    <input
-                      type="number"
-                      value={selectedYear || new Date().getFullYear()}
-                      onChange={(e) => setSelectedYear(e.target.value)}
-                      min="2000"
-                      max={new Date().getFullYear()}
-                      className="mt-2 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-500 bg-white"
-                    />
-                  )}
-                  {selectedTimeRange === 'custom' && (
-                    <DateRangeFields
-                      className="mt-2"
-                      from={customStartDate}
-                      to={customEndDate}
-                      onChange={(from, to) => { setCustomStartDate(from); setCustomEndDate(to); }}
-                    />
-                  )}
-                </div>
-
-                {/* Unit Filter */}
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-500 uppercase mb-1.5">Unit</label>
-                  <div className="flex flex-wrap gap-1">
-                    <button
-                      onClick={() => setSelectedUnitFilter('all')}
-                      className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                        selectedUnitFilter === 'all'
-                          ? 'bg-slate-800 text-white'
-                          : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                      }`}
-                    >
-                      All
-                    </button>
-                    {Object.values(Unit).map(unit => (
-                      <button
-                        key={unit}
-                        onClick={() => setSelectedUnitFilter(unit)}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                          selectedUnitFilter === unit
-                            ? 'bg-slate-800 text-white'
-                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                        }`}
-                      >
-                        {unit}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Birth Type Filter */}
-                {(selectedUnitFilter === Unit.NICU || selectedUnitFilter === 'all') && (
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-500 uppercase mb-1.5">Birth Type</label>
-                    <div className="flex gap-1">
-                      {[
-                        { value: 'all', label: 'All' },
-                        { value: 'inborn', label: 'Inborn' },
-                        { value: 'outborn', label: 'Outborn' }
-                      ].map(option => (
-                        <button
-                          key={option.value}
-                          onClick={() => setBirthTypeFilter(option.value as BirthType)}
-                          className={`flex-1 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                            birthTypeFilter === option.value
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                          }`}
-                        >
-                          {option.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Apply Button */}
-                <div className="flex items-end">
-                  <button
-                    onClick={() => setShowFilters(false)}
-                    className="w-full py-2 bg-slate-800 text-white rounded-lg font-semibold text-xs hover:bg-slate-700 transition-colors"
-                  >
-                    Apply & Close
-                  </button>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Content Area */}
-      <div className="flex-1">
-        <div className="px-3 sm:px-4 py-4 sm:py-6 max-w-7xl mx-auto">
-          <AnimatePresence mode="wait">
-            {activeTab === 'analytics' ? (
-              <motion.div
-                key="analytics"
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 20 }}
-                transition={{ duration: 0.2 }}
-              >
-                {deceasedPatients.length === 0 ? (
-                  <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 sm:p-12 text-center">
-                    <div className="w-16 h-16 sm:w-20 sm:h-20 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                      <BarChart3 className="w-8 h-8 sm:w-10 sm:h-10 text-slate-400" />
-                    </div>
-                    <h3 className="text-lg sm:text-xl font-bold text-slate-800 mb-2">
-                      No Mortality Data
-                    </h3>
-                    <p className="text-slate-600 max-w-md mx-auto text-sm">
-                      No mortality records found for the selected filters.
-                    </p>
-                    <button
-                      onClick={() => setShowFilters(true)}
-                      className="mt-4 px-4 py-2 bg-slate-800 text-white rounded-lg font-semibold text-sm"
-                    >
-                      Adjust Filters
-                    </button>
-                  </div>
-                ) : (
-                  <DeathDiagnosisAnalytics
-                    patients={deceasedPatients}
-                    allPatients={patients}
-                    institutionName={institutionName}
-                    totalAdmissions={patients.length}
-                    timeRangeLabel={getTimeRangeLabel()}
-                    unitFilter={selectedUnitFilter === 'all' ? 'All Units' : selectedUnitFilter}
-                    birthTypeFilter={birthTypeFilter}
-                    startDate={customStartDate}
-                    endDate={customEndDate}
-                  />
-                )}
-              </motion.div>
-            ) : (
-              <motion.div
-                key="reports"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.2 }}
-              >
-                <MortalityReportsSection
-                  patients={patients}
-                  deceasedPatients={deceasedPatients}
-                  institutionName={institutionName}
-                  selectedTimeRange={selectedTimeRange}
-                  selectedMonth={selectedMonth}
-                  selectedYear={selectedYear}
-                  customStartDate={customStartDate}
-                  customEndDate={customEndDate}
-                  selectedUnitFilter={selectedUnitFilter}
-                  birthTypeFilter={birthTypeFilter}
-                  timeRangeLabel={getTimeRangeLabel()}
-                />
-              </motion.div>
+    <PageContainer className="space-y-5 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8">
+      <PageHeader title="Mortality review" subtitle={`${institutionName} · ${unitLabel} · ${range.label}`} onBack={onBack}>
+        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+          {units.length > 1 && (
+            <SegmentedControl
+              ariaLabel="Unit"
+              value={unit}
+              onChange={(v) => { setUnit(v as Unit | 'all'); setShown(PAGE_SIZE); }}
+              options={[{ value: 'all' as const, label: 'All' }, ...units.map((u) => ({ value: u, label: UNIT_SHORT[u] ?? u }))]}
+            />
+          )}
+          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
+            <label className="block min-w-0 sm:w-52">
+              <span className="sr-only">Period</span>
+              <Select value={preset} onChange={(e) => { setPreset(e.target.value as PeriodPreset); setShown(PAGE_SIZE); }} aria-label="Period">
+                {PERIOD_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </Select>
+            </label>
+            {newbornView && (
+              <SegmentedControl
+                ariaLabel="Place of birth"
+                value={origin}
+                onChange={(v) => setOrigin(v as OriginFilter)}
+                options={[{ value: 'all' as OriginFilter, label: 'All babies' }, { value: 'inborn', label: 'Born here' }, { value: 'outborn', label: 'Born elsewhere' }]}
+              />
             )}
-          </AnimatePresence>
+          </div>
         </div>
-      </div>
-    </div>
+        {preset === 'custom' && (
+          <div className="max-w-md">
+            <DateRangeFields from={customFrom} to={customTo} onChange={(f, t) => { setCustomFrom(f); setCustomTo(t); }} />
+            {(!customFrom || !customTo) && <p className="mt-1 text-xs text-ink-subtle">Pick both dates. Until then all deaths are shown.</p>}
+          </div>
+        )}
+        <Tabs
+          ariaLabel="Mortality review views"
+          value={tab}
+          onChange={(v) => setTab(v as ViewTab)}
+          tabs={[{ value: 'review', label: 'Review' }, { value: 'reports', label: 'Reports' }]}
+        />
+      </PageHeader>
+
+      {tab === 'reports' ? (
+        <MortalityReportsSection
+          patients={patients}
+          deceasedPatients={reportsDeceased}
+          institutionName={institutionName}
+          selectedTimeRange={preset === 'all' ? 'all' : 'custom'}
+          selectedMonth=""
+          selectedYear=""
+          customStartDate={Number.isFinite(range.start) ? new Date(range.start).toISOString().slice(0, 10) : ''}
+          customEndDate={Number.isFinite(range.end) ? new Date(range.end).toISOString().slice(0, 10) : ''}
+          selectedUnitFilter={unit}
+          birthTypeFilter={originFilter}
+          timeRangeLabel={range.label}
+        />
+      ) : !deaths.length ? (
+        <EmptyState
+          icon={<HeartPulse className="h-6 w-6" />}
+          title="No deaths in this period"
+          description={finished.length ? `${finished.length} stays finished in ${unitLabel} and no baby died.` : 'No stays finished in this period. Choose a longer period.'}
+        />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label="Deaths"
+              value={deaths.length}
+              icon={<Activity className="h-4 w-4" />}
+              tone="critical"
+              hint={`${fmtPct((deaths.length / Math.max(1, finished.length)) * 100, 1)} of ${finished.length} finished stays`}
+            />
+            <StatTile
+              label="Within 24 h of admission"
+              value={within24 ? within24.n : 0}
+              icon={<Clock className="h-4 w-4" />}
+              tone="warning"
+              hint={within24?.d ? `${fmtPct(within24.value)} of deaths with times` : 'Times not recorded'}
+            />
+            <StatTile
+              label="Death certificate saved"
+              value={<span className={certified < deaths.length ? 'text-critical-700' : 'text-success-700'}>{certified}/{deaths.length}</span>}
+              icon={<FileCheck2 className="h-4 w-4" />}
+              tone={certified < deaths.length ? 'critical' : 'success'}
+              hint={certified < deaths.length ? `${deaths.length - certified} still to complete` : 'All complete'}
+            />
+            <StatTile
+              label="Leading cause"
+              value={<span className="block text-base leading-snug sm:text-lg">{topCause ? CAUSE_INFO[topCause.cause]?.label ?? topCause.cause : '–'}</span>}
+              icon={<HeartPulse className="h-4 w-4" />}
+              tone="neutral"
+              hint={topCause ? `${topCause.deaths} deaths · ${Math.round(topCause.share)}%` : undefined}
+            />
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Section title="Why babies died" description="Main cause, from the death certificate or the diagnosis at death" icon={<HeartPulse className="h-5 w-5" />}>
+              <BarRows
+                rows={causes.slice(0, 6).map((c) => ({
+                  key: c.cause,
+                  label: CAUSE_INFO[c.cause]?.label ?? c.cause,
+                  value: c.share,
+                  display: `${c.deaths}`,
+                  sub: `${Math.round(c.share)}% of deaths`,
+                  tone: 'critical' as const,
+                  muted: c.cause === 'unknown',
+                }))}
+              />
+              {topCause && CAUSE_INFO[topCause.cause] && (
+                <p className="mt-4 rounded-lg bg-primary-50/70 p-3 text-sm leading-snug text-ink">
+                  <span className="font-semibold text-primary-700">Do: </span>{CAUSE_INFO[topCause.cause].action}
+                </p>
+              )}
+            </Section>
+
+            <Section title="Avoidable factors among these deaths" description="Share of the babies who died, where it was recorded" icon={<AlertTriangle className="h-5 w-5" />}>
+              <BarRows rows={factors} max={100} />
+              <p className="mt-4 text-xs leading-snug text-ink-subtle">
+                Warmth on arrival, antenatal steroids and safe transfer are among the WHO and ENAP priorities that most reduce newborn deaths.
+              </p>
+            </Section>
+          </div>
+
+          <Section
+            title="Deaths to review"
+            description="Most recent first. Review each death within 48 hours and save its certificate."
+            icon={<ListChecks className="h-5 w-5" />}
+          >
+            <ul className="divide-y divide-line">
+              {deaths.slice(0, shown).map((s) => {
+                const p = s.patient;
+                const facts = [
+                  s.birthWeightG !== null ? `${(s.birthWeightG / 1000).toFixed(2)} kg` : null,
+                  s.gestationWeeks !== null ? `${s.gestationWeeks} wk` : null,
+                  s.origin !== 'unknown' ? ORIGIN_LABEL[s.origin] : null,
+                  s.admissionTempC !== null ? `${s.admissionTempC.toFixed(1)} °C on arrival` : null,
+                ].filter(Boolean);
+                return (
+                  <li key={p.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-ink">{p.name || 'Unnamed baby'}</p>
+                      <p className="mt-0.5 text-sm text-ink-muted">
+                        {s.cause ? CAUSE_INFO[s.cause]?.label ?? s.cause : 'Cause not recorded'} · {fmtHours(s.hoursAfterAdmission)}
+                      </p>
+                      {facts.length > 0 && <p className="mt-0.5 text-xs text-ink-subtle">{facts.join(' · ')}</p>}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                      <span className="text-xs text-ink-subtle">{s.endedAt ? fmtDate(s.endedAt) : ''}{unit === 'all' ? ` · ${UNIT_SHORT[s.unit] ?? s.unit}` : ''}</span>
+                      {s.certified
+                        ? <Badge tone="success" dot>Certificate saved</Badge>
+                        : <Badge tone="critical"><FileWarning className="h-3 w-3" aria-hidden />Certificate missing</Badge>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {deaths.length > shown && (
+              <div className={cn('mt-4 border-t border-line pt-3')}>
+                <Button variant="ghost" size="sm" onClick={() => setShown((n) => n + PAGE_SIZE)}>
+                  Show {Math.min(PAGE_SIZE, deaths.length - shown)} more of {deaths.length - shown}
+                </Button>
+              </div>
+            )}
+          </Section>
+
+          <Card padding="sm" className="text-xs leading-snug text-ink-subtle">
+            <SectionLabel>How this is counted</SectionLabel>
+            <p className="mt-1.5">
+              Deaths are counted by date of death; the percentage is deaths among stays that finished in the period. Causes come from the saved death certificate, or from the diagnosis at death when there is no certificate.
+            </p>
+          </Card>
+        </>
+      )}
+    </PageContainer>
   );
 };
 

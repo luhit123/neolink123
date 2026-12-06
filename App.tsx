@@ -601,7 +601,7 @@ function App() {
     { key: 'patients', label: 'Patients', icon: Users, section: 'ward', mobile: 'tab', onSelect: () => goToShellPage('patients') },
     ...(isClinicalLead ? [{ key: 'referrals', label: 'Referrals', icon: ArrowLeftRight, section: 'ward' as const, mobile: 'tab' as const, badge: unreadReferrals, onSelect: () => goToShellPage('referrals') }] : []),
     ...(hasAnyRole(UserRole.Admin, UserRole.Doctor, UserRole.Nurse) ? [{ key: 'handoff', label: 'Shift handoff', icon: ClipboardList, section: 'ward' as const, mobile: 'more' as const, description: 'Summary of every patient for the next shift', onSelect: () => goToShellPage('home', 'handoff') }] : []),
-    { key: 'analytics', label: 'Analytics', icon: BarChart3, section: 'insights', mobile: isClinicalLead ? 'more' : 'tab', description: 'Trends, outcomes and quality indicators', onSelect: () => goToShellPage('analytics') },
+    { key: 'analytics', label: 'Unit performance', icon: BarChart3, section: 'insights', mobile: isClinicalLead ? 'more' : 'tab', description: 'Quality scorecard, gaps and where babies die', onSelect: () => goToShellPage('analytics') },
     ...(isClinicalLead ? [{ key: 'mortality', label: 'Mortality review', icon: Activity, section: 'insights' as const, mobile: 'more' as const, description: 'Deaths, causes and death reviews', onSelect: () => goToShellPage('home', 'mortality') }] : []),
     ...(canOpenReports ? [{ key: 'reports', label: 'Report builder', icon: FileText, section: 'insights' as const, mobile: 'more' as const, description: 'Detailed reports to print or share', onSelect: () => goToShellPage('reports') }] : []),
     ...(isClinicalLead && userProfile.institutionId ? [{ key: 'ai-analysis', label: 'AI Analysis', icon: Sparkles, section: 'insights' as const, mobile: 'more' as const, description: 'Mortality-reduction analysis', onSelect: openAIAnalysis }] : []),
@@ -727,7 +727,7 @@ function App() {
   if (showAnalyticsPage && userProfile.institutionId) {
     return renderShell(
       <div className="min-h-screen text-ink">
-        <Suspense fallback={<PageLoader label="Loading analytics…" />}>
+        <Suspense fallback={<PageLoader label="Loading unit performance…" />}>
           <AnalyticsPage
             institutionId={userProfile.institutionId}
             selectedUnit={dashboardSelectedUnit}
@@ -738,6 +738,7 @@ function App() {
               syncHistoryPage('app');
             }}
             institutionName={userProfile.institutionName}
+            onOpenAIAnalysis={isClinicalLead ? openAIAnalysis : undefined}
             onOpenDetailedBuilder={() => {
               aiReportsOpenedFromRef.current = 'analytics';
               setShowAnalyticsPage(false);

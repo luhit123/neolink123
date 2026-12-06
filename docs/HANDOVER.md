@@ -89,9 +89,11 @@ UI.
 - `components/ClinicalCommandCenter.tsx`: focused operational landing view for
   structured review signals, bed pressure, admissions rhythm, quality gaps,
   and aggregate shift briefs.
-- `components/ReportsWorkspace.tsx`: clean safety, quality, capacity, and
-  mortality report surface. The detailed report builder remains available for
-  formal/custom reports.
+- `components/AnalyticsPage.tsx` ("Unit performance") and
+  `services/insights/`: MusQan/WHO quality scorecard, top gaps with actions,
+  deaths by weight/origin/cause/timing, AI case-mix adjusted deaths vs
+  expected. Definitions and sources: `docs/INSIGHTS_INDICATORS.md`. The
+  detailed report builder remains available for formal/custom reports.
 - `services/operationsIntelligenceService.ts`: deterministic, auditable
   surveillance and operations metrics. It is not a validated PEWS/PRISM or
   mortality model.

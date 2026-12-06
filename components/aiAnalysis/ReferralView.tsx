@@ -28,8 +28,8 @@ const RateBars: React.FC<{ rows: GroupRow[]; highlight?: string; labelWidth?: nu
         <XAxis type="number" hide />
         <YAxis type="category" dataKey="label" tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} width={labelWidth} />
         <Tooltip contentStyle={tooltipStyle} formatter={(v: number, _n, item) => [`${fmt(v)}% (${item.payload.deaths} of ${item.payload.babies})`, 'Died']} />
-        <Bar dataKey="rate" radius={[0, 8, 8, 0]} barSize={16}>
-          {rows.map((r) => <Cell key={r.key} fill={r.key === highlight ? '#dc2626' : r.key === 'not-recorded' ? '#cbd5e1' : '#0ea5e9'} />)}
+        <Bar isAnimationActive={false} dataKey="rate" radius={[0, 8, 8, 0]} barSize={16}>
+          {rows.map((r) => <Cell key={r.key} fill={r.key === highlight ? '#dc2626' : r.key === 'not-recorded' ? '#cbd5e1' : '#0b71d7'} />)}
           <LabelList
             dataKey="rate"
             position="right"

@@ -144,7 +144,7 @@ const FactorExplorer: React.FC<Props> = ({ cases, areas, factorId, intro }) => {
                       <XAxis type="number" hide domain={[0, 100]} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} width={140} />
                       <Tooltip contentStyle={{ borderRadius: 12, fontSize: 12 }} formatter={(v: number, _n, item) => [`${fmt(v, 0)}% (${item.payload.yes} of ${item.payload.n})`, factor.label]} />
-                      <Bar dataKey="share" fill="#8b5cf6" radius={[0, 8, 8, 0]} barSize={14}>
+                      <Bar isAnimationActive={false} dataKey="share" fill="#8b5cf6" radius={[0, 8, 8, 0]} barSize={14}>
                         <LabelList dataKey="share" position="right" formatter={(v: number) => `${fmt(v, 0)}%`} style={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
                       </Bar>
                     </BarChart>

@@ -64,7 +64,7 @@ const CausesView: React.FC<Props> = ({ cases, areas }) => {
                 <XAxis type="number" hide />
                 <YAxis type="category" dataKey="cause" tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} width={128} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number, _n, item) => [`${v} deaths (${fmt(item.payload.share, 0)}%)`, 'Deaths']} />
-                <Bar dataKey="n" fill="#0ea5e9" radius={[0, 8, 8, 0]} barSize={16}>
+                <Bar isAnimationActive={false} dataKey="n" fill="#0b71d7" radius={[0, 8, 8, 0]} barSize={16}>
                   <LabelList dataKey="n" position="right" style={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
                 </Bar>
               </BarChart>

@@ -10,7 +10,6 @@ import UnitSelection from './UnitSelection';
 import PatientViewPage from './PatientViewPage';
 import PatientFilters, { OutcomeFilter } from './PatientFilters';
 import CollapsiblePatientCard from './CollapsiblePatientCard';
-import TimeBasedAnalytics from './TimeBasedAnalytics';
 import BedOccupancy from './BedOccupancy';
 import AIClinicalAssistant from './AIClinicalAssistant';
 import SmartHandoff from './SmartHandoff';
@@ -24,7 +23,6 @@ import DeathAnalyticsPage from './DeathAnalyticsPage';
 
 import PatientDetailsPage from './PatientDetailsPage';
 import ReferralInbox from './ReferralInbox';
-import AdvancedAnalytics from './AdvancedAnalytics';
 
 // Native Android Components
 import BottomSheet from './material/BottomSheet';
@@ -1486,7 +1484,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               )}
               {userRole === UserRole.Official && onShowAnalytics && (
                 <Button size="sm" variant="secondary" className="h-11 sm:h-10" leadingIcon={<BarChart3 className="h-4 w-4" />} onClick={onShowAnalytics}>
-                  Analytics
+                  Unit performance
                 </Button>
               )}
               <DateFilter value={dateFilter} onChange={setDateFilter} />

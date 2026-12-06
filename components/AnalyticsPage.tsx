@@ -1,28 +1,35 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { collection, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
-import { db } from '../firebaseConfig';
-import { BedCapacity, ObservationOutcome, ObservationPatient, Patient, Unit } from '../types';
-import { DateFilterValue } from './DateFilter';
-import DateFilter from './DateFilter';
-import UnitSelection from './UnitSelection';
-import NicuViewSelection from './NicuViewSelection';
-import ReportsWorkspace from './ReportsWorkspace';
-import { IconArrowLeft, IconChartBar, IconTrendingUp, IconCalendarStats, IconReportAnalytics } from '@tabler/icons-react';
+/**
+ * Unit performance: one clean page that answers three questions for the unit
+ * in-charge, using the indicators India's MusQan programme and WHO's 2025
+ * small-and-sick-newborn indicator set prioritise:
+ *   1. How are we doing?        (four headline numbers, each against last period)
+ *   2. What needs fixing first? (at most three gaps, each with what to do)
+ *   3. Where are babies dying?  (by weight, by place of birth, cause, timing)
+ * Definitions, targets and sources: docs/INSIGHTS_INDICATORS.md.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import {
-  calculatePercentage,
-  getCanonicalOutcome,
-  getPatientAdmissionDate,
-  getPatientDeathDate,
-  isPatientActiveDuringRange,
-  matchesAdmissionTypeFilter,
-  parseAnalyticsDate,
-  toAnalyticsPatients,
-} from '../utils/analytics';
-
-// Lazy load heavy analytics components - only load when their tab is active
-const AdvancedAnalytics = React.lazy(() => import('./AdvancedAnalytics'));
-const TimeBasedAnalytics = React.lazy(() => import('./TimeBasedAnalytics'));
+  Activity, BedDouble, CheckCircle2, FileText, Info, Sparkles, Target, TrendingUp, UserMinus, Users,
+} from 'lucide-react';
+import {
+  Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts';
+import { db } from '../firebaseConfig';
+import { BedCapacity, Patient, Unit } from '../types';
+import {
+  Button, Card, EmptyState, PageContainer, PageHeader, PageLoader, SectionLabel, SegmentedControl, Select, StatTile, cn,
+} from './ui';
+import DateRangeFields from './common/DateRangeFields';
+import { BarRows, Delta, FocusList, IndicatorRow, Section, STATUS_META, countOf } from './insights/kit';
+import {
+  buildReport, fmtPct, matchesOrigin, ORIGIN_LABEL, toStay, WEIGHT_BANDS,
+} from '../services/insights/unitPerformance';
+import type { Indicator, IndicatorGroup, OriginFilter, Stay } from '../services/insights/unitPerformance';
+import { caseMixAdjusted } from '../services/insights/caseMix';
+import { PERIOD_OPTIONS, periodRange } from '../services/aiAnalysis/period';
+import type { PeriodPreset } from '../services/aiAnalysis/period';
+import { CAUSE_INFO } from '../services/aiAnalysis/insights';
 
 interface AnalyticsPageProps {
   institutionId: string;
@@ -32,515 +39,432 @@ interface AnalyticsPageProps {
   onBack: () => void;
   institutionName?: string;
   onOpenDetailedBuilder?: () => void;
+  /** Opens AI Analysis (watchlist, risk factors). Only passed to roles that can see it. */
+  onOpenAIAnalysis?: () => void;
 }
 
-type AnalyticsView = 'overview' | 'trends' | 'mortality' | 'reports';
+const UNIT_SHORT: Record<Unit, string> = {
+  [Unit.NICU]: 'NICU',
+  [Unit.SNCU]: 'SNCU',
+  [Unit.PICU]: 'PICU',
+  [Unit.HDU]: 'HDU',
+  [Unit.GENERAL_WARD]: 'Ward',
+};
+
+const NEWBORN_UNITS: Unit[] = [Unit.NICU, Unit.SNCU];
+
+const bedsFor = (cap: BedCapacity | undefined, unit: Unit, origin: OriginFilter): number | null => {
+  if (!cap) return null;
+  if (unit === Unit.NICU) {
+    if (origin === 'inborn') return cap.NICU_INBORN ?? null;
+    if (origin === 'outborn') return cap.NICU_OUTBORN ?? null;
+    return cap.NICU || ((cap.NICU_INBORN ?? 0) + (cap.NICU_OUTBORN ?? 0)) || null;
+  }
+  if (origin !== 'all') return null; // beds are not split by place of birth
+  const key = ({ [Unit.PICU]: 'PICU', [Unit.SNCU]: 'SNCU', [Unit.HDU]: 'HDU', [Unit.GENERAL_WARD]: 'GENERAL_WARD' } as const)[unit as Exclude<Unit, Unit.NICU>];
+  return (cap[key] as number | undefined) || null;
+};
+
+const PERIODS = PERIOD_OPTIONS.filter((o) => o.id !== 'all');
+
+const GROUPS: Array<{ id: IndicatorGroup; label: string }> = [
+  { id: 'outcomes', label: 'Outcomes' },
+  { id: 'care', label: 'Care that saves lives' },
+  { id: 'unit', label: 'Unit and records' },
+];
+
+const dateLabel = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const monthShort = (ym: string) => {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short' });
+};
+
+const tileTone = (i: Indicator | undefined) =>
+  !i ? 'neutral' : i.status === 'act' ? 'critical' : i.status === 'watch' ? 'warning' : i.status === 'good' ? 'success' : 'neutral';
 
 const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
-  institutionId,
-  selectedUnit,
-  onSelectUnit,
-  enabledFacilities,
-  onBack,
-  institutionName,
-  onOpenDetailedBuilder,
+  institutionId, selectedUnit, onSelectUnit, enabledFacilities, onBack, institutionName, onOpenDetailedBuilder, onOpenAIAnalysis,
 }) => {
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [observationPatients, setObservationPatients] = useState<ObservationPatient[]>([]);
   const [bedCapacity, setBedCapacity] = useState<BedCapacity | undefined>(undefined);
   const [loading, setLoading] = useState(true);
-  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ period: 'This Month' });
-  const [nicuView, setNicuView] = useState<'All' | 'Inborn' | 'Outborn'>('All');
-  const [activeView, setActiveView] = useState<AnalyticsView>('overview');
-  const [institutionShiftStartTime, setInstitutionShiftStartTime] = useState<string>('00:00');
+  const [error, setError] = useState<string | null>(null);
+  const [preset, setPreset] = useState<PeriodPreset>('3m');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [origin, setOrigin] = useState<OriginFilter>('all');
 
-  const normalizedPatients = useMemo(() => toAnalyticsPatients(patients), [patients]);
-
-  // Load institution settings (shift start time)
   useEffect(() => {
     if (!institutionId) return;
-
-    const loadSettings = async () => {
-      try {
-        const instDoc = await getDoc(doc(db, 'institutions', institutionId));
-        if (instDoc.exists()) {
-          const data = instDoc.data();
-          if (data.shiftStartTime) {
-            setInstitutionShiftStartTime(data.shiftStartTime);
-          }
-          if (data.bedCapacity) {
-            setBedCapacity(data.bedCapacity as BedCapacity);
-          }
-        }
-      } catch (err) {
-        console.error('Error loading institution settings:', err);
-      }
-    };
-    loadSettings();
+    getDoc(doc(db, 'institutions', institutionId))
+      .then((snap) => { if (snap.exists() && snap.data().bedCapacity) setBedCapacity(snap.data().bedCapacity as BedCapacity); })
+      .catch((err) => console.error('Unit performance: could not load bed capacity', err));
   }, [institutionId]);
 
-  // Load active observation records for occupancy and observation-gap context.
-  // The query intentionally uses institutionId only; filtering the outcome in
-  // memory avoids requiring a new composite index for the redesigned dashboard.
   useEffect(() => {
-    if (!institutionId) {
-      setObservationPatients([]);
-      return;
-    }
-
-    const observationsRef = collection(db, 'observationPatients');
-    const q = query(observationsRef, where('institutionId', '==', institutionId));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const active = snapshot.docs
-          .map((snapshotDoc) => ({ ...snapshotDoc.data(), id: snapshotDoc.id } as ObservationPatient))
-          .filter((observation) => observation.outcome === ObservationOutcome.InObservation);
-        setObservationPatients(active);
-      },
-      (error) => {
-        console.error('❌ Analytics: Error loading observation records:', error);
-        setObservationPatients([]);
-      }
-    );
-
-    return () => unsubscribe();
-  }, [institutionId]);
-
-  // Load patients only when analytics page is opened
-  useEffect(() => {
-    if (!institutionId) {
-      setPatients([]);
-      setLoading(false);
-      return;
-    }
-
+    if (!institutionId) { setPatients([]); setLoading(false); return; }
     setLoading(true);
-    console.log('📊 Analytics: Loading patients for institution:', institutionId);
-
-    const patientsRef = collection(db, 'patients');
-    const q = query(patientsRef, where('institutionId', '==', institutionId));
-
-    const unsubscribe = onSnapshot(
+    const q = query(collection(db, 'patients'), where('institutionId', '==', institutionId));
+    return onSnapshot(
       q,
-      (snapshot) => {
-        const allPatients = snapshot.docs.map(doc => ({
-          ...doc.data(),
-          id: doc.id,
-        } as Patient));
-
-        setPatients(allPatients);
-        setLoading(false);
-        console.log('📊 Analytics: Loaded', allPatients.length, 'patients');
-      },
-      (error) => {
-        console.error('❌ Analytics: Error loading patients:', error);
-        setPatients([]);
-        setLoading(false);
-      }
+      (snap) => { setPatients(snap.docs.map((d) => ({ ...d.data(), id: d.id } as Patient))); setError(null); setLoading(false); },
+      (err) => { console.error('Unit performance: could not load patients', err); setError('Could not load patient records.'); setLoading(false); },
     );
-
-    return () => {
-      console.log('📊 Analytics: Cleanup - unsubscribing from patients');
-      unsubscribe();
-    };
   }, [institutionId]);
 
-  const getDateRange = (period: string, customDates?: { startDate?: string; endDate?: string }) => {
-    let startDate: Date;
-    let endDate: Date;
-    const now = new Date();
-    const [shiftHour, shiftMinute] = institutionShiftStartTime.split(':').map(Number);
+  const units = enabledFacilities.length ? enabledFacilities : [selectedUnit];
+  const showOrigin = NEWBORN_UNITS.includes(selectedUnit);
+  const originFilter: OriginFilter = showOrigin ? origin : 'all';
 
-    const periodIsMonth = /\d{4}-\d{2}/.test(period);
+  const stays = useMemo(() => patients.map(toStay).filter((s): s is Stay => !!s), [patients]);
+  const unitStays = useMemo(
+    () => stays.filter((s) => s.unit === selectedUnit && matchesOrigin(s, originFilter)),
+    [stays, selectedUnit, originFilter],
+  );
 
-    if (periodIsMonth) {
-      const [year, month] = period.split('-').map(Number);
-      startDate = new Date(year, month - 1, 1, 0, 0, 0, 0);
-      endDate = new Date(year, month, 0, 23, 59, 59, 999);
-    } else {
-      switch (period) {
-        case 'Today':
-          if (institutionShiftStartTime === '00:00') {
-            startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-          } else {
-            const currentHour = now.getHours();
-            const currentMinute = now.getMinutes();
-            if (currentHour < shiftHour || (currentHour === shiftHour && currentMinute < shiftMinute)) {
-              startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, shiftHour, shiftMinute, 0, 0);
-            } else {
-              startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), shiftHour, shiftMinute, 0, 0);
-            }
-          }
-          endDate = new Date(startDate.getTime() + 24 * 60 * 60 * 1000 - 1);
-          break;
-        case 'This Week':
-          if (institutionShiftStartTime === '00:00') {
-            const day = now.getDay();
-            startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day, 0, 0, 0, 0);
-          } else {
-            const day = now.getDay();
-            startDate = new Date(now.getTime() - day * 24 * 60 * 60 * 1000);
-            startDate.setHours(shiftHour, shiftMinute, 0, 0);
-          }
-          endDate = new Date();
-          break;
-        case 'This Month':
-          startDate = new Date(now.getFullYear(), now.getMonth(), 1, shiftHour, shiftMinute, 0, 0);
-          endDate = new Date();
-          break;
-        case 'Custom':
-          if (customDates?.startDate && customDates?.endDate) {
-            startDate = new Date(customDates.startDate);
-            startDate.setHours(shiftHour, shiftMinute, 0, 0);
-            endDate = new Date(customDates.endDate);
-            endDate.setHours(shiftHour, shiftMinute, 0, 0);
-            endDate = new Date(endDate.getTime() + 24 * 60 * 60 * 1000 - 1);
-          } else {
-            startDate = new Date(0);
-            endDate = new Date();
-          }
-          break;
-        default:
-          startDate = new Date(0);
-          endDate = new Date();
-      }
-    }
+  const range = useMemo(() => {
+    const r = periodRange(preset, customFrom, customTo) ?? periodRange('3m')!;
+    return { start: r.start!.getTime(), end: r.end!.getTime() };
+  }, [preset, customFrom, customTo]);
 
-    return { startDate, endDate };
-  };
+  const beds = bedsFor(bedCapacity, selectedUnit, originFilter);
+  const report = useMemo(() => buildReport(unitStays, range, beds), [unitStays, range, beds]);
+  const caseMix = useMemo(
+    () => (NEWBORN_UNITS.includes(selectedUnit) || selectedUnit === Unit.PICU ? caseMixAdjusted(unitStays.map((s) => s.patient), range) : null),
+    [unitStays, range, selectedUnit],
+  );
 
-  const baseUnitPatients = useMemo(() => {
-    let filtered = normalizedPatients.filter(p => p.unit === selectedUnit);
+  const ind = useMemo(() => Object.fromEntries(report.indicators.map((i) => [i.id, i])) as Record<Indicator['id'], Indicator>, [report]);
+  const prevLen = range.end - range.start;
+  const prevAdmissions = useMemo(
+    () => unitStays.filter((s) => s.admittedAt >= range.start - prevLen - 1 && s.admittedAt <= range.start - 1).length,
+    [unitStays, range, prevLen],
+  );
 
-    if ((selectedUnit === Unit.NICU || selectedUnit === Unit.SNCU) && nicuView !== 'All') {
-      filtered = filtered.filter(p => matchesAdmissionTypeFilter(p, nicuView));
-    }
+  const unitName = UNIT_SHORT[selectedUnit] ?? selectedUnit;
+  const subtitle = [institutionName, unitName, `${dateLabel(range.start)} – ${dateLabel(range.end)}`].filter(Boolean).join(' · ');
 
-    return filtered;
-  }, [normalizedPatients, selectedUnit, nicuView]);
-
-  // Keep analytics operational counts aligned with dashboard/registry:
-  // include anyone active during the selected period (overlap), not only admitted within period.
-  const unitPatients = useMemo(() => {
-    if (dateFilter.period === 'All Time') return baseUnitPatients;
-
-    if (dateFilter.period === 'Custom' && (!dateFilter.startDate || !dateFilter.endDate)) {
-      return baseUnitPatients;
-    }
-
-    let filtered = baseUnitPatients;
-
-    if (dateFilter.period !== 'All Time') {
-      const { startDate, endDate } = getDateRange(dateFilter.period, {
-        startDate: dateFilter.startDate,
-        endDate: dateFilter.endDate
-      });
-
-      filtered = filtered.filter(p => {
-        return isPatientActiveDuringRange(p, { startDate, endDate });
-      });
-    }
-
-    return filtered;
-  }, [baseUnitPatients, dateFilter, institutionShiftStartTime]);
-
-  // Calculate stats
-  const stats = useMemo(() => {
-    const total = unitPatients.length;
-    const deceased = unitPatients.filter(p => getCanonicalOutcome(p) === 'Deceased').length;
-    const discharged = unitPatients.filter(p => getCanonicalOutcome(p) === 'Discharged').length;
-    const referred = unitPatients.filter(p => getCanonicalOutcome(p) === 'Referred').length;
-    const inProgress = unitPatients.filter(p => getCanonicalOutcome(p) === 'In Progress').length;
-    let stepDown = 0;
-    if (dateFilter.period === 'All Time') {
-      stepDown = unitPatients.filter(p => p.stepDownDate).length;
-    } else {
-      const { startDate, endDate } = getDateRange(dateFilter.period, {
-        startDate: dateFilter.startDate,
-        endDate: dateFilter.endDate
-      });
-      stepDown = unitPatients.filter(p => {
-        const d = parseAnalyticsDate(p.stepDownDate);
-        return d ? d >= startDate && d <= endDate : false;
-      }).length;
-    }
-    const mortalityRate = calculatePercentage(deceased, total, 1);
-    const dischargeRate = calculatePercentage(discharged, total, 1);
-    const referralRate = calculatePercentage(referred, total, 1);
-    const survivalRate = calculatePercentage(total - deceased, total, 1);
-
-    return { total, deceased, discharged, referred, inProgress, stepDown, mortalityRate, dischargeRate, referralRate, survivalRate };
-  }, [unitPatients, dateFilter, institutionShiftStartTime]);
-
-  const viewTabs = [
-    { id: 'overview' as const, label: 'Overview', icon: IconChartBar },
-    { id: 'trends' as const, label: 'Trends', icon: IconTrendingUp },
-    { id: 'mortality' as const, label: 'Quality & Mortality', icon: IconCalendarStats },
-    { id: 'reports' as const, label: 'Reports', icon: IconReportAnalytics },
-  ];
-
-  // Loading skeleton
-  if (loading) {
-    return (
-      <div className="min-h-screen neolink-app">
-        <div className="sticky top-0 z-40 border-b border-sky-100 bg-white/95 backdrop-blur">
-          <div className="mx-auto max-w-7xl px-4 py-4">
-            <div className="flex items-center gap-3">
-              <button onClick={onBack} className="rounded-xl border border-sky-100 bg-sky-50 p-2 text-sky-700 transition hover:bg-sky-100">
-                <IconArrowLeft size={22} />
-              </button>
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Clinical intelligence</p>
-                <h1 className="text-xl font-bold text-slate-900">Analytics</h1>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="flex min-h-[60vh] items-center justify-center">
-          <div className="text-center">
-            <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
-            <p className="text-sm text-slate-500">Loading analytics…</p>
-          </div>
+  const header = (
+    <PageHeader
+      title="Unit performance"
+      subtitle={subtitle}
+      onBack={onBack}
+      actions={onOpenDetailedBuilder && (
+        <Button variant="secondary" size="sm" onClick={onOpenDetailedBuilder} leadingIcon={<FileText className="h-4 w-4" />}>
+          Report builder
+        </Button>
+      )}
+    >
+      <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+        {units.length > 1 && (
+          <SegmentedControl
+            ariaLabel="Unit"
+            value={selectedUnit}
+            onChange={(u) => onSelectUnit(u as Unit)}
+            options={units.map((u) => ({ value: u, label: UNIT_SHORT[u] ?? u }))}
+          />
+        )}
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
+          <label className="block min-w-0 sm:w-52">
+            <span className="sr-only">Period</span>
+            <Select value={preset} onChange={(e) => setPreset(e.target.value as PeriodPreset)} aria-label="Period">
+              {PERIODS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </Select>
+          </label>
+          {showOrigin && (
+            <SegmentedControl
+              ariaLabel="Place of birth"
+              value={origin}
+              onChange={(v) => setOrigin(v as OriginFilter)}
+              options={[{ value: 'all' as OriginFilter, label: 'All babies' }, { value: 'inborn', label: 'Born here' }, { value: 'outborn', label: 'Born elsewhere' }]}
+            />
+          )}
         </div>
       </div>
+      {preset === 'custom' && (
+        <div className="max-w-md">
+          <DateRangeFields from={customFrom} to={customTo} onChange={(f, t) => { setCustomFrom(f); setCustomTo(t); }} />
+          {(!customFrom || !customTo) && <p className="mt-1 text-xs text-ink-subtle">Pick both dates. Until then the last 3 months are shown.</p>}
+        </div>
+      )}
+    </PageHeader>
+  );
+
+  if (loading) return <PageContainer>{header}<PageLoader label="Loading unit records…" /></PageContainer>;
+  if (error) return <PageContainer>{header}<EmptyState className="mt-6" title={error} description="Check your connection and open the page again." /></PageContainer>;
+
+  if (!report.admitted.length && !report.finished.length) {
+    return (
+      <PageContainer>
+        {header}
+        <EmptyState
+          className="mt-6"
+          icon={<Activity className="h-6 w-6" />}
+          title={`No ${unitName} stays in this period`}
+          description="Choose a longer period or another unit."
+        />
+      </PageContainer>
     );
   }
 
-  const snapshotMetrics = [
-    { label: 'Total', value: stats.total, tone: 'text-slate-900' },
-    { label: 'Active', value: stats.inProgress, tone: 'text-sky-700' },
-    { label: 'Discharged', value: stats.discharged, tone: 'text-emerald-700' },
-    { label: 'Referred', value: stats.referred, tone: 'text-amber-700' },
-    { label: 'Step down', value: stats.stepDown, tone: 'text-cyan-700' },
-    { label: 'Deaths', value: stats.deceased, tone: 'text-rose-700' },
-    { label: 'Mortality', value: `${stats.mortalityRate.toFixed(1)}%`, tone: 'text-rose-700' },
-    { label: 'Survival', value: `${stats.survivalRate.toFixed(1)}%`, tone: 'text-emerald-700' },
-  ];
+  const mortality = ind.mortality;
+  const lama = ind.lama;
+  const occupancy = ind.occupancy;
+  const weightRows = report.byWeight.filter((r) => r.rate.d > 0);
+  const originRows = report.byOrigin.filter((r) => r.rate.d > 0 && r.id !== 'unknown');
+  const deathCount = report.deaths.length;
 
   return (
-    <div className="min-h-screen neolink-app">
-      <div className="sticky top-0 z-40 border-b border-sky-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-7xl px-4 py-4">
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                onClick={onBack}
-                className="rounded-xl border border-sky-100 bg-sky-50 p-2 text-sky-700 transition hover:bg-sky-100"
-              >
-                <IconArrowLeft size={22} />
-              </button>
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-600">Clinical intelligence</p>
-                <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Analytics dashboard</h1>
-                {institutionName && <p className="truncate text-xs text-slate-500">{institutionName}</p>}
-              </div>
-            </div>
-            {activeView !== 'overview' && <DateFilter value={dateFilter} onChange={setDateFilter} />}
-          </div>
+    <PageContainer className="space-y-5 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8">
+      {header}
 
-          {activeView !== 'overview' && (
-            <div className="mb-3 flex flex-wrap items-center gap-3">
-              <UnitSelection
-                selectedUnit={selectedUnit}
-                onSelectUnit={onSelectUnit}
-                availableUnits={enabledFacilities}
-              />
-              {selectedUnit === Unit.NICU && (
-                <>
-                  <div className="h-5 w-px bg-sky-100" />
-                  <NicuViewSelection selectedView={nicuView} onSelectView={setNicuView} />
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
-            {viewTabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveView(tab.id)}
-                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
-                  activeView === tab.id
-                    ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20'
-                    : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-200 hover:bg-sky-50 hover:text-sky-700'
-                }`}
-              >
-                <tab.icon size={17} />
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* 1. How are we doing? */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile
+          label="Admissions"
+          value={report.admitted.length.toLocaleString('en-IN')}
+          icon={<Users className="h-4 w-4" />}
+          hint={<Delta now={report.admitted.length} before={prevAdmissions || null} better="up" unit="" />}
+        />
+        <StatTile
+          label="Babies who died"
+          value={<span className={STATUS_META[mortality.status].text}>{fmtPct(mortality.rate.value, 1)}</span>}
+          icon={<Activity className="h-4 w-4" />}
+          tone={tileTone(mortality)}
+          hint={mortality.rate.d ? `${countOf(mortality.rate)} finished stays` : 'No finished stays'}
+        />
+        <StatTile
+          label="Left against advice"
+          value={<span className={STATUS_META[lama.status].text}>{fmtPct(lama.rate.value, 1)}</span>}
+          icon={<UserMinus className="h-4 w-4" />}
+          tone={tileTone(lama)}
+          hint={lama.rate.d ? countOf(lama.rate) : 'No finished stays'}
+        />
+        <StatTile
+          label="Bed occupancy"
+          value={<span className={STATUS_META[occupancy.status].text}>{occupancy.rate.value === null ? '–' : fmtPct(occupancy.rate.value)}</span>}
+          icon={<BedDouble className="h-4 w-4" />}
+          tone={tileTone(occupancy)}
+          hint={beds ? `${beds} beds` : 'Set beds in Hospital admin'}
+        />
       </div>
 
-      <div className="border-b border-sky-100 bg-sky-50/50">
-        <div className="mx-auto max-w-7xl px-4 py-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Operational snapshot</h2>
-              <p className="text-xs text-slate-500">Filtered cohort for the current unit and period</p>
-            </div>
-            <span className="rounded-lg border border-sky-100 bg-white px-2.5 py-1 text-xs font-semibold text-sky-700">
-              {dateFilter.period}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-            {snapshotMetrics.map((metric) => (
-              <div key={metric.label} className="rounded-xl border border-sky-100 bg-white px-3 py-2.5 text-center shadow-sm">
-                <p className={`text-lg font-bold tracking-tight sm:text-xl ${metric.tone}`}>{metric.value}</p>
-                <p className="text-[11px] font-medium text-slate-500">{metric.label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))]">
-        <motion.div
-          key={activeView}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
+      {/* 2. What needs fixing first? + the AI's fair comparison */}
+      <div className="grid gap-5 lg:grid-cols-5">
+        <Section
+          className="lg:col-span-3"
+          title="Where to focus"
+          description="The measures furthest from target, with what to do"
+          icon={<Target className="h-5 w-5" />}
         >
-          {activeView === 'overview' && (
-            <React.Suspense fallback={
-              <div className="flex items-center justify-center min-h-[40vh]">
-                <div className="text-center">
-                  <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-sky-500 mx-auto mb-3"></div>
-                  <p className="text-sm text-slate-500">Loading analytics overview...</p>
-                </div>
-              </div>
-            }>
-              <AdvancedAnalytics
-                patients={unitPatients}
-                selectedUnit={selectedUnit}
-                dateFilter={dateFilter}
-              />
-            </React.Suspense>
-          )}
-
-          {activeView === 'trends' && (
-            <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-              <div className="mb-5">
-                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-sky-600">Trends</p>
-                <h2 className="mt-1 text-xl font-bold text-slate-900">Time-based patterns</h2>
-                <p className="mt-1 text-sm text-slate-500">Admissions, discharges, and outcomes across the selected period.</p>
-              </div>
-              <React.Suspense fallback={
-                <div className="flex min-h-[30vh] items-center justify-center">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
-                </div>
-              }>
-                <TimeBasedAnalytics
-                  patients={unitPatients}
-                  period={dateFilter.period}
-                  startDate={dateFilter.startDate}
-                  endDate={dateFilter.endDate}
-                />
-              </React.Suspense>
+          {report.gaps.length ? (
+            <FocusList gaps={report.gaps} />
+          ) : (
+            <div className="flex items-start gap-3 rounded-lg bg-success-50 p-3.5 text-sm text-success-800">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+              <p>No measure is off target in this period, or there are too few babies to judge. Keep recording temperature, steroids and feeding so gaps show up early.</p>
             </div>
           )}
+        </Section>
 
-          {activeView === 'mortality' && (
-            <div className="space-y-5">
-              <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
-                <div className="mb-5">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-rose-600">Quality</p>
-                  <h2 className="mt-1 text-xl font-bold text-slate-900">Mortality & survival</h2>
-                  <p className="mt-1 text-sm text-slate-500">Filter-aware quality metrics for the current cohort.</p>
-                </div>
-
-                <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-                  {[
-                    { label: 'Total deaths', value: stats.deceased, tone: 'text-rose-700' },
-                    { label: 'Mortality rate', value: `${stats.mortalityRate.toFixed(1)}%`, tone: 'text-rose-700' },
-                    { label: 'Total admitted', value: stats.total, tone: 'text-slate-900' },
-                    { label: 'Survival rate', value: `${stats.survivalRate.toFixed(1)}%`, tone: 'text-emerald-700' },
-                  ].map((item) => (
-                    <div key={item.label} className="rounded-xl border border-sky-100 bg-sky-50/40 p-4">
-                      <p className={`text-3xl font-bold tracking-tight ${item.tone}`}>{item.value}</p>
-                      <p className="mt-1 text-sm text-slate-600">{item.label}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className={`mb-5 rounded-xl border px-4 py-3 text-sm ${
-                  stats.total === 0
-                    ? 'border-slate-200 bg-slate-50 text-slate-700'
-                    : stats.deceased === 0
-                    ? 'border-amber-200 bg-amber-50 text-amber-900'
-                    : 'border-sky-100 bg-sky-50/60 text-slate-700'
-                }`}>
-                  <p className="font-semibold">
-                    {stats.total === 0
-                      ? 'No admissions in current filters.'
-                      : stats.deceased === 0
-                        ? 'No deaths detected in current filters.'
-                        : 'Survival and mortality are calculated from the filtered cohort.'}
-                  </p>
-                  <p className="mt-1 text-xs opacity-80">
-                    {stats.total === 0
-                      ? 'Adjust date or unit filters to review quality metrics.'
-                      : `Survival = (${stats.total} − ${stats.deceased}) / ${stats.total} = ${stats.survivalRate.toFixed(1)}%`}
+        <Section
+          className="lg:col-span-2"
+          title="Deaths against expected"
+          description="AI adjusts for how small and sick the babies were"
+          icon={<Sparkles className="h-5 w-5" />}
+        >
+          {caseMix?.available && caseMix.ratio !== null ? (() => {
+            const lowEnough = caseMix.ratioHigh !== null && caseMix.ratioHigh < 1;
+            const highEnough = caseMix.ratioLow !== null && caseMix.ratioLow > 1;
+            const verdict = lowEnough ? 'Fewer deaths than expected' : highEnough ? 'More deaths than expected' : 'Within the expected range';
+            const tone = lowEnough ? 'text-success-700' : highEnough ? 'text-critical-700' : 'text-ink';
+            return (
+              <div className="space-y-4">
+                <div>
+                  <p className={cn('text-3xl font-semibold tabular-nums', tone)}>{caseMix.ratio.toFixed(2)}</p>
+                  <p className={cn('text-sm font-medium', tone)}>{verdict}</p>
+                  <p className="mt-2 text-sm leading-snug text-ink-muted">
+                    {caseMix.observed} deaths where {caseMix.expected.toFixed(1)} were expected for babies of this weight, gestation and condition
+                    {' '}(95% range {caseMix.ratioLow!.toFixed(2)}–{caseMix.ratioHigh!.toFixed(2)}; 1.00 = as expected).
                   </p>
                 </div>
-
-                {stats.deceased > 0 && (
-                  <div>
-                    <h3 className="mb-3 text-base font-bold text-slate-900">Recent deaths</h3>
-                    <div className="max-h-96 space-y-2 overflow-y-auto">
-                      {unitPatients
-                        .filter(p => getCanonicalOutcome(p) === 'Deceased')
-                        .sort((a, b) => {
-                          const dateA = getPatientDeathDate(a)?.getTime() || 0;
-                          const dateB = getPatientDeathDate(b)?.getTime() || 0;
-                          return dateB - dateA;
-                        })
-                        .slice(0, 10)
-                        .map((patient, index) => (
-                          <div key={patient.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="w-6 text-xs font-mono text-slate-400">{index + 1}</span>
-                              <div className="min-w-0">
-                                <p className="truncate font-semibold text-slate-900">{patient.name}</p>
-                                <p className="text-xs text-slate-500">
-                                  {patient.age} {patient.ageUnit} · {patient.gender}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="ml-3 text-right">
-                              <p className="text-xs text-slate-500">
-                                {getPatientDeathDate(patient)?.toLocaleDateString() || 'N/A'}
-                              </p>
-                              {patient.diagnosisAtDeath && (
-                                <p className="max-w-48 truncate text-xs text-rose-600">{patient.diagnosisAtDeath}</p>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                )}
+                <div className="rounded-lg bg-surface-muted p-3">
+                  <p className="text-sm text-ink">
+                    <span className="font-semibold">{caseMix.highRiskNow}</span> of {caseMix.inUnitNow} babies in the unit now are rated high risk.
+                  </p>
+                  {onOpenAIAnalysis && (
+                    <Button variant="ghost" size="sm" className="-ml-2 mt-1" onClick={onOpenAIAnalysis}>Open the watchlist</Button>
+                  )}
+                </div>
+                <p className="text-xs leading-snug text-ink-subtle">
+                  Learned from your own {caseMix.trainedOn.toLocaleString('en-IN')} stays in the 12 months before this period
+                  {caseMix.auc !== null && ` (accuracy ${caseMix.auc.toFixed(2)} on held-out babies)`}. A guide for review, not a verdict on care.
+                </p>
               </div>
+            );
+          })() : (
+            <div className="space-y-3 text-sm text-ink-muted">
+              <p>{caseMix?.reason ?? 'Available for newborn and paediatric units.'}</p>
+              <p className="text-xs text-ink-subtle">This comparison needs at least a year of finished stays with birth weight, gestation and outcome recorded.</p>
+              {onOpenAIAnalysis && <Button variant="secondary" size="sm" onClick={onOpenAIAnalysis}>Open AI Analysis</Button>}
             </div>
           )}
-
-          {activeView === 'reports' && (
-            <ReportsWorkspace
-              patients={normalizedPatients}
-              bedCapacity={bedCapacity}
-              observationPatients={observationPatients}
-              selectedUnit={selectedUnit}
-              institutionName={institutionName}
-              onOpenDetailedBuilder={onOpenDetailedBuilder}
-            />
-          )}
-
-        </motion.div>
+        </Section>
       </div>
-    </div>
+
+      {/* 3. Scorecard */}
+      <Section
+        title="Quality scorecard"
+        description="Each measure for this period against its target. The black tick on each bar marks the target."
+        icon={<CheckCircle2 className="h-5 w-5" />}
+      >
+        <div className="grid gap-6 xl:grid-cols-2">
+          {GROUPS.map((g) => (
+            <div key={g.id} className={cn(g.id === 'care' && 'xl:row-span-2')}>
+              <SectionLabel>{g.label}</SectionLabel>
+              <ul className="mt-3 divide-y divide-line">
+                {report.indicators.filter((i) => i.group === g.id).map((i) => <IndicatorRow key={i.id} indicator={i} />)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      {/* 4. Where are babies dying? */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Section title="Who is dying" description="Deaths per 100 finished stays" icon={<Activity className="h-5 w-5" />}>
+          <div className="space-y-6">
+            <div>
+              <SectionLabel>By birth weight</SectionLabel>
+              <BarRows
+                className="mt-3"
+                empty="No birth weights recorded for finished stays."
+                rows={WEIGHT_BANDS.map((b) => weightRows.find((r) => r.id === b.id)).filter(Boolean).map((r) => ({
+                  key: r!.id,
+                  label: r!.label,
+                  value: r!.rate.value ?? 0,
+                  display: fmtPct(r!.rate.value, 1),
+                  sub: `${countOf(r!.rate)} died`,
+                  tone: 'critical' as const,
+                  muted: r!.id === 'unknown' || r!.rate.reliability === 'insufficient',
+                }))}
+              />
+            </div>
+            {showOrigin && originFilter === 'all' && originRows.length > 1 && (
+              <div>
+                <SectionLabel>By place of birth</SectionLabel>
+                <BarRows
+                  className="mt-3"
+                  rows={originRows.map((r) => ({
+                    key: r.id,
+                    label: ORIGIN_LABEL[r.id as keyof typeof ORIGIN_LABEL] ?? r.label,
+                    value: r.rate.value ?? 0,
+                    display: fmtPct(r.rate.value, 1),
+                    sub: `${countOf(r.rate)} died`,
+                    tone: 'critical' as const,
+                    muted: r.rate.reliability === 'insufficient',
+                  }))}
+                />
+              </div>
+            )}
+            <p className="text-xs leading-snug text-ink-subtle">Pale bars: too few babies or deaths in that group to be sure.</p>
+          </div>
+        </Section>
+
+        <Section
+          title="Why and when"
+          description={deathCount ? `${deathCount} death${deathCount === 1 ? '' : 's'} in this period` : 'No deaths in this period'}
+          icon={<Info className="h-5 w-5" />}
+        >
+          {deathCount ? (
+            <div className="space-y-6">
+              <div>
+                <SectionLabel>Main cause</SectionLabel>
+                <BarRows
+                  className="mt-3"
+                  rows={report.causes.slice(0, 5).map((c) => ({
+                    key: c.cause,
+                    label: CAUSE_INFO[c.cause]?.label ?? c.cause,
+                    value: c.share,
+                    display: `${c.deaths}`,
+                    sub: `${Math.round(c.share)}% of deaths`,
+                    tone: 'critical' as const,
+                    muted: c.cause === 'unknown',
+                  }))}
+                />
+              </div>
+              <div>
+                <SectionLabel>Time from admission to death</SectionLabel>
+                <BarRows
+                  className="mt-3"
+                  rows={report.timing.filter((t) => t.rate.d > 0).map((t) => ({
+                    key: t.id,
+                    label: t.label,
+                    value: t.rate.value ?? 0,
+                    display: `${t.rate.n}`,
+                    sub: `${fmtPct(t.rate.value)} of deaths`,
+                    tone: t.id === 'lt24h' ? 'critical' as const : 'warning' as const,
+                  }))}
+                />
+                <p className="mt-3 text-xs leading-snug text-ink-subtle">
+                  Deaths in the first 24 hours usually reflect how the baby arrived: cold, low sugar or not breathing well. Later deaths point to infection and care on the unit.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-ink-muted">No babies died in {unitName} in this period.</p>
+          )}
+        </Section>
+      </div>
+
+      {/* 5. Trend */}
+      <Section
+        title="Last 12 months"
+        description="Admissions (bars) and deaths per 100 finished stays (line)"
+        icon={<TrendingUp className="h-5 w-5" />}
+      >
+        <div className="h-60 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={report.months.map((m) => ({ ...m, label: monthShort(m.month) }))} margin={{ top: 8, right: 4, bottom: 0, left: -16 }}>
+              <CartesianGrid vertical={false} stroke="#e2e7ec" />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#6a7585' }} interval="preserveStartEnd" />
+              <YAxis yAxisId="n" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#6a7585' }} allowDecimals={false} />
+              <YAxis yAxisId="pct" orientation="right" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#c10007' }} unit="%" width={36} />
+              <Tooltip
+                cursor={{ fill: '#f1f4f8' }}
+                formatter={(v: number, name: string) => (name === 'Died' ? [`${v.toFixed(1)}%`, name] : [v, name])}
+                contentStyle={{ borderRadius: 8, border: '1px solid #e2e7ec', fontSize: 12 }}
+              />
+              <Bar yAxisId="n" dataKey="admissions" name="Admissions" fill="#bdddff" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+              <Line yAxisId="pct" dataKey="mortality" name="Died" stroke="#e7000b" strokeWidth={2} dot={{ r: 2.5 }} connectNulls isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      </Section>
+
+      {/* About the measures */}
+      <Card padding="md" className="text-sm text-ink-muted">
+        <details>
+          <summary className="cursor-pointer font-medium text-ink">About these measures</summary>
+          <div className="mt-3 space-y-3">
+            <ul className="space-y-2">
+              {report.indicators.map((i) => (
+                <li key={i.id}>
+                  <span className="font-medium text-ink">{i.label}.</span> {i.definition}. Target {i.target?.label ?? '–'}
+                  {i.target?.kind === 'baseline' && ' (20% below your own previous 12 months, as MusQan asks)'}. <span className="text-ink-subtle">Source: {i.source}.</span>
+                </li>
+              ))}
+            </ul>
+            <p>
+              Rates count stays that <em>finished</em> in the period; admissions count stays that started in it. A status is shown only when at least 10 babies are counted.
+            </p>
+            <p className="rounded-lg bg-warning-50 p-3 text-warning-800">
+              Kangaroo mother care is a key WHO and MusQan measure but is not recorded in NeoLink yet, so it cannot be tracked here.
+            </p>
+          </div>
+        </details>
+      </Card>
+    </PageContainer>
   );
 };
 

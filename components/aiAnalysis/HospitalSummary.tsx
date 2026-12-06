@@ -159,7 +159,7 @@ const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period, pl
         />
         <Stat label="Died: born here vs elsewhere" value={r.outborn.denominator && r.inborn.denominator ? `${fmt((r.outborn.value ?? 0) / Math.max(r.inborn.value ?? 0, 0.1), 1)}×` : '–'}>
           <div className="mt-2 space-y-1.5">
-            <CompareBar label="Born here" r={r.inborn} max={maxOrigin} color="#0284c7" />
+            <CompareBar label="Born here" r={r.inborn} max={maxOrigin} color="#005dbc" />
             <CompareBar label="Elsewhere" r={r.outborn} max={maxOrigin} color="#dc2626" />
           </div>
         </Stat>
@@ -203,7 +203,7 @@ const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period, pl
                   <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
                   <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} unit="%" />
                   <Tooltip contentStyle={tooltipStyle} formatter={(v: number, _n, item) => [`${fmt(v)}% (${item.payload.deaths} of ${item.payload.n})`, 'Died']} />
-                  <Area type="monotone" dataKey="rate" stroke="#dc2626" strokeWidth={2.5} fill="url(#aiTrendFill)" dot={{ r: 2.5, fill: '#dc2626' }} activeDot={{ r: 4 }} />
+                  <Area isAnimationActive={false} type="monotone" dataKey="rate" stroke="#dc2626" strokeWidth={2.5} fill="url(#aiTrendFill)" dot={{ r: 2.5, fill: '#dc2626' }} activeDot={{ r: 4 }} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -221,8 +221,8 @@ const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period, pl
                 <XAxis dataKey="band" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} interval={0} />
                 <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} unit="%" />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number, _n, item) => [`${fmt(v)}% (${item.payload.deaths} of ${item.payload.n})`, 'Died']} />
-                <Bar dataKey="rate" radius={[8, 8, 0, 0]} maxBarSize={48}>
-                  {a.bands.map((b, i) => <Cell key={b.band} fill={b.band === 'not recorded' ? '#cbd5e1' : WEIGHT_COLORS[i] ?? '#0284c7'} />)}
+                <Bar isAnimationActive={false} dataKey="rate" radius={[8, 8, 0, 0]} maxBarSize={48}>
+                  {a.bands.map((b, i) => <Cell key={b.band} fill={b.band === 'not recorded' ? '#cbd5e1' : WEIGHT_COLORS[i] ?? '#005dbc'} />)}
                   <LabelList dataKey="rate" position="top" formatter={(v: number) => `${fmt(v, 0)}%`} style={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
                 </Bar>
               </BarChart>
@@ -242,7 +242,7 @@ const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period, pl
                   <XAxis type="number" hide />
                   <YAxis type="category" dataKey="cause" tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} width={128} />
                   <Tooltip contentStyle={tooltipStyle} formatter={(v: number, _n, item) => [`${fmt(v, 0)}% (${item.payload.deaths} deaths)`, 'Share']} />
-                  <Bar dataKey="share" fill="#0ea5e9" radius={[0, 8, 8, 0]} barSize={18}>
+                  <Bar isAnimationActive={false} dataKey="share" fill="#0b71d7" radius={[0, 8, 8, 0]} barSize={18}>
                     <LabelList dataKey="share" position="right" formatter={(v: number) => `${fmt(v, 0)}%`} style={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
                   </Bar>
                 </BarChart>
@@ -273,7 +273,7 @@ const HospitalSummary: React.FC<Props> = ({ cases, areas, facilities, period, pl
                   <XAxis type="number" hide />
                   <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#334155' }} axisLine={false} tickLine={false} width={140} />
                   <Tooltip contentStyle={tooltipStyle} formatter={(v: number, _n, item) => [`${fmt(v)}% (${item.payload.deaths} of ${item.payload.n})`, 'Died']} />
-                  <Bar dataKey="rate" radius={[0, 8, 8, 0]} barSize={16}>
+                  <Bar isAnimationActive={false} dataKey="rate" radius={[0, 8, 8, 0]} barSize={16}>
                     {a.hospitals.slice(0, 8).map((h) => <Cell key={h.facility.id} fill={RAG_STYLE[ragForUnitDeathRate(h.deathRate)].bar} />)}
                     <LabelList dataKey="rate" position="right" formatter={(v: number) => `${fmt(v)}%`} style={{ fontSize: 11, fontWeight: 600, fill: '#334155' }} />
                   </Bar>

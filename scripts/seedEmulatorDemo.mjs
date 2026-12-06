@@ -1,6 +1,7 @@
 /**
  * Seeds the LOCAL Firebase emulators with a synthetic hospital, three test
- * logins and ~30 made-up patients so the UI can be previewed without real data.
+ * logins, ~30 current and ~760 finished made-up stays (15 months) so the UI
+ * and the Insights pages can be previewed without real data.
  *
  * Emulator only: refuses to run unless FIRESTORE_EMULATOR_HOST is set.
  *
@@ -136,6 +137,182 @@ function makePatient(i) {
   };
 }
 
+// ------------------------------------------------------------------ 15 months of history
+// Synthetic, finished newborn stays so the Insights pages have something to show.
+// Rates are loosely shaped on published Indian SNCU studies (death risk rises
+// steeply below 1.5 kg, outborn and hypothermic babies do worse) and improve
+// slowly over time so trends are visible. Every name and number is made up.
+
+const hrnd = rand(7);
+const hpick = (arr) => arr[Math.floor(hrnd() * arr.length)];
+const between = (a, b) => a + hrnd() * (b - a);
+const ASSAM = ['Kamrup', 'Kamrup Metropolitan', 'Nagaon', 'Barpeta', 'Dibrugarh', 'Darrang', 'Morigaon', 'Goalpara', 'Dhubri', 'Sonitpur', 'Jorhat', 'Golaghat', 'Lakhimpur', 'Cachar'];
+const HIST_MOTHERS = ['Rupa', 'Mina', 'Anjali', 'Pooja', 'Rekha', 'Juri', 'Nisha', 'Priya', 'Bina', 'Gitali', 'Moni', 'Rumi', 'Jonali', 'Pallavi', 'Dipti', 'Kakoli'];
+const SURNAMES = ['Das', 'Bora', 'Kalita', 'Saikia', 'Gogoi', 'Baruah', 'Deka', 'Nath', 'Ali', 'Begum', 'Hazarika', 'Medhi'];
+const BANDS = [
+  // [share, minKg, maxKg, minGA, maxGA, baseDeathRisk]
+  [0.04, 0.70, 0.99, 24, 28, 0.50],
+  [0.12, 1.00, 1.49, 28, 32, 0.22],
+  [0.20, 1.50, 1.99, 31, 35, 0.09],
+  [0.25, 2.00, 2.49, 34, 38, 0.045],
+  [0.39, 2.50, 3.80, 37, 41, 0.035],
+];
+const DEATH_DX = {
+  small: ['Extreme prematurity with respiratory distress syndrome', 'Late onset neonatal sepsis', 'Pulmonary haemorrhage in preterm VLBW', 'Necrotising enterocolitis'],
+  term: ['Perinatal asphyxia with HIE stage III', 'Meconium aspiration syndrome', 'Neonatal sepsis with septic shock', 'Congenital heart disease (cyanotic)'],
+};
+const ALIVE_DX = ['Neonatal jaundice', 'Respiratory distress', 'Low birth weight care', 'Suspected neonatal sepsis', 'Birth asphyxia (HIE stage I)', 'Hypoglycaemia', 'Feeding difficulty'];
+
+function makeHistoryStay(i, startMs, spanMs) {
+  const admitMs = startMs + hrnd() * spanMs;
+  const progress = (admitMs - startMs) / spanMs; // 0 = oldest, 1 = newest
+  const unitRoll = hrnd();
+  const unit = unitRoll < 0.62 ? NICU : unitRoll < 0.92 ? SNCU : PICU;
+  const typeRoll = hrnd();
+  const admissionType = typeRoll < 0.48 ? 'Inborn' : typeRoll < 0.85 ? 'Outborn (Health Facility Referred)' : 'Outborn (Community Referred)';
+  const outborn = admissionType !== 'Inborn';
+  const community = admissionType === 'Outborn (Community Referred)';
+
+  let bandRoll = hrnd();
+  let band = BANDS[BANDS.length - 1];
+  for (const b of BANDS) { if (bandRoll < b[0]) { band = b; break; } bandRoll -= b[0]; }
+  const [, minKg, maxKg, minGA, maxGA, baseRisk] = band;
+  const birthWeight = +between(minKg, maxKg).toFixed(2);
+  const gaWeeks = Math.round(between(minGA, maxGA));
+
+  const ageHoursAtAdmit = outborn ? between(2, community ? 96 : 48) : between(0.2, 6);
+  const admit = new Date(admitMs);
+  const dob = new Date(admitMs - ageHoursAtAdmit * 3600_000);
+
+  // Admission temperature: outborn babies arrive cold more often; it improves over time.
+  const hypoP = (outborn ? (community ? 0.55 : 0.45) : 0.22) * (1 - 0.35 * progress);
+  const tRoll = hrnd();
+  const temp = tRoll < hypoP ? between(34.4, 36.4) : tRoll < hypoP + 0.05 ? between(37.6, 38.4) : between(36.5, 37.5);
+  const hypothermic = temp < 36.5;
+
+  const preterm34 = gaWeeks < 34;
+  const steroidRoll = hrnd();
+  const steroids = !preterm34 ? undefined : steroidRoll < 0.18 ? undefined : steroidRoll < (outborn ? 0.42 : 0.62) ? true : false;
+
+  let risk = baseRisk * (outborn ? (community ? 1.7 : 1.4) : 1) * (hypothermic ? 1.5 : 1) * (steroids ? 0.7 : 1) * (1 - 0.2 * progress);
+  if (unit === PICU) risk = 0.06;
+  risk = Math.min(risk, 0.85);
+
+  const recent = Date.now() - admitMs < 6 * 86400_000;
+  const roll = hrnd();
+  let outcome = 'Discharged';
+  let dischargeType = 'Normal Discharge';
+  if (recent && roll < 0.7) outcome = 'In Progress';
+  else if (roll < risk) outcome = 'Deceased';
+  else if (roll < risk + 0.05) outcome = 'Referred';
+  else if (roll < risk + 0.09) { outcome = 'Discharged'; dischargeType = hrnd() < 0.6 ? 'Left Against Medical Advice' : 'Discharge Against Medical Advice'; }
+  else if (roll < risk + 0.19 && unit !== PICU) outcome = 'Step Down';
+
+  const losDays = outcome === 'Deceased'
+    ? (hrnd() < (outborn ? 0.4 : 0.28) ? between(0.1, 0.95) : between(1, 10))
+    : outcome === 'Referred' ? between(0.3, 3)
+      : dischargeType !== 'Normal Discharge' ? between(1, 5)
+        : birthWeight < 1 ? between(25, 45) : birthWeight < 1.5 ? between(14, 30) : birthWeight < 2 ? between(7, 16) : birthWeight < 2.5 ? between(4, 9) : between(3, 7);
+  const endMs = Math.min(admitMs + losDays * 86400_000, Date.now() - 3600_000);
+  const end = outcome === 'In Progress' ? undefined : new Date(endMs).toISOString();
+
+  const motherFirst = hpick(HIST_MOTHERS);
+  const surname = hpick(SURNAMES);
+  const mother = `${motherFirst} ${surname}`;
+  const neo = unit !== PICU;
+  const id = `demo-hist-${String(i).padStart(4, '0')}`;
+  const ym = admit.toISOString().slice(0, 7);
+  const tempStr = temp.toFixed(1);
+  const deathDx = birthWeight < 2 ? hpick(DEATH_DX.small) : hpick(DEATH_DX.term);
+  const deathAt = outcome === 'Deceased' ? end : undefined;
+
+  const patient = {
+    id,
+    ntid: `DDH${ym.replace('-', '')}${String(5000 + i)}`,
+    name: neo ? `Baby of ${mother}` : `${hpick(['Aarav', 'Diya', 'Kabir', 'Meera', 'Rohan', 'Tara'])} ${surname}`,
+    age: neo ? Math.max(0, Math.round(ageHoursAtAdmit / 24)) : 1 + Math.floor(hrnd() * 10),
+    ageUnit: neo ? 'days' : 'years',
+    gender: hrnd() < 0.53 ? 'Male' : 'Female',
+    admissionDate: admit.toISOString(),
+    admissionDateTime: admit.toISOString(),
+    admissionYearMonth: ym,
+    diagnosis: outcome === 'Deceased' ? deathDx : hpick(ALIVE_DX),
+    progressNotes: [{
+      id: `note-h${i}-0`,
+      date: new Date(admitMs + 1800_000).toISOString(),
+      timestamp: new Date(admitMs + 1800_000).toISOString(),
+      note: 'Admission assessment.',
+      vitals: { temperature: tempStr, hr: String(120 + Math.floor(hrnd() * 50)), rr: String(40 + Math.floor(hrnd() * 25)), spo2: String(86 + Math.floor(hrnd() * 13)) },
+      addedBy: 'Dr. A. Sharma',
+      addedByEmail: 'doctor@neolink.test',
+    }],
+    vitalSigns: { temperature: tempStr },
+    outcome,
+    unit,
+    currentUnit: unit,
+    institutionId: INST_ID,
+    institutionName: INST_NAME,
+    doctorInCharge: hpick(doctors),
+    motherName: mother,
+    district: hpick(ASSAM),
+    state: 'Assam',
+    admissionType: neo ? admissionType : 'Outborn (Health Facility Referred)',
+    createdAt: admit.toISOString(),
+    createdBy: 'doctor@neolink.test',
+    lastUpdatedBy: 'doctor@neolink.test',
+  };
+  if (neo) {
+    Object.assign(patient, {
+      dateOfBirth: dob.toISOString(),
+      birthWeight,
+      weightOnAdmission: birthWeight,
+      gestationalAgeWeeks: gaWeeks,
+      ageOnAdmission: Math.round(ageHoursAtAdmit),
+      ageOnAdmissionUnit: 'hours',
+      sncuRegNo: `SN/${ym}/${1000 + i}`,
+      placeOfDelivery: !outborn ? 'Government Hospital' : community ? 'Home' : hpick(['Government Hospital', 'Government Hospital', 'Private Hospital']),
+      ...(outborn ? { modeOfTransport: hrnd() < 0.7 ? 'Government Provided' : 'Self Arranged', referringDistrict: patient.district } : {}),
+      maternalHistory: {
+        maternalAge: Math.round(between(18, 38)),
+        ancVisits: Math.floor(between(0, 6)),
+        ...(steroids === undefined ? {} : { antenatalSteroidsGiven: steroids }),
+      },
+    });
+  }
+  if (end) Object.assign(patient, { releaseDate: end, dischargeDateTime: end, dischargeYearMonth: end.slice(0, 7) });
+  if (outcome === 'Step Down') Object.assign(patient, { stepDownDate: end, stepDownFrom: unit, isStepDown: true, stepDownLocation: 'Mother side (KMC ward)' });
+  if (outcome === 'Referred') Object.assign(patient, { referredTo: 'Gauhati Medical College', referralReason: 'Needs ventilation' });
+  if (outcome === 'Deceased') {
+    Object.assign(patient, { dateOfDeath: deathAt, diagnosisAtDeath: deathDx });
+    if (hrnd() < 0.68) {
+      patient.savedDeathCertificate = {
+        hospitalName: INST_NAME, patientId: id, patientName: patient.name, gender: patient.gender,
+        ageAtDeath: `${Math.round((Date.parse(deathAt) - dob.getTime()) / 3600_000)} hours`,
+        dateOfAdmission: admit.toISOString(), dateOfDeath: deathAt, timeOfDeath: deathAt.slice(11, 16),
+        placeOfDeath: 'Hospital', totalStayDuration: `${Math.round(losDays * 24)} hours`,
+        causeOfDeathPartI: { immediateCause: deathDx },
+      };
+      patient.deathCertificateSavedAt = deathAt;
+    }
+  }
+  if (outcome === 'Discharged' || outcome === 'Step Down') {
+    if (hrnd() < 0.88) {
+      const ebf = 0.6 + 0.15 * progress;
+      const fRoll = hrnd();
+      const feedingType = fRoll < ebf ? 'Exclusive Breastfeeding' : fRoll < ebf + 0.1 ? 'Expressed Breast Milk (EBM)' : fRoll < ebf + 0.22 ? 'Mixed Feeding' : 'Formula Feeding';
+      patient.savedDischargeSummary = {
+        patientId: id, patientName: patient.name, hospitalName: INST_NAME,
+        dischargeType, admissionDate: admit.toISOString(), dischargeDate: end, totalStayDays: Math.max(1, Math.round(losDays)),
+        gender: patient.gender, primaryDiagnosis: patient.diagnosis, clinicalCourseSummary: 'Uneventful stay.',
+        dischargeVitals: { weight: birthWeight }, conditionAtDischarge: 'Stable',
+        dischargeFeeding: { feedingType }, dischargeMedications: [], vaccinationsGiven: [],
+      };
+      patient.dischargeSavedAt = end;
+    }
+  }
+  return patient;
+}
+
 async function main() {
   const superUid = await ensureUser('superadmin@neolink.test', 'Demo SuperAdmin');
   const adminUid = await ensureUser('admin@neolink.test', 'Dr. Demo Admin');
@@ -156,7 +333,7 @@ async function main() {
     createdBy: 'superadmin@neolink.test',
     isActive: true,
     facilities: [NICU, PICU, SNCU],
-    bedCapacity: { NICU: 20, PICU: 10, SNCU: 16 },
+    bedCapacity: { NICU: 14, PICU: 10, SNCU: 12 },
     district: 'Kamrup',
     state: 'Assam',
     institutionType: 'District Hospital',
@@ -182,7 +359,23 @@ async function main() {
     batch.set(db.doc(`patients/${p.id}`), clean);
   }
   await batch.commit();
-  console.log('Seeded emulator: 3 logins, 1 hospital, 32 synthetic patients.');
+
+  const HISTORY = 760;
+  const span = 450 * 86400_000;
+  const start = Date.now() - span;
+  for (let from = 1; from <= HISTORY; from += 400) {
+    const b = db.batch();
+    for (let i = from; i < Math.min(from + 400, HISTORY + 1); i++) {
+      const p = makeHistoryStay(i, start, span);
+      b.set(db.doc(`patients/${p.id}`), JSON.parse(JSON.stringify(p)));
+    }
+    await b.commit();
+  }
+  // The app creates this document on first read if it is missing, but the rules
+  // only let SuperAdmins write it, so a missing document makes every signed-in
+  // client retry the write in a loop. Production has it; seed it here too.
+  await db.doc('globalConfig/clinicalNoteAI').set({ provider: 'gpt4o', updatedAt: new Date().toISOString(), updatedBy: 'system' });
+  console.log(`Seeded emulator: 3 logins, 1 hospital, 32 recent + ${HISTORY} historical synthetic patients.`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

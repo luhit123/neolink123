@@ -116,10 +116,11 @@ const AlertsPanel: React.FC<{ cases: AnalysisCase[] }> = ({ cases }) => {
                 <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
                 <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} unit="%" />
                 <Tooltip contentStyle={{ borderRadius: 12, fontSize: 12 }} formatter={(v: number, name) => [`${fmt(v, 1)}%`, name === 'rate' ? 'Died' : name === 'upper3' ? 'Alarm line' : name === 'upper2' ? 'Warning line' : 'Usual']} />
-                <Line dataKey="centre" stroke="#94a3b8" strokeDasharray="4 4" dot={false} strokeWidth={1.5} />
-                <Line dataKey="upper2" stroke="#f59e0b" strokeDasharray="4 4" dot={false} strokeWidth={1.5} type="stepAfter" />
-                <Line dataKey="upper3" stroke="#dc2626" strokeDasharray="4 4" dot={false} strokeWidth={1.5} type="stepAfter" />
+                <Line isAnimationActive={false} dataKey="centre" stroke="#94a3b8" strokeDasharray="4 4" dot={false} strokeWidth={1.5} />
+                <Line isAnimationActive={false} dataKey="upper2" stroke="#f59e0b" strokeDasharray="4 4" dot={false} strokeWidth={1.5} type="stepAfter" />
+                <Line isAnimationActive={false} dataKey="upper3" stroke="#dc2626" strokeDasharray="4 4" dot={false} strokeWidth={1.5} type="stepAfter" />
                 <Line
+                  isAnimationActive={false}
                   dataKey="rate"
                   stroke="#0f172a"
                   strokeWidth={2}

@@ -112,8 +112,8 @@ const FacilitiesView: React.FC<Props> = ({ cases, facilities }) => {
                 <AreaChart data={crowd.days.map((d) => ({ day: d.day.slice(5), inUnit: d.inUnit }))} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
                   <defs>
                     <linearGradient id="crowdFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#0284c7" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="#0284c7" stopOpacity={0} />
+                      <stop offset="0%" stopColor="#005dbc" stopOpacity={0.3} />
+                      <stop offset="100%" stopColor="#005dbc" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
@@ -121,7 +121,7 @@ const FacilitiesView: React.FC<Props> = ({ cases, facilities }) => {
                   <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip contentStyle={{ borderRadius: 12, fontSize: 12 }} formatter={(v: number) => [`${v} babies (${fmt((v / crowd.beds) * 100, 0)}% of beds)`, 'In the unit']} />
                   <ReferenceLine y={crowd.beds} stroke="#dc2626" strokeDasharray="6 4" label={{ value: `${crowd.beds} beds`, position: 'insideTopRight', fontSize: 10, fill: '#dc2626' }} />
-                  <Area type="stepAfter" dataKey="inUnit" stroke="#0284c7" strokeWidth={2} fill="url(#crowdFill)" />
+                  <Area isAnimationActive={false} type="stepAfter" dataKey="inUnit" stroke="#005dbc" strokeWidth={2} fill="url(#crowdFill)" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>

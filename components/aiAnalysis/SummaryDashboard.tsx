@@ -109,7 +109,7 @@ const SummaryDashboard: React.FC<Props> = ({ cases, areas, period, placeName, da
                   formatter={(v: number, _n, item) => [`${fmt(v)} per 1,000 (${item.payload.deaths} of ${item.payload.births})`, 'Newborn deaths']}
                 />
                 <ReferenceLine y={RATE_TARGETS.nmr.value} stroke="#059669" strokeDasharray="6 4" />
-                <Line type="monotone" dataKey="nmr" stroke="#dc2626" strokeWidth={2} dot={{ r: 2 }} />
+                <Line isAnimationActive={false} type="monotone" dataKey="nmr" stroke="#dc2626" strokeWidth={2} dot={{ r: 2 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -129,7 +129,7 @@ const SummaryDashboard: React.FC<Props> = ({ cases, areas, period, placeName, da
                 <XAxis type="number" tick={{ fontSize: 10 }} stroke="#64748b" unit="%" />
                 <YAxis type="category" dataKey="cause" tick={{ fontSize: 11 }} stroke="#64748b" width={150} />
                 <Tooltip formatter={(v: number, _n, item) => [`${fmt(v, 0)}% (${item.payload.deaths} deaths)`, 'Share']} />
-                <Bar dataKey="share" fill="#0284c7" radius={[0, 6, 6, 0]} />
+                <Bar isAnimationActive={false} dataKey="share" fill="#005dbc" radius={[0, 6, 6, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -191,7 +191,7 @@ const SummaryDashboard: React.FC<Props> = ({ cases, areas, period, placeName, da
               <XAxis type="number" tick={{ fontSize: 10 }} stroke="#64748b" />
               <YAxis type="category" dataKey="label" tick={{ fontSize: 11 }} stroke="#64748b" width={190} />
               <Tooltip formatter={(v: number, _n, item) => [`about ${fmt(v, 0)} deaths · ${times(item.payload.rr)} the risk`, 'Linked']} />
-              <Bar dataKey="preventable" radius={[0, 6, 6, 0]}>
+              <Bar isAnimationActive={false} dataKey="preventable" radius={[0, 6, 6, 0]}>
                 {topGaps.map((f) => <Cell key={f.factor.id} fill={(f.relativeRisk ?? 0) >= 3 ? '#dc2626' : '#d97706'} />)}
               </Bar>
             </BarChart>
